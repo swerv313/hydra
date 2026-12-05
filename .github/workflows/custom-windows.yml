@@ -1,4 +1,4 @@
-name: Hydra Custom Windows test
+name: Hydra Custom Windows release
 
 on:
   push:
@@ -86,11 +86,17 @@ jobs:
 
       - name: Typecheck
         run: yarn typecheck
-      - name: Build Windows portable executable
+      - name: Set custom release version
+        shell: pwsh
+        run: |
+          $version = "4.4.$([int]$env:GITHUB_RUN_NUMBER + 2)"
+          node -e "const fs=require('fs');const p=require('./package.json');p.version=process.argv[1];fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')" $version
+          "CUSTOM_VERSION=$version" >> $env:GITHUB_ENV
+      - name: Build Windows installer
         run: |
           yarn build:native
           yarn electron-vite build
-          yarn electron-builder --win portable --publish never
+          yarn electron-builder --win nsis --publish never
         env:
           MAIN_VITE_API_URL: ${{ vars.MAIN_VITE_API_URL }}
           MAIN_VITE_AUTH_URL: ${{ vars.MAIN_VITE_AUTH_URL }}
@@ -99,10 +105,33 @@ jobs:
           MAIN_VITE_EXTERNAL_RESOURCES_URL: ${{ vars.EXTERNAL_RESOURCES_URL }}
           RENDERER_VITE_EXTERNAL_RESOURCES_URL: ${{ vars.EXTERNAL_RESOURCES_URL }}
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-      - name: Upload portable executable
+      - name: Upload installer and update metadata
         uses: actions/upload-artifact@v4
         with:
           name: Hydra-Custom-Windows
-          path: dist/*-portable.exe
+          path: |
+            dist/*-setup.exe
+            dist/*.blockmap
+            dist/latest.yml
           if-no-files-found: error
           retention-days: 7
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/feature/external-adult-catalogue'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Hydra-Custom-Windows
+          path: release
+      - name: Publish custom release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          version="4.4.$((GITHUB_RUN_NUMBER + 2))"
+          test -f release/latest.yml
+          test -f "release/hydra-custom-${version}-setup.exe"
+          gh release create "v${version}" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hydra Custom ${version}" --notes "Experimental unsigned custom Windows build." --latest

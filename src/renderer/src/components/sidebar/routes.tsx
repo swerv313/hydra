@@ -42,6 +42,11 @@ export const routes = [
     render: () => <GlobeIcon />,
   },
   {
+    path: "/browser",
+    nameKey: "browser",
+    render: () => <GlobeIcon />,
+  },
+  {
     path: "/library",
     nameKey: "library",
     render: () => <BookIcon />,

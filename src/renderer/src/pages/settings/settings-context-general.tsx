@@ -106,8 +106,8 @@ export function SettingsContextGeneral({
     setCheckingUpdates(true);
     setUpdateStatus("Requesting update check...");
     try {
-      await window.electron.checkForUpdates();
-      setUpdateStatus((current) => current === "Requesting update check..." ? "Update check requested. Available updates will appear in the launcher." : current);
+      const result = await window.electron.checkForUpdates(true);
+      setUpdateStatus((current) => current.startsWith("Update downloaded") ? current : String(result));
     } catch {
       setUpdateStatus("Unable to request update check. Try again.");
     } finally {
@@ -240,7 +240,7 @@ export function SettingsContextGeneral({
       <div className="settings-context-panel__group">
         <h3>Launcher updates</h3>
         <p>Current version: {version || "Loading..."}</p>
-        <Button theme="outline" disabled={checkingUpdates} onClick={handleCheckUpdates}>
+        <Button theme="outline" style={{ alignSelf: "flex-start" }} disabled={checkingUpdates} onClick={handleCheckUpdates}>
           {checkingUpdates ? "Checking..." : "Check for updates"}
         </Button>
         <p role="status">{updateStatus}</p>

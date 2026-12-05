@@ -24,6 +24,9 @@ interface ExternalCatalogue {
 const CATALOGUE_URL =
   "https://raw.githubusercontent.com/swerv313/hydra-adult-game-source/main/hydra-adult-game-project/catalogue.json";
 
+const PAGE_SIZE = 48;
+const cleanTitle = (title: string) => title.replace(/(?:\s*\[(?:free|paid|windows|linux|mac|android|html5|visual novel|adventure|simulation|role playing|platformer|puzzle|other)\])+\s*$/gi, "").trim() || title;
+
 const CACHE_KEY = "external-catalogue-v1";
 
 const PLATFORMS: Platform[] = ["itch.io", "F95zone", "Nutaku"];
@@ -56,6 +59,7 @@ const isExternalGame = (value: unknown): value is ExternalGame => {
 export default function ExternalGames() {
   const [items, setItems] = useState<ExternalGame[]>([]);
   const [query, setQuery] = useState("");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [platform, setPlatform] = useState<Platform | "All">("All");
   const [gameType, setGameType] = useState<"All" | "PC" | "Browser">("All");
   const [sort, setSort] = useState<"title" | "release">("title");
@@ -114,6 +118,8 @@ export default function ExternalGames() {
     return () => controller.abort();
   }, [refreshIndex]);
 
+  useEffect(() => setVisibleCount(PAGE_SIZE), [query, platform, gameType, sort]);
+
   const filteredItems = useMemo(() => {
     const q = query.trim().toLocaleLowerCase();
     return items.filter((game) => {
@@ -131,7 +137,7 @@ export default function ExternalGames() {
       );
     }).sort((a, b) => sort === "release"
       ? (Date.parse(b.release_date || "") || 0) - (Date.parse(a.release_date || "") || 0)
-      : a.title.localeCompare(b.title));
+      : cleanTitle(a.title).localeCompare(cleanTitle(b.title)));
   }, [items, query, platform, gameType, sort]);
 
   return (
@@ -193,6 +199,7 @@ export default function ExternalGames() {
             <option value="release">Newest release date</option>
           </select>
         </label>
+        <button type="button" onClick={() => { setQuery(""); setPlatform("All"); setGameType("All"); setSort("title"); }}>Clear filters</button>
       </div>
 
       <div className="external-games__status" aria-live="polite">
@@ -216,7 +223,7 @@ export default function ExternalGames() {
 
       <div className="external-games__grid">
         {!loading &&
-          filteredItems.map((game) => (
+          filteredItems.slice(0, visibleCount).map((game) => (
             <article
               className="external-games__card"
               key={`${game.platform}:${game.url}`}
@@ -225,7 +232,7 @@ export default function ExternalGames() {
                 <span>{game.platform}</span>
                 <span>{game.game_type || "Unknown type"}</span>
               </div>
-              <h2>{game.title}</h2>
+              <h2 title={game.title}>{cleanTitle(game.title)}</h2>
               {game.description && <p>{game.description}</p>}
               <a
                 href={game.url}
@@ -237,6 +244,11 @@ export default function ExternalGames() {
             </article>
           ))}
       </div>
+      {!loading && visibleCount < filteredItems.length && (
+        <button type="button" onClick={() => setVisibleCount((count) => count + PAGE_SIZE)} style={{ alignSelf: "center", margin: "20px 0", padding: "10px 20px", flexShrink: 0 }}>
+          Load more ({Math.min(visibleCount, filteredItems.length)} of {filteredItems.length})
+        </button>
+      )}
     </main>
   );
 }

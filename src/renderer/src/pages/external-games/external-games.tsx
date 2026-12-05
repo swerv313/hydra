@@ -24,6 +24,8 @@ interface ExternalCatalogue {
 const CATALOGUE_URL =
   "https://raw.githubusercontent.com/swerv313/hydra-adult-game-source/main/hydra-adult-game-project/catalogue.json";
 
+const CACHE_KEY = "external-catalogue-v1";
+
 const PLATFORMS: Platform[] = ["itch.io", "F95zone", "Nutaku"];
 
 const isExternalGame = (value: unknown): value is ExternalGame => {
@@ -68,6 +70,16 @@ export default function ExternalGames() {
       setLoading(true);
       setError(null);
       try {
+        const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || "null") as ExternalCatalogue | null;
+        if (cached && Array.isArray(cached.items)) {
+          setItems(cached.items.filter(isExternalGame));
+          setUpdatedAt(cached.generatedAt);
+          setLoading(false);
+        }
+      } catch {
+        // Storage may be unavailable or contain invalid data.
+      }
+      try {
         const response = await fetch(CATALOGUE_URL, {
           cache: "no-store",
           signal: controller.signal,
@@ -82,6 +94,11 @@ export default function ExternalGames() {
         if (controller.signal.aborted) return;
         setItems(catalogue.items.filter(isExternalGame));
         setUpdatedAt(catalogue.generatedAt);
+        try {
+          localStorage.setItem(CACHE_KEY, JSON.stringify({ ...catalogue, items: catalogue.items.filter(isExternalGame) }));
+        } catch {
+          // Cache failures must not prevent browsing.
+        }
       } catch (cause) {
         if (!controller.signal.aborted) {
           setError(
@@ -189,7 +206,7 @@ export default function ExternalGames() {
 
       {error && (
         <div role="alert" className="external-games__error">
-          {error}. Check that the public GitHub catalogue is reachable.
+          {error}. {items.length > 0 ? "Showing saved catalogue." : "Check that the public GitHub catalogue is reachable."}
         </div>
       )}
 

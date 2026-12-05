@@ -177,6 +177,23 @@ const invokeGameArtifactExport = async (
 };
 
 contextBridge.exposeInMainWorld("electron", {
+  browserOpen: (url: string) => ipcRenderer.invoke("browser:open", url),
+  browserNavigate: (url: string) => ipcRenderer.invoke("browser:navigate", url),
+  browserGoBack: () => ipcRenderer.invoke("browser:back"),
+  browserGoForward: () => ipcRenderer.invoke("browser:forward"),
+  browserReload: () => ipcRenderer.invoke("browser:reload"),
+  browserClose: () => ipcRenderer.invoke("browser:close"),
+  browserSetBounds: (bounds: { x: number; y: number; width: number; height: number }) =>
+    ipcRenderer.invoke("browser:bounds", bounds),
+  browserGetState: () => ipcRenderer.invoke("browser:get-state"),
+  onBrowserState: (callback: (state: {
+    url: string; title: string; loading: boolean; canGoBack: boolean;
+    canGoForward: boolean; error?: string;
+  }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, state: Parameters<typeof callback>[0]) => callback(state);
+    ipcRenderer.on("browser:state", listener);
+    return () => ipcRenderer.removeListener("browser:state", listener);
+  },
   onCloudSaveAutomaticSyncModeChanged: (
     callback: (event: CloudSaveAutomaticSyncModeChangedEvent) => void
   ) => {
@@ -1885,6 +1902,11 @@ contextBridge.exposeInMainWorld("electron", {
     NATIVE_WINDOW_DECORATIONS_ARGUMENT
   ),
 
+  onCustomUpdateStatus: (cb: (value: { percent?: number; bytesPerSecond?: number; error?: boolean }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, value: Parameters<typeof cb>[0]) => cb(value);
+    ipcRenderer.on("customUpdateStatus", listener);
+    return () => { ipcRenderer.removeListener("customUpdateStatus", listener); };
+  },
   /* Auto update */
   onAutoUpdaterEvent: (cb: (value: AppUpdaterEvent) => void) => {
     const listener = (
@@ -1930,7 +1952,7 @@ contextBridge.exposeInMainWorld("electron", {
     ipcRenderer.invoke("getGameLauncherStatuses", shop, objectId),
   resetCommonRedistPreflight: () =>
     ipcRenderer.invoke("resetCommonRedistPreflight"),
-  checkForUpdates: () => ipcRenderer.invoke("checkForUpdates"),
+  checkForUpdates: (manual = false) => ipcRenderer.invoke("checkForUpdates", manual),
   restartAndInstallUpdate: () => ipcRenderer.invoke("restartAndInstallUpdate"),
 
   /* Profile */

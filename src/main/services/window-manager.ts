@@ -95,6 +95,125 @@ export class WindowManager {
     SocialWindowKind,
     () => void
   >();
+  private static embeddedBrowserView: WebContentsView | null = null;
+  private static embeddedBrowserBounds = { x: 0, y: 0, width: 0, height: 0 };
+  private static embeddedBrowserError = "";
+  private static embeddedBrowserLoading = false;
+
+  private static normalizeEmbeddedBrowserUrl(input: string) {
+    if (typeof input !== "string" || input.length > 4096) throw new Error("Invalid website address");
+    const value = input.trim();
+    if (!value) throw new Error("Enter a website address");
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : "https://" + value);
+    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) {
+      throw new Error("Only normal HTTP(S) websites are supported");
+    }
+    return url.href;
+  }
+
+  public static get embeddedBrowserState() {
+    const c = this.embeddedBrowserView?.webContents;
+    return {
+      url: c?.getURL() ?? "",
+      title: c?.getTitle() ?? "",
+      loading: this.embeddedBrowserLoading,
+      canGoBack: c?.navigationHistory.canGoBack() ?? false,
+      canGoForward: c?.navigationHistory.canGoForward() ?? false,
+      error: this.embeddedBrowserError || undefined,
+    };
+  }
+
+  private static notifyEmbeddedBrowserState() {
+    const main = this.mainWindow;
+    if (main && !main.isDestroyed()) main.webContents.send("browser:state", this.embeddedBrowserState);
+  }
+
+  public static async openEmbeddedBrowser(input: string) {
+    const main = this.mainWindow;
+    if (!main || main.isDestroyed()) throw new Error("Main window unavailable");
+    const url = this.normalizeEmbeddedBrowserUrl(input);
+    if (!this.embeddedBrowserView) {
+      const view = new WebContentsView({
+        webPreferences: {
+          partition: "persist:hydra-custom-browser",
+          sandbox: true, contextIsolation: true, nodeIntegration: false,
+          webSecurity: true, webviewTag: false,
+        },
+      });
+      this.embeddedBrowserView = view;
+      view.setBackgroundColor("#ffffff");
+      const c = view.webContents;
+      c.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+      c.session.setPermissionCheckHandler(() => false);
+      c.session.on("will-download", (event) => event.preventDefault());
+      c.setWindowOpenHandler(() => ({ action: "deny" }));
+      c.on("did-start-loading", () => {
+        this.embeddedBrowserLoading = true;
+        this.embeddedBrowserError = "";
+        this.notifyEmbeddedBrowserState();
+      });
+      c.on("did-stop-loading", () => {
+        this.embeddedBrowserLoading = false;
+        this.notifyEmbeddedBrowserState();
+      });
+      c.on("did-navigate", () => this.notifyEmbeddedBrowserState());
+      c.on("did-navigate-in-page", () => this.notifyEmbeddedBrowserState());
+      c.on("page-title-updated", () => this.notifyEmbeddedBrowserState());
+      c.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
+        if (isMainFrame && code !== -3) {
+          this.embeddedBrowserError = "Unable to load " + url + ": " + description;
+          this.notifyEmbeddedBrowserState();
+        }
+      });
+      main.contentView.addChildView(view);
+    }
+    this.setEmbeddedBrowserBounds(this.embeddedBrowserBounds);
+    try {
+      await this.embeddedBrowserView.webContents.loadURL(url);
+    } catch (error) {
+      this.embeddedBrowserError = error instanceof Error ? error.message : String(error);
+      this.notifyEmbeddedBrowserState();
+    }
+  }
+
+  public static embeddedBrowserBack() {
+    const history = this.embeddedBrowserView?.webContents.navigationHistory;
+    if (history?.canGoBack()) history.goBack();
+  }
+  public static embeddedBrowserForward() {
+    const history = this.embeddedBrowserView?.webContents.navigationHistory;
+    if (history?.canGoForward()) history.goForward();
+  }
+  public static embeddedBrowserReload() {
+    this.embeddedBrowserView?.webContents.reload();
+  }
+  public static setEmbeddedBrowserBounds(bounds: { x: number; y: number; width: number; height: number }) {
+    const main = this.mainWindow;
+    if (!main || main.isDestroyed()) return;
+    if (!bounds || [bounds.x, bounds.y, bounds.width, bounds.height].some((v) => !Number.isFinite(v))) return;
+    const { width: maxWidth, height: maxHeight } = main.getContentBounds();
+    const x = Math.max(0, Math.min(Math.round(bounds.x), maxWidth));
+    const y = Math.max(0, Math.min(Math.round(bounds.y), maxHeight));
+    this.embeddedBrowserBounds = {
+      x, y,
+      width: Math.max(0, Math.min(Math.round(bounds.width), maxWidth - x)),
+      height: Math.max(0, Math.min(Math.round(bounds.height), maxHeight - y)),
+    };
+    this.embeddedBrowserView?.setBounds(this.embeddedBrowserBounds);
+  }
+  public static closeEmbeddedBrowser() {
+    const main = this.mainWindow;
+    const view = this.embeddedBrowserView;
+    if (view) {
+      if (main && !main.isDestroyed()) main.contentView.removeChildView(view);
+      view.webContents.close();
+    }
+    this.embeddedBrowserView = null;
+    this.embeddedBrowserLoading = false;
+    this.embeddedBrowserError = "";
+    this.notifyEmbeddedBrowserState();
+  }
+
   private static authWindow: Electron.BrowserWindow | null = null;
   private static retroAchievementsConnectionWindow: Electron.BrowserWindow | null =
     null;
@@ -494,6 +613,7 @@ export class WindowManager {
     });
 
     mainWindow.on("close", async () => {
+      this.closeEmbeddedBrowser();
       this.mainWindowInstance = null;
 
       const userPreferences = await db.get<string, UserPreferences>(
@@ -529,7 +649,51 @@ export class WindowManager {
     });
 
     mainWindow.webContents.setWindowOpenHandler((handler) => {
-      shell.openExternal(handler.url);
+      const isStoreUrl = (value: string) => {
+        try {
+          const url = new URL(value);
+          return url.protocol === "https:" && !url.username && !url.password &&
+            ["itch.io", "f95zone.to", "nutaku.net"].some(
+              (domain) => url.hostname === domain || url.hostname.endsWith(`.${domain}`)
+            );
+        } catch {
+          return false;
+        }
+      };
+      if (!isStoreUrl(handler.url)) {
+        void shell.openExternal(handler.url);
+        return { action: "deny" };
+      }
+      const preview = new BrowserWindow({
+        parent: mainWindow,
+        width: 1200,
+        height: 850,
+        title: "Store preview",
+        webPreferences: {
+          partition: "store-preview",
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+          webSecurity: true,
+          webviewTag: false,
+        },
+      });
+      preview.removeMenu();
+      const contents = preview.webContents;
+      contents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+      contents.session.setPermissionCheckHandler(() => false);
+      contents.session.on("will-download", (event) => event.preventDefault());
+      contents.setWindowOpenHandler(() => ({ action: "deny" }));
+      contents.on("will-navigate", (event, url) => {
+        if (!isStoreUrl(url)) event.preventDefault();
+      });
+      contents.on("will-redirect", (event, url) => {
+        if (!isStoreUrl(url)) event.preventDefault();
+      });
+      void preview.loadURL(handler.url).catch((error) => {
+        logger.error("Store preview failed to load", error);
+        if (!preview.isDestroyed()) preview.close();
+      });
       return { action: "deny" };
     });
   }

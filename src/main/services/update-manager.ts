@@ -41,9 +41,19 @@ export class UpdateManager {
     return false;
   }
 
-  public static async checkForUpdates() {
+  public static async checkForUpdates(manual = false) {
     autoUpdater
       .removeAllListeners()
+      .on("error", (error: Error) => {
+        logger.error("Custom updater error", error);
+        WindowManager.mainWindow?.webContents.send("customUpdateStatus", { error: true });
+      })
+      .on("download-progress", (progress) => {
+        WindowManager.mainWindow?.webContents.send("customUpdateStatus", {
+          percent: progress.percent,
+          bytesPerSecond: progress.bytesPerSecond,
+        });
+      })
       .on("update-available", (info: UpdateInfo) => {
         this.sendEvent({ type: "update-available", info });
         this.newVersion = info.version;
@@ -61,13 +71,18 @@ export class UpdateManager {
 
     if (app.isPackaged) {
       autoUpdater.autoDownload = isAutoInstallAvailable;
-      autoUpdater.checkForUpdates().then((result) => {
-        logger.log(`Check for updates result: ${result}`);
-      });
+      const check = autoUpdater.checkForUpdates();
+      if (manual) {
+        const result = await check;
+        return result?.isUpdateAvailable
+          ? `Update available: ${result.updateInfo.version}`
+          : "You are running the latest version.";
+      }
+      void check.catch((error) => logger.error("Custom update check failed", error));
     } else if (sendEventsForDebug) {
       this.mockValuesForDebug();
     }
 
-    return isAutoInstallAvailable;
+    return manual ? "Update checks require an installed build." : isAutoInstallAvailable;
   }
 }

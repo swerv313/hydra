@@ -1,5 +1,5 @@
-appId: gg.hydralauncher.hydra
-productName: Hydra
+appId: com.swerv313.hydracustom
+productName: Hydra Custom
 beforePack: scripts/legendary-before-pack.cjs
 afterPack: scripts/legendary-after-pack.cjs
 afterSign: scripts/legendary-after-pack.cjs
@@ -42,7 +42,7 @@ asarUnpack:
   - node_modules/sharp/**
   - node_modules/@img/sharp-libvips-*/**
 win:
-  executableName: Hydra
+  executableName: HydraCustom
   extraResources:
     - from: legendary/win32/${arch}
       to: legendary
@@ -64,7 +64,6 @@ win:
     - from: binaries/7z.dll
   target:
     - nsis
-    - portable
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
@@ -72,7 +71,6 @@ nsis:
   createDesktopShortcut: always
   oneClick: false
   allowToChangeInstallationDirectory: true
-  include: installer.nsh
 portable:
   artifactName: ${name}-${version}-portable.${ext}
   unpackDirName: false
@@ -144,8 +142,7 @@ snap:
   allowNativeWayland: false
 npmRebuild: false
 publish:
-  provider: github
-  owner: hydralauncher
-  repo: hydra
+  provider: generic
+  url: https://github.com/swerv313/hydra/releases/latest/download
 electronDownload:
   mirror: https://npmmirror.com/mirrors/electron/

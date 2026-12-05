@@ -163,8 +163,8 @@ export default function ExternalGames() {
       }
       return (
         !q ||
-        game.title.toLocaleLowerCase().includes(q) ||
-        game.description?.toLocaleLowerCase().includes(q)
+        decodeText(game.title).toLocaleLowerCase().includes(q) ||
+        decodeText(game.description || "").toLocaleLowerCase().includes(q)
       );
     }).sort((a, b) => sort === "added"
       ? ((Date.parse(b.first_seen || "") || 0) - (Date.parse(a.first_seen || "") || 0)) || cleanTitle(a.title).localeCompare(cleanTitle(b.title))
@@ -186,6 +186,8 @@ export default function ExternalGames() {
         <p>Date listed: {selectedGame.release_date || "Unknown"}</p>
         <p>First indexed: {selectedGame.first_seen || "Unknown"}</p>
         <p>Last seen: {selectedGame.last_seen || "Unknown"}</p>
+        <p>Source: {selectedGame.platform}</p>
+        <p>Availability: Check the official listing for supported platforms and installation options.</p>
         <a href={selectedGame.url} target="_blank" rel="noopener noreferrer">Open official listing</a>
       </article>
     </main>

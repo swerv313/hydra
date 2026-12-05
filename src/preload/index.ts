@@ -1930,7 +1930,7 @@ contextBridge.exposeInMainWorld("electron", {
     ipcRenderer.invoke("getGameLauncherStatuses", shop, objectId),
   resetCommonRedistPreflight: () =>
     ipcRenderer.invoke("resetCommonRedistPreflight"),
-  checkForUpdates: () => ipcRenderer.invoke("checkForUpdates"),
+  checkForUpdates: (manual = false) => ipcRenderer.invoke("checkForUpdates", manual),
   restartAndInstallUpdate: () => ipcRenderer.invoke("restartAndInstallUpdate"),
 
   /* Profile */

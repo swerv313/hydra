@@ -44,7 +44,16 @@ export class UpdateManager {
   public static async checkForUpdates(manual = false) {
     autoUpdater
       .removeAllListeners()
-      .on("error", (error: Error) => logger.error("Custom updater error", error))
+      .on("error", (error: Error) => {
+        logger.error("Custom updater error", error);
+        WindowManager.mainWindow?.webContents.send("customUpdateStatus", { error: true });
+      })
+      .on("download-progress", (progress) => {
+        WindowManager.mainWindow?.webContents.send("customUpdateStatus", {
+          percent: progress.percent,
+          bytesPerSecond: progress.bytesPerSecond,
+        });
+      })
       .on("update-available", (info: UpdateInfo) => {
         this.sendEvent({ type: "update-available", info });
         this.newVersion = info.version;

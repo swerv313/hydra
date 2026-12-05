@@ -226,7 +226,7 @@ export default function ExternalGames() {
         <p>Source: {selectedGame.platform}</p>
         <ScreenshotGallery key={selectedGame.url} game={selectedGame} />
         <p>Availability: Check the official listing for supported platforms and installation options.</p>
-        <button type="button" onClick={() => navigate("/browser", { state: { url: selectedGame.url } })}>Open official listing</button>
+        <button type="button" style={{ background: "#6945b8", color: "#fff", border: "1px solid #9274db", borderRadius: 8, padding: "12px 20px", fontWeight: 600, cursor: "pointer", marginTop: 12 }} onClick={() => navigate("/browser", { state: { url: selectedGame.url } })}>Open official listing</button>
       </article>
     </main>
   );

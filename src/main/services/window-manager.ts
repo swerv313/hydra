@@ -529,7 +529,51 @@ export class WindowManager {
     });
 
     mainWindow.webContents.setWindowOpenHandler((handler) => {
-      shell.openExternal(handler.url);
+      const isStoreUrl = (value: string) => {
+        try {
+          const url = new URL(value);
+          return url.protocol === "https:" && !url.username && !url.password &&
+            ["itch.io", "f95zone.to", "nutaku.net"].some(
+              (domain) => url.hostname === domain || url.hostname.endsWith(`.${domain}`)
+            );
+        } catch {
+          return false;
+        }
+      };
+      if (!isStoreUrl(handler.url)) {
+        void shell.openExternal(handler.url);
+        return { action: "deny" };
+      }
+      const preview = new BrowserWindow({
+        parent: mainWindow,
+        width: 1200,
+        height: 850,
+        title: "Store preview",
+        webPreferences: {
+          partition: "store-preview",
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+          webSecurity: true,
+          webviewTag: false,
+        },
+      });
+      preview.removeMenu();
+      const contents = preview.webContents;
+      contents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+      contents.session.setPermissionCheckHandler(() => false);
+      contents.session.on("will-download", (event) => event.preventDefault());
+      contents.setWindowOpenHandler(() => ({ action: "deny" }));
+      contents.on("will-navigate", (event, url) => {
+        if (!isStoreUrl(url)) event.preventDefault();
+      });
+      contents.on("will-redirect", (event, url) => {
+        if (!isStoreUrl(url)) event.preventDefault();
+      });
+      void preview.loadURL(handler.url).catch((error) => {
+        logger.error("Store preview failed to load", error);
+        if (!preview.isDestroyed()) preview.close();
+      });
       return { action: "deny" };
     });
   }

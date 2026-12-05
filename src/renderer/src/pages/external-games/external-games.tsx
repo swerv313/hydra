@@ -40,7 +40,12 @@ const isExternalGame = (value: unknown): value is ExternalGame => {
   }
   try {
     const url = new URL(game.url);
-    return url.protocol === "https:";
+    const host = url.hostname.toLowerCase();
+    const domain = game.platform === "F95zone" ? "f95zone.to" : game.platform === "Nutaku" ? "nutaku.net" : "itch.io";
+    return url.protocol === "https:" && !url.username && !url.password &&
+      (host === domain || host.endsWith(`.${domain}`)) &&
+      (game.description === undefined || typeof game.description === "string") &&
+      (game.game_type === undefined || typeof game.game_type === "string");
   } catch {
     return false;
   }
@@ -51,6 +56,7 @@ export default function ExternalGames() {
   const [query, setQuery] = useState("");
   const [platform, setPlatform] = useState<Platform | "All">("All");
   const [gameType, setGameType] = useState<"All" | "PC" | "Browser">("All");
+  const [sort, setSort] = useState<"title" | "release">("title");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
@@ -106,8 +112,10 @@ export default function ExternalGames() {
         game.title.toLocaleLowerCase().includes(q) ||
         game.description?.toLocaleLowerCase().includes(q)
       );
-    });
-  }, [items, query, platform, gameType]);
+    }).sort((a, b) => sort === "release"
+      ? (Date.parse(b.release_date || "") || 0) - (Date.parse(a.release_date || "") || 0)
+      : a.title.localeCompare(b.title));
+  }, [items, query, platform, gameType, sort]);
 
   return (
     <main className="external-games">
@@ -159,6 +167,13 @@ export default function ExternalGames() {
             <option value="All">All types</option>
             <option value="PC">PC</option>
             <option value="Browser">Browser</option>
+          </select>
+        </label>
+        <label>
+          Sort by
+          <select value={sort} onChange={(event) => setSort(event.target.value as "title" | "release")}>
+            <option value="title">Title A–Z</option>
+            <option value="release">Newest release date</option>
           </select>
         </label>
       </div>

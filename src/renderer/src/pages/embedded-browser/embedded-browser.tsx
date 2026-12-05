@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import "./embedded-browser.scss";
 
 type BrowserState = {
@@ -9,14 +9,18 @@ type BrowserState = {
 
 export function EmbeddedBrowser() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const listingUrl = (location.state as { url?: unknown } | null)?.url;
+  const initialUrl = typeof listingUrl === "string" ? listingUrl : "https://itch.io";
   const viewport = useRef<HTMLDivElement>(null);
-  const [address, setAddress] = useState("https://itch.io");
+  const [address, setAddress] = useState(initialUrl);
   const [state, setState] = useState<BrowserState>({
     url: "", title: "", loading: false, canGoBack: false, canGoForward: false,
   });
   const [message, setMessage] = useState("");
 
   useEffect(() => {
+    const requestedUrl = typeof listingUrl === "string" ? listingUrl : null;
     let active = true;
     const unsubscribe = window.electron.onBrowserState((next) => {
       if (!active) return;
@@ -26,8 +30,14 @@ export function EmbeddedBrowser() {
     void window.electron.browserGetState().then((current) => {
       if (!active) return;
       setState(current);
-      if (current.url) setAddress(current.url);
-      else void window.electron.browserOpen("https://itch.io").catch((error) => setMessage(String(error)));
+      if (requestedUrl) {
+        setAddress(requestedUrl);
+        void window.electron.browserOpen(requestedUrl).catch((error) => setMessage(String(error)));
+      } else if (current.url) {
+        setAddress(current.url);
+      } else {
+        void window.electron.browserOpen("https://itch.io").catch((error) => setMessage(String(error)));
+      }
     });
     const element = viewport.current;
     if (!element) return () => { active = false; unsubscribe(); void window.electron.browserClose(); };
@@ -46,7 +56,7 @@ export function EmbeddedBrowser() {
       unsubscribe();
       void window.electron.browserClose();
     };
-  }, []);
+  }, [listingUrl]);
 
   const go = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

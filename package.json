@@ -1,7 +1,7 @@
 {
-  "name": "hydralauncher",
+  "name": "hydra-custom",
   "version": "4.4.2",
-  "description": "Hydra",
+  "description": "Hydra Custom experimental build",
   "main": "./out/main/index.js",
   "author": "Los Broxas",
   "repository": {

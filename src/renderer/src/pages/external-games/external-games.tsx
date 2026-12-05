@@ -73,6 +73,20 @@ const isExternalGame = (value: unknown): value is ExternalGame => {
   }
 };
 
+function GeneratedCover({ game }: { game: ExternalGame }) {
+  const title = decodeText(cleanTitle(game.title));
+  let hash = 0;
+  for (const char of game.url) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
+  const hue = hash % 360;
+  return (
+    <div style={{ position: "relative", width: "100%", height: "100%", minHeight: 0, boxSizing: "border-box", overflow: "hidden", display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "8%", color: "#fff", background: `radial-gradient(ellipse at 90% 0%, hsla(${(hue + 55) % 360}, 70%, 55%, 0.5), transparent 65%), linear-gradient(135deg, hsl(${hue}, 48%, 25%), hsl(${(hue + 30) % 360}, 45%, 10%))` }}>
+      <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase" }}>{game.platform}</span>
+      <span title={title} style={{ fontSize: "clamp(14px, 1.6vw, 26px)", fontWeight: 800, lineHeight: 1.15, overflowWrap: "anywhere", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden", textShadow: "0 2px 8px #0008" }}>{title}</span>
+      <span style={{ fontSize: 9, opacity: 0.8, letterSpacing: "0.08em", textTransform: "uppercase" }}>Generated cover</span>
+    </div>
+  );
+}
+
 function GameCover({ game }: { game: ExternalGame }) {
   const [failed, setFailed] = useState(false);
   let source: string | undefined;
@@ -83,7 +97,7 @@ function GameCover({ game }: { game: ExternalGame }) {
     // Missing or invalid artwork.
   }
   return <div style={{ aspectRatio: "16 / 9", background: "rgba(128,128,128,0.12)", borderRadius: 8, display: "grid", placeItems: "center", overflow: "hidden", marginTop: 12, color: "#aaa" }}>
-    {source && !failed ? <img src={source} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : "No artwork available"}
+    {source && !failed ? <img src={source} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <GeneratedCover game={game} />}
   </div>;
 }
 

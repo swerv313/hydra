@@ -25,7 +25,20 @@ const CATALOGUE_URL =
   "https://raw.githubusercontent.com/swerv313/hydra-adult-game-source/main/hydra-adult-game-project/catalogue.json";
 
 const PAGE_SIZE = 48;
-const cleanTitle = (title: string) => title.replace(/(?:\s*\[(?:free|paid|windows|linux|mac|android|html5|visual novel|adventure|simulation|role playing|platformer|puzzle|other)\])+\s*$/gi, "").trim() || title;
+const cleanTitle = (title: string) => title.replace(/(?:\s*\[(?:free|paid|windows|linux|mac|macos|android|html5|visual novel|adventure|simulation|role playing|platformer|puzzle|other)\])+\s*$/gi, "").trim() || title;
+
+const decodeText = (value: string) => value.replace(/&(?:#(\d+)|#x([0-9a-f]+)|amp|quot|apos|lt|gt);/gi, (match, decimal, hex) => {
+  const code = decimal ? Number(decimal) : hex ? parseInt(hex, 16) : undefined;
+  if (code !== undefined) return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+  return ({ "&amp;": "&", "&quot;": '"', "&apos;": "'", "&lt;": "<", "&gt;": ">" } as Record<string, string>)[match.toLowerCase()] ?? match;
+});
+
+const resolveType = (game: ExternalGame) => {
+  if (game.game_type && game.game_type.toLowerCase() !== "unknown") return game.game_type;
+  if (/\[(?:html5|browser)\]/i.test(game.title)) return "Browser";
+  if (/\[(?:windows|macos|mac|linux)\]/i.test(game.title)) return "PC";
+  return "Unknown";
+};
 
 const CACHE_KEY = "external-catalogue-v1";
 
@@ -127,7 +140,7 @@ export default function ExternalGames() {
       if (platform !== "All" && game.platform !== platform) return false;
       if (
         gameType !== "All" &&
-        (game.game_type || "Unknown").toLocaleLowerCase() !== gameType.toLocaleLowerCase()
+        resolveType(game).toLocaleLowerCase() !== gameType.toLocaleLowerCase()
       ) {
         return false;
       }
@@ -144,12 +157,12 @@ export default function ExternalGames() {
   if (selectedGame) return (
     <main className="external-games">
       <header className="external-games__heading">
-        <div><h1>{cleanTitle(selectedGame.title)}</h1><p>{selectedGame.platform} · {selectedGame.game_type || "Unknown type"}</p></div>
+        <div><h1>{cleanTitle(selectedGame.title)}</h1><p>{selectedGame.platform} · {resolveType(selectedGame)}</p></div>
         <button type="button" onClick={() => setSelectedGame(null)}>Back to catalogue</button>
       </header>
       <article className="external-games__card" style={{ maxWidth: 850, flexShrink: 0 }}>
         <h2>Game information</h2>
-        <p style={{ maxHeight: "none", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{selectedGame.description || "No description available."}</p>
+        <p style={{ maxHeight: "none", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{decodeText(selectedGame.description || "No description available.")}</p>
         <p>Date listed: {selectedGame.release_date || "Unknown"}</p>
         <a href={selectedGame.url} target="_blank" rel="noopener noreferrer">Open official listing</a>
       </article>
@@ -216,7 +229,7 @@ export default function ExternalGames() {
             <option value="release">Newest release date</option>
           </select>
         </label>
-        <button type="button" onClick={() => { setQuery(""); setPlatform("All"); setGameType("All"); setSort("title"); }}>Clear filters</button>
+        <button type="button" style={{ color: "inherit", background: "#1e1e22", border: "1px solid rgba(255,255,255,0.2)", borderRadius: 8, padding: "8px 12px", minHeight: 38, cursor: "pointer" }} onClick={() => { setQuery(""); setPlatform("All"); setGameType("All"); setSort("title"); }}>Clear filters</button>
       </div>
 
       <div className="external-games__status" aria-live="polite">
@@ -247,11 +260,11 @@ export default function ExternalGames() {
             >
               <div className="external-games__meta">
                 <span>{game.platform}</span>
-                <span>{game.game_type || "Unknown type"}</span>
+                <span>{resolveType(game)}</span>
               </div>
               <div aria-hidden="true" style={{ aspectRatio: "16 / 9", background: "rgba(128,128,128,0.12)", borderRadius: 8, display: "grid", placeItems: "center", marginTop: 12, color: "#aaa" }}>No artwork available</div>
               <h2 title={game.title}>{cleanTitle(game.title)}</h2>
-              {game.description && <p>{game.description}</p>}
+              {game.description && <p>{decodeText(game.description)}</p>}
               <button type="button" style={{ marginTop: "auto", padding: "12px 0 0", color: "#b9a2ff", background: "transparent", border: 0, textAlign: "left", cursor: "pointer" }} onClick={() => setSelectedGame(game)}>View details</button>
             </article>
           ))}

@@ -36,6 +36,26 @@ import "./retroarch";
 import "./epic";
 import "./screenshot-input";
 
+
+// General-purpose browser commands, restricted to Hydra's main renderer.
+import { WindowManager } from "@main/services/window-manager";
+
+const trustedBrowserSender = (event: Electron.IpcMainInvokeEvent) =>
+  WindowManager.mainWindow?.webContents === event.sender;
+const browserHandler = (action: (...args: any[]) => unknown) =>
+  (event: Electron.IpcMainInvokeEvent, ...args: any[]) => {
+    if (!trustedBrowserSender(event)) throw new Error("Untrusted browser IPC");
+    return action(...args);
+  };
+ipcMain.handle("browser:open", browserHandler((url: string) => WindowManager.openEmbeddedBrowser(url)));
+ipcMain.handle("browser:navigate", browserHandler((url: string) => WindowManager.openEmbeddedBrowser(url)));
+ipcMain.handle("browser:back", browserHandler(() => WindowManager.embeddedBrowserBack()));
+ipcMain.handle("browser:forward", browserHandler(() => WindowManager.embeddedBrowserForward()));
+ipcMain.handle("browser:reload", browserHandler(() => WindowManager.embeddedBrowserReload()));
+ipcMain.handle("browser:close", browserHandler(() => WindowManager.closeEmbeddedBrowser()));
+ipcMain.handle("browser:bounds", browserHandler((bounds: {x:number;y:number;width:number;height:number}) => WindowManager.setEmbeddedBrowserBounds(bounds)));
+ipcMain.handle("browser:get-state", browserHandler(() => WindowManager.embeddedBrowserState));
+
 ipcMain.handle("ping", () => "pong");
 ipcMain.handle("getVersion", () => appVersion);
 ipcMain.handle("isStaging", () => isStaging);

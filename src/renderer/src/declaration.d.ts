@@ -187,6 +187,15 @@ declare global {
   };
 
   interface Electron {
+    browserOpen: (url: string) => Promise<void>;
+    browserNavigate: (url: string) => Promise<void>;
+    browserGoBack: () => Promise<void>;
+    browserGoForward: () => Promise<void>;
+    browserReload: () => Promise<void>;
+    browserClose: () => Promise<void>;
+    browserSetBounds: (bounds: { x: number; y: number; width: number; height: number }) => Promise<void>;
+    browserGetState: () => Promise<{ url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error?: string }>;
+    onBrowserState: (callback: (state: { url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error?: string }) => void) => () => void;
     onCloudSaveAutomaticSyncModeChanged: (
       callback: (event: CloudSaveAutomaticSyncModeChangedEvent) => void
     ) => () => void;

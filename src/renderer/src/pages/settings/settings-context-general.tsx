@@ -90,6 +90,18 @@ export function SettingsContextGeneral({
   const [version, setVersion] = useState("");
   const [updateStatus, setUpdateStatus] = useState("");
   const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [progress, setProgress] = useState<{ percent: number; speed: number } | null>(null);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => window.electron.onCustomUpdateStatus((status) => {
+    if (status.error) {
+      setProgress(null);
+      setUpdateStatus("Update failed. Check for updates to retry.");
+    } else if (typeof status.percent === "number") {
+      setProgress({ percent: status.percent, speed: status.bytesPerSecond ?? 0 });
+      setUpdateStatus("Downloading update...");
+    }
+  }), []);
 
   useEffect(() => {
     window.electron.getVersion().then(setVersion).catch(() => setVersion("Unknown"));
@@ -97,7 +109,9 @@ export function SettingsContextGeneral({
       if (event.type === "update-available") {
         setUpdateStatus(`Update available: ${event.info.version}`);
       } else if (event.type === "update-downloaded") {
-        setUpdateStatus("Update downloaded. Use the launcher update prompt to install.");
+        setReady(true);
+        setProgress(null);
+        setUpdateStatus("Update downloaded. Ready to install.");
       }
     });
   }, []);
@@ -240,10 +254,15 @@ export function SettingsContextGeneral({
       <div className="settings-context-panel__group">
         <h3>Launcher updates</h3>
         <p>Current version: {version || "Loading..."}</p>
-        <Button theme="outline" style={{ alignSelf: "flex-start" }} disabled={checkingUpdates} onClick={handleCheckUpdates}>
+        <Button theme="outline" style={{ alignSelf: "flex-start" }} disabled={checkingUpdates || progress !== null || ready} onClick={handleCheckUpdates}>
           {checkingUpdates ? "Checking..." : "Check for updates"}
         </Button>
         <p role="status">{updateStatus}</p>
+        {progress && <div>
+          <progress aria-label="Update download progress" max={100} value={progress.percent} />
+          <p>{Math.round(progress.percent)}% · {(progress.speed / 1048576).toFixed(1)} MiB/s</p>
+        </div>}
+        {ready && <Button theme="outline" onClick={() => window.electron.restartAndInstallUpdate()}>Restart and install</Button>}
       </div>
 
       <div className="settings-context-panel__group">

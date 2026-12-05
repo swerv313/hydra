@@ -87,6 +87,34 @@ export function SettingsContextGeneral({
     (state) => state.userPreferences.value
   );
 
+  const [version, setVersion] = useState("");
+  const [updateStatus, setUpdateStatus] = useState("");
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+
+  useEffect(() => {
+    window.electron.getVersion().then(setVersion).catch(() => setVersion("Unknown"));
+    return window.electron.onAutoUpdaterEvent((event) => {
+      if (event.type === "update-available") {
+        setUpdateStatus(`Update available: ${event.info.version}`);
+      } else if (event.type === "update-downloaded") {
+        setUpdateStatus("Update downloaded. Use the launcher update prompt to install.");
+      }
+    });
+  }, []);
+
+  const handleCheckUpdates = async () => {
+    setCheckingUpdates(true);
+    setUpdateStatus("Requesting update check...");
+    try {
+      await window.electron.checkForUpdates();
+      setUpdateStatus((current) => current === "Requesting update check..." ? "Update check requested. Available updates will appear in the launcher." : current);
+    } catch {
+      setUpdateStatus("Unable to request update check. Try again.");
+    } finally {
+      setCheckingUpdates(false);
+    }
+  };
+
   const [defaultDownloadsPath, setDefaultDownloadsPath] = useState("");
   const showRunAtStartup = !window.electron.isPortableVersion;
   const [downloadDirectoryReplacement, setDownloadDirectoryReplacement] =
@@ -207,6 +235,15 @@ export function SettingsContextGeneral({
             label: language.nativeName,
           }))}
         />
+      </div>
+
+      <div className="settings-context-panel__group">
+        <h3>Launcher updates</h3>
+        <p>Current version: {version || "Loading..."}</p>
+        <Button theme="outline" disabled={checkingUpdates} onClick={handleCheckUpdates}>
+          {checkingUpdates ? "Checking..." : "Check for updates"}
+        </Button>
+        <p role="status">{updateStatus}</p>
       </div>
 
       <div className="settings-context-panel__group">

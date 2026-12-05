@@ -1401,7 +1401,10 @@ declare global {
     onAutoUpdaterEvent: (
       cb: (event: AppUpdaterEvent) => void
     ) => () => Electron.IpcRenderer;
-    checkForUpdates: (manual?: boolean) => Promise<boolean>;
+    checkForUpdates: {
+      (manual?: false): Promise<boolean>;
+      (manual: true): Promise<string>;
+    };
     restartAndInstallUpdate: () => Promise<void>;
 
     /* Auth */

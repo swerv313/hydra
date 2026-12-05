@@ -177,6 +177,23 @@ const invokeGameArtifactExport = async (
 };
 
 contextBridge.exposeInMainWorld("electron", {
+  browserOpen: (url: string) => ipcRenderer.invoke("browser:open", url),
+  browserNavigate: (url: string) => ipcRenderer.invoke("browser:navigate", url),
+  browserGoBack: () => ipcRenderer.invoke("browser:back"),
+  browserGoForward: () => ipcRenderer.invoke("browser:forward"),
+  browserReload: () => ipcRenderer.invoke("browser:reload"),
+  browserClose: () => ipcRenderer.invoke("browser:close"),
+  browserSetBounds: (bounds: { x: number; y: number; width: number; height: number }) =>
+    ipcRenderer.invoke("browser:bounds", bounds),
+  browserGetState: () => ipcRenderer.invoke("browser:get-state"),
+  onBrowserState: (callback: (state: {
+    url: string; title: string; loading: boolean; canGoBack: boolean;
+    canGoForward: boolean; error?: string;
+  }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, state: Parameters<typeof callback>[0]) => callback(state);
+    ipcRenderer.on("browser:state", listener);
+    return () => ipcRenderer.removeListener("browser:state", listener);
+  },
   onCloudSaveAutomaticSyncModeChanged: (
     callback: (event: CloudSaveAutomaticSyncModeChangedEvent) => void
   ) => {

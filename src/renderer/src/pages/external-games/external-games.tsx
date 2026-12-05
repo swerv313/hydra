@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import "./external-games.scss";
 
 type Platform = "itch.io" | "F95zone" | "Nutaku";
@@ -122,6 +123,7 @@ function ScreenshotGallery({ game }: { game: ExternalGame }) {
 }
 
 export default function ExternalGames() {
+  const navigate = useNavigate();
   const [items, setItems] = useState<ExternalGame[]>([]);
   const [query, setQuery] = useState("");
   const [selectedGame, setSelectedGame] = useState<ExternalGame | null>(null);
@@ -224,7 +226,7 @@ export default function ExternalGames() {
         <p>Source: {selectedGame.platform}</p>
         <ScreenshotGallery key={selectedGame.url} game={selectedGame} />
         <p>Availability: Check the official listing for supported platforms and installation options.</p>
-        <a href={selectedGame.url} target="_blank" rel="noopener noreferrer">Open official listing</a>
+        <button type="button" onClick={() => navigate("/browser", { state: { url: selectedGame.url } })}>Open official listing</button>
       </article>
     </main>
   );

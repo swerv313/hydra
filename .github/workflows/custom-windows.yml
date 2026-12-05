@@ -76,14 +76,6 @@ jobs:
       - name: Install dependencies
         run: yarn --frozen-lockfile
 
-      # Save before packaging so later failures do not discard compiled dependencies.
-      - name: Save vcpkg binary packages
-        if: steps.torrent-bridge.outputs.current != 'true' && steps.vcpkg-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
-
       - name: Typecheck
         run: yarn typecheck
       - name: Set custom release version
@@ -92,9 +84,27 @@ jobs:
           $version = "4.4.$([int]$env:GITHUB_RUN_NUMBER + 2)"
           node -e "const fs=require('fs');const p=require('./package.json');p.version=process.argv[1];fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')" $version
           "CUSTOM_VERSION=$version" >> $env:GITHUB_ENV
+      - name: Cache Electron downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: electron-windows-${{ runner.arch }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            electron-windows-${{ runner.arch }}-
+      - name: Build native modules
+        run: yarn build:native
+      # Save compiled native dependencies before packaging.
+      - name: Save vcpkg binary packages
+        if: steps.torrent-bridge.outputs.current != 'true' && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
+
       - name: Build Windows installer
         run: |
-          yarn build:native
           yarn electron-vite build
           yarn electron-builder --win nsis --publish never
         env:
@@ -115,6 +125,7 @@ jobs:
             dist/latest.yml
           if-no-files-found: error
           retention-days: 7
+          compression-level: 0
   publish:
     needs: build
     if: github.ref == 'refs/heads/feature/external-adult-catalogue'

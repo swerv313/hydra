@@ -520,7 +520,7 @@ export function Sidebar() {
                       onClick={() => handleSidebarItemClick(path)}
                     >
                       {render()}
-                      <span>{nameKey === "external_games" ? "External Games" : nameKey === "general_games" ? "General Games" : nameKey === "browser" ? "Browser" : t(nameKey)}</span>
+                      <span>{nameKey === "external_games" ? "External Games" : nameKey === "browser" ? "Browser" : t(nameKey)}</span>
                     </button>
                   </li>
                 ))}

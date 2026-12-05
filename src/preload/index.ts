@@ -1885,6 +1885,11 @@ contextBridge.exposeInMainWorld("electron", {
     NATIVE_WINDOW_DECORATIONS_ARGUMENT
   ),
 
+  onCustomUpdateStatus: (cb: (value: { percent?: number; bytesPerSecond?: number; error?: boolean }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, value: Parameters<typeof cb>[0]) => cb(value);
+    ipcRenderer.on("customUpdateStatus", listener);
+    return () => { ipcRenderer.removeListener("customUpdateStatus", listener); };
+  },
   /* Auto update */
   onAutoUpdaterEvent: (cb: (value: AppUpdaterEvent) => void) => {
     const listener = (

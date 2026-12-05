@@ -9,6 +9,7 @@ interface ExternalGame {
   title: string;
   url: string;
   release_date?: string;
+  cover_url?: string;
   first_seen?: string;
   last_seen?: string;
   description?: string;
@@ -70,6 +71,20 @@ const isExternalGame = (value: unknown): value is ExternalGame => {
     return false;
   }
 };
+
+function GameCover({ game }: { game: ExternalGame }) {
+  const [failed, setFailed] = useState(false);
+  let source: string | undefined;
+  try {
+    const url = new URL(game.cover_url || "");
+    if (url.protocol === "https:" && !url.username && !url.password && url.hostname === "img.itch.zone") source = url.href;
+  } catch {
+    // Missing or invalid artwork.
+  }
+  return <div style={{ aspectRatio: "16 / 9", background: "rgba(128,128,128,0.12)", borderRadius: 8, display: "grid", placeItems: "center", overflow: "hidden", marginTop: 12, color: "#aaa" }}>
+    {source && !failed ? <img src={source} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : "No artwork available"}
+  </div>;
+}
 
 export default function ExternalGames() {
   const [items, setItems] = useState<ExternalGame[]>([]);
@@ -165,6 +180,7 @@ export default function ExternalGames() {
         <button type="button" onClick={() => setSelectedGame(null)}>Back to catalogue</button>
       </header>
       <article className="external-games__card" style={{ maxWidth: 850, flexShrink: 0 }}>
+        <GameCover key={selectedGame.url} game={selectedGame} />
         <h2>Game information</h2>
         <p style={{ maxHeight: "none", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{decodeText(selectedGame.description || "No description available.")}</p>
         <p>Date listed: {selectedGame.release_date || "Unknown"}</p>
@@ -269,7 +285,7 @@ export default function ExternalGames() {
                 <span>{game.platform}</span>
                 <span>{resolveType(game)}</span>
               </div>
-              <div aria-hidden="true" style={{ aspectRatio: "16 / 9", background: "rgba(128,128,128,0.12)", borderRadius: 8, display: "grid", placeItems: "center", marginTop: 12, color: "#aaa" }}>No artwork available</div>
+              <GameCover game={game} />
               <h2 title={game.title}>{cleanTitle(game.title)}</h2>
               {game.description && <p>{decodeText(game.description)}</p>}
               <button type="button" style={{ marginTop: "auto", padding: "12px 0 0", color: "#b9a2ff", background: "transparent", border: 0, textAlign: "left", cursor: "pointer" }} onClick={() => setSelectedGame(game)}>View details</button>

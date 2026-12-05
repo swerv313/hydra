@@ -41,7 +41,7 @@ export class UpdateManager {
     return false;
   }
 
-  public static async checkForUpdates() {
+  public static async checkForUpdates(manual = false) {
     autoUpdater
       .removeAllListeners()
       .on("error", (error: Error) => logger.error("Custom updater error", error))
@@ -62,13 +62,18 @@ export class UpdateManager {
 
     if (app.isPackaged) {
       autoUpdater.autoDownload = isAutoInstallAvailable;
-      autoUpdater.checkForUpdates().then((result) => {
-        logger.log(`Check for updates result: ${result}`);
-      }).catch((error) => logger.error("Custom update check failed", error));
+      const check = autoUpdater.checkForUpdates();
+      if (manual) {
+        const result = await check;
+        return result?.isUpdateAvailable
+          ? `Update available: ${result.updateInfo.version}`
+          : "You are running the latest version.";
+      }
+      void check.catch((error) => logger.error("Custom update check failed", error));
     } else if (sendEventsForDebug) {
       this.mockValuesForDebug();
     }
 
-    return isAutoInstallAvailable;
+    return manual ? "Update checks require an installed build." : isAutoInstallAvailable;
   }
 }

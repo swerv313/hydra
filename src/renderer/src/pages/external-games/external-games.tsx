@@ -9,6 +9,8 @@ interface ExternalGame {
   title: string;
   url: string;
   release_date?: string;
+  first_seen?: string;
+  last_seen?: string;
   description?: string;
   adult?: boolean | null;
   game_type?: GameType;
@@ -76,7 +78,7 @@ export default function ExternalGames() {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [platform, setPlatform] = useState<Platform | "All">("All");
   const [gameType, setGameType] = useState<"All" | "PC" | "Browser" | "Unknown">("All");
-  const [sort, setSort] = useState<"title" | "release">("title");
+  const [sort, setSort] = useState<"title" | "release" | "added">("title");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
@@ -149,7 +151,9 @@ export default function ExternalGames() {
         game.title.toLocaleLowerCase().includes(q) ||
         game.description?.toLocaleLowerCase().includes(q)
       );
-    }).sort((a, b) => sort === "release"
+    }).sort((a, b) => sort === "added"
+      ? ((Date.parse(b.first_seen || "") || 0) - (Date.parse(a.first_seen || "") || 0)) || cleanTitle(a.title).localeCompare(cleanTitle(b.title))
+      : sort === "release"
       ? (Date.parse(b.release_date || "") || 0) - (Date.parse(a.release_date || "") || 0)
       : cleanTitle(a.title).localeCompare(cleanTitle(b.title)));
   }, [items, query, platform, gameType, sort]);
@@ -164,6 +168,8 @@ export default function ExternalGames() {
         <h2>Game information</h2>
         <p style={{ maxHeight: "none", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{decodeText(selectedGame.description || "No description available.")}</p>
         <p>Date listed: {selectedGame.release_date || "Unknown"}</p>
+        <p>First indexed: {selectedGame.first_seen || "Unknown"}</p>
+        <p>Last seen: {selectedGame.last_seen || "Unknown"}</p>
         <a href={selectedGame.url} target="_blank" rel="noopener noreferrer">Open official listing</a>
       </article>
     </main>
@@ -224,9 +230,10 @@ export default function ExternalGames() {
         </label>
         <label>
           Sort by
-          <select value={sort} onChange={(event) => setSort(event.target.value as "title" | "release")}>
+          <select value={sort} onChange={(event) => setSort(event.target.value as "title" | "release" | "added")}>
             <option value="title">Title A–Z</option>
             <option value="release">Newest release date</option>
+            <option value="added">Recently added</option>
           </select>
         </label>
         <button type="button" style={{ color: "inherit", background: "#1e1e22", border: "1px solid rgba(255,255,255,0.2)", borderRadius: 8, padding: "8px 12px", minHeight: 38, cursor: "pointer" }} onClick={() => { setQuery(""); setPlatform("All"); setGameType("All"); setSort("title"); }}>Clear filters</button>

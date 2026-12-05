@@ -59,9 +59,10 @@ const isExternalGame = (value: unknown): value is ExternalGame => {
 export default function ExternalGames() {
   const [items, setItems] = useState<ExternalGame[]>([]);
   const [query, setQuery] = useState("");
+  const [selectedGame, setSelectedGame] = useState<ExternalGame | null>(null);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [platform, setPlatform] = useState<Platform | "All">("All");
-  const [gameType, setGameType] = useState<"All" | "PC" | "Browser">("All");
+  const [gameType, setGameType] = useState<"All" | "PC" | "Browser" | "Unknown">("All");
   const [sort, setSort] = useState<"title" | "release">("title");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -126,7 +127,7 @@ export default function ExternalGames() {
       if (platform !== "All" && game.platform !== platform) return false;
       if (
         gameType !== "All" &&
-        game.game_type?.toLocaleLowerCase() !== gameType.toLocaleLowerCase()
+        (game.game_type || "Unknown").toLocaleLowerCase() !== gameType.toLocaleLowerCase()
       ) {
         return false;
       }
@@ -139,6 +140,21 @@ export default function ExternalGames() {
       ? (Date.parse(b.release_date || "") || 0) - (Date.parse(a.release_date || "") || 0)
       : cleanTitle(a.title).localeCompare(cleanTitle(b.title)));
   }, [items, query, platform, gameType, sort]);
+
+  if (selectedGame) return (
+    <main className="external-games">
+      <header className="external-games__heading">
+        <div><h1>{cleanTitle(selectedGame.title)}</h1><p>{selectedGame.platform} · {selectedGame.game_type || "Unknown type"}</p></div>
+        <button type="button" onClick={() => setSelectedGame(null)}>Back to catalogue</button>
+      </header>
+      <article className="external-games__card" style={{ maxWidth: 850, flexShrink: 0 }}>
+        <h2>Game information</h2>
+        <p style={{ maxHeight: "none", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{selectedGame.description || "No description available."}</p>
+        <p>Date listed: {selectedGame.release_date || "Unknown"}</p>
+        <a href={selectedGame.url} target="_blank" rel="noopener noreferrer">Open official listing</a>
+      </article>
+    </main>
+  );
 
   return (
     <main className="external-games">
@@ -184,12 +200,13 @@ export default function ExternalGames() {
           <select
             value={gameType}
             onChange={(event) =>
-              setGameType(event.target.value as "All" | "PC" | "Browser")
+              setGameType(event.target.value as "All" | "PC" | "Browser" | "Unknown")
             }
           >
             <option value="All">All types</option>
             <option value="PC">PC</option>
             <option value="Browser">Browser</option>
+            <option value="Unknown">Unknown type</option>
           </select>
         </label>
         <label>
@@ -232,15 +249,10 @@ export default function ExternalGames() {
                 <span>{game.platform}</span>
                 <span>{game.game_type || "Unknown type"}</span>
               </div>
+              <div aria-hidden="true" style={{ aspectRatio: "16 / 9", background: "rgba(128,128,128,0.12)", borderRadius: 8, display: "grid", placeItems: "center", marginTop: 12, color: "#aaa" }}>No artwork available</div>
               <h2 title={game.title}>{cleanTitle(game.title)}</h2>
               {game.description && <p>{game.description}</p>}
-              <a
-                href={game.url}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Open official listing
-              </a>
+              <button type="button" style={{ marginTop: "auto", padding: "12px 0 0", color: "#b9a2ff", background: "transparent", border: 0, textAlign: "left", cursor: "pointer" }} onClick={() => setSelectedGame(game)}>View details</button>
             </article>
           ))}
       </div>

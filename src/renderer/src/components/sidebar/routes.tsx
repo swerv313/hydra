@@ -1,4 +1,4 @@
-import { AppsIcon, GearIcon, HomeIcon, BookIcon } from "@primer/octicons-react";
+import { AppsIcon, GearIcon, HomeIcon, BookIcon, GlobeIcon } from "@primer/octicons-react";
 
 import { SidebarDownloadIcon } from "./sidebar-download-icon";
 
@@ -35,6 +35,11 @@ export const routes = [
     path: "/catalogue",
     nameKey: "catalogue",
     render: () => <AppsIcon />,
+  },
+  {
+    path: "/external-games",
+    nameKey: "external_games",
+    render: () => <GlobeIcon />,
   },
   {
     path: "/library",

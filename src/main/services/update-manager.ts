@@ -44,6 +44,7 @@ export class UpdateManager {
   public static async checkForUpdates() {
     autoUpdater
       .removeAllListeners()
+      .on("error", (error: Error) => logger.error("Custom updater error", error))
       .on("update-available", (info: UpdateInfo) => {
         this.sendEvent({ type: "update-available", info });
         this.newVersion = info.version;
@@ -63,7 +64,7 @@ export class UpdateManager {
       autoUpdater.autoDownload = isAutoInstallAvailable;
       autoUpdater.checkForUpdates().then((result) => {
         logger.log(`Check for updates result: ${result}`);
-      });
+      }).catch((error) => logger.error("Custom update check failed", error));
     } else if (sendEventsForDebug) {
       this.mockValuesForDebug();
     }

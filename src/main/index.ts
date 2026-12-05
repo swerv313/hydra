@@ -71,9 +71,8 @@ crashReporter.start({
 const { autoUpdater } = updater;
 
 autoUpdater.setFeedURL({
-  provider: "github",
-  owner: "swerv313",
-  repo: "hydra",
+  provider: "generic",
+  url: "https://github.com/swerv313/hydra/releases/latest/download",
 });
 
 autoUpdater.logger = logger;

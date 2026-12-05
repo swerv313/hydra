@@ -10,6 +10,7 @@ interface ExternalGame {
   url: string;
   release_date?: string;
   cover_url?: string;
+  screenshot_urls?: string[];
   first_seen?: string;
   last_seen?: string;
   description?: string;
@@ -84,6 +85,26 @@ function GameCover({ game }: { game: ExternalGame }) {
   return <div style={{ aspectRatio: "16 / 9", background: "rgba(128,128,128,0.12)", borderRadius: 8, display: "grid", placeItems: "center", overflow: "hidden", marginTop: 12, color: "#aaa" }}>
     {source && !failed ? <img src={source} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : "No artwork available"}
   </div>;
+}
+
+function ScreenshotGallery({ game }: { game: ExternalGame }) {
+  const [failed, setFailed] = useState<string[]>([]);
+  const urls = Array.isArray(game.screenshot_urls) ? [...new Set(game.screenshot_urls)].filter((value) => {
+    if (typeof value !== "string") return false;
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" && !url.username && !url.password && url.hostname === "img.itch.zone";
+    } catch {
+      return false;
+    }
+  }).slice(0, 12).filter((url) => !failed.includes(url)) : [];
+  if (!urls.length) return null;
+  return <section aria-label="Screenshots">
+    <h2>Screenshots</h2>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
+      {urls.map((url, index) => <img key={url} src={url} alt={`Screenshot ${index + 1}`} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed((previous) => [...previous, url])} style={{ width: "100%", aspectRatio: "16 / 9", objectFit: "contain", borderRadius: 8 }} />)}
+    </div>
+  </section>;
 }
 
 export default function ExternalGames() {
@@ -187,6 +208,7 @@ export default function ExternalGames() {
         <p>First indexed: {selectedGame.first_seen || "Unknown"}</p>
         <p>Last seen: {selectedGame.last_seen || "Unknown"}</p>
         <p>Source: {selectedGame.platform}</p>
+        <ScreenshotGallery key={selectedGame.url} game={selectedGame} />
         <p>Availability: Check the official listing for supported platforms and installation options.</p>
         <a href={selectedGame.url} target="_blank" rel="noopener noreferrer">Open official listing</a>
       </article>

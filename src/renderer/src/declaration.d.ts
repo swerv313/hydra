@@ -1401,6 +1401,7 @@ declare global {
     onAutoUpdaterEvent: (
       cb: (event: AppUpdaterEvent) => void
     ) => () => Electron.IpcRenderer;
+    onCustomUpdateStatus: (cb: (value: { percent?: number; bytesPerSecond?: number; error?: boolean }) => void) => () => void;
     checkForUpdates: {
       (manual?: false): Promise<boolean>;
       (manual: true): Promise<string>;

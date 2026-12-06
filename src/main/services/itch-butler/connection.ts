@@ -2,8 +2,8 @@ import { app, dialog } from "electron";
 import { spawn } from "node:child_process";
 import { createConnection, type Socket } from "node:net";
 import { createInterface } from "node:readline";
-import { basename, join } from "node:path";
-import { mkdir } from "node:fs/promises";
+import { basename, isAbsolute, join } from "node:path";
+import { mkdir, readFile, writeFile, stat } from "node:fs/promises";
 import { parseButlerListener } from "./protocol";
 
 type ObjectValue = Record<string, unknown>;
@@ -91,6 +91,25 @@ export class ButlerSession {
 let busy = false;
 let executablePath: string | undefined;
 export function isButlerSelected() { return Boolean(executablePath); }
+function configurationPath() { return join(app.getPath("userData"), "itch-butler", "connection.json"); }
+function validExecutable(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 4096 && isAbsolute(value) &&
+    basename(value).toLowerCase() === (process.platform === "win32" ? "butler.exe" : "butler");
+}
+export async function getButlerConnectionState() {
+  if (executablePath) return { connected: true, busy, message: "Butler connected." };
+  if (busy) return { connected: false, busy, message: "Waiting for Butler." };
+  busy = true;
+  try {
+    const saved = JSON.parse(await readFile(configurationPath(), "utf8"));
+    if (!validExecutable(saved.executablePath) || !(await stat(saved.executablePath)).isFile()) throw new Error("Invalid saved executable");
+    await runSession(saved.executablePath, session => session.call("Version.Get"));
+    executablePath = saved.executablePath;
+    return { connected: true, busy: false, message: "Saved Butler connection restored." };
+  } catch {
+    return { connected: false, busy: false, message: "Select Butler to begin." };
+  } finally { busy = false; }
+}
 
 async function runSession<T>(executable: string, work: (session: ButlerSession) => Promise<T>, options: Options = {}): Promise<T> {
   const directory = join(app.getPath("userData"), "itch-butler");
@@ -162,7 +181,12 @@ export async function checkButlerConnection(): Promise<{ ok: boolean; message: s
     if (basename(executable).toLowerCase() !== (process.platform === "win32" ? "butler.exe" : "butler")) return { ok: false, message: "Select the official Butler executable." };
     await runSession(executable, session => session.call("Version.Get"));
     executablePath = executable;
-    return { ok: true, message: "Butler connection and local authentication succeeded." };
+    try {
+      await writeFile(configurationPath(), JSON.stringify({ executablePath }), { mode: 0o600 });
+    } catch {
+      return { ok: true, message: "Butler connected for this session; its path could not be saved." };
+    }
+    return { ok: true, message: "Butler connected. Its location is saved locally." };
   } catch { return { ok: false, message: "Could not connect. Check that Butler is official, current and runnable." }; }
   finally { busy = false; }
 }

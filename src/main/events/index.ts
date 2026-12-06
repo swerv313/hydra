@@ -1,6 +1,6 @@
 import { appVersion, defaultDownloadsPath, isStaging } from "@main/constants";
 import { ipcMain } from "electron";
-import { checkButlerConnection } from "@main/services/itch-butler/connection";
+import { checkButlerConnection, getButlerConnectionState } from "@main/services/itch-butler/connection";
 import { runItchOperation, getItchOperationState, cancelItchOperation } from "@main/services/itch-butler/operations";
 import { beginItchLogin, listItchAccounts, forgetItchAccount, listOwnedItchGames } from "@main/services/itch-butler/account";
 import { ScreenshotService } from "@main/services/screenshot";
@@ -69,6 +69,7 @@ ipcMain.handle("itch:check-butler", (event) => {
 function assertItchSender(event: Electron.IpcMainInvokeEvent) {
   if (!trustedBrowserSender(event) || event.senderFrame !== event.sender.mainFrame) throw new Error("Untrusted itch IPC");
 }
+ipcMain.handle("itch:connection-state", event => { assertItchSender(event); return getButlerConnectionState(); });
 ipcMain.handle("itch:login", event => { assertItchSender(event); return beginItchLogin(); });
 ipcMain.handle("itch:accounts", event => { assertItchSender(event); return listItchAccounts(); });
 ipcMain.handle("itch:forget", (event, id: number) => { assertItchSender(event); return forgetItchAccount(id); });

@@ -1,0 +1,3 @@
+# Navigation restoration
+
+The connection page restores the existing main-process Butler connection on mount, reads the saved profile list, and automatically reloads the previously selected profile (or the sole saved profile). A successfully selected executable path is stored only in the app's local user-data folder; no credentials or game data are written to GitHub. An ongoing operation remains visible when returning to the page, and restoration waits until the daemon is free. The first upgrade from test.3 still needs a one-time selection to save the path. Clear stale operation status when starting a new action and show the connection label only during the actual connection check. Live navigation and restart testing remain necessary.

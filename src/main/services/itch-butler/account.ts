@@ -55,7 +55,8 @@ export async function listItchAccounts() {
 export async function forgetItchAccount(profileId: number) {
   if (!Number.isSafeInteger(profileId) || profileId <= 0) return { ok: false, message: "Invalid account." };
   try {
-    await accountRequest("Profile.Forget", { profileId });
+    const result = await accountRequest("Profile.Forget", { profileId });
+    if (result.success !== true) throw new Error("Profile not removed");
     message = "Account removed.";
     return { ok: true, message };
   } catch { return { ok: false, message: "Could not remove account." }; }

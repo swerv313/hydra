@@ -5,6 +5,7 @@ import { createInterface } from "node:readline";
 import { basename, isAbsolute, join } from "node:path";
 import { mkdir, readFile, writeFile, stat } from "node:fs/promises";
 import { parseButlerListener } from "./protocol";
+import { provisionButler } from "./provision";
 
 type ObjectValue = Record<string, unknown>;
 export const objectValue = (v: unknown): ObjectValue => v !== null && typeof v === "object" && !Array.isArray(v) ? v as ObjectValue : {};
@@ -101,13 +102,20 @@ export async function getButlerConnectionState() {
   if (busy) return { connected: false, busy, message: "Waiting for Butler." };
   busy = true;
   try {
-    const saved = JSON.parse(await readFile(configurationPath(), "utf8"));
-    if (!validExecutable(saved.executablePath) || !(await stat(saved.executablePath)).isFile()) throw new Error("Invalid saved executable");
-    await runSession(saved.executablePath, session => session.call("Version.Get"));
-    executablePath = saved.executablePath;
-    return { connected: true, busy: false, message: "Saved Butler connection restored." };
+    try {
+      const saved = JSON.parse(await readFile(configurationPath(), "utf8"));
+      if (!validExecutable(saved.executablePath) || !(await stat(saved.executablePath)).isFile()) throw new Error("Invalid saved executable");
+      await runSession(saved.executablePath, session => session.call("Version.Get"));
+      executablePath = saved.executablePath;
+      return { connected: true, busy: false, message: "Saved Butler connection restored." };
+    } catch { /* First run or unavailable manual executable. */ }
+    const automatic = await provisionButler();
+    if (!automatic) return { connected: false, busy: false, message: "Select the official Butler executable for this platform." };
+    await runSession(automatic, session => session.call("Version.Get"));
+    executablePath = automatic;
+    return { connected: true, busy: false, message: "Official Butler connected automatically." };
   } catch {
-    return { connected: false, busy: false, message: "Select Butler to begin." };
+    return { connected: false, busy: false, message: "Automatic Butler setup was unavailable. Retry setup or select an official Butler executable manually." };
   } finally { busy = false; }
 }
 

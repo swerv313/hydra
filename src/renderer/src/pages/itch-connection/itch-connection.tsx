@@ -4,6 +4,7 @@ import "./itch-connection.css";
 export function ItchConnection() {
   const [busy, setBusy] = useState(true);
   const [checking, setChecking] = useState(false);
+  const [setupAttempt, setSetupAttempt] = useState(0);
   const mounted = useRef(false);
   const [message, setMessage] = useState("");
   const [ok, setOk] = useState(false);
@@ -26,6 +27,9 @@ export function ItchConnection() {
     let cancelled = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     mounted.current = true;
+    setBusy(true);
+    setMessage("Connecting to Butler. On first use, Hydra may download the official package.");
+    setOk(true);
     const restore = async () => {
       try {
         const connection = await window.electron.getItchConnectionState();
@@ -66,7 +70,7 @@ export function ItchConnection() {
     };
     void restore();
     return () => { cancelled = true; mounted.current = false; clearTimeout(retry); };
-  }, []);
+  }, [setupAttempt]);
 
   async function gameAction(action: "install" | "play" | "update" | "uninstall", gameId: number) {
     if (selected === null || busy || operation.busy) return;
@@ -143,7 +147,8 @@ export function ItchConnection() {
     <div className="itch-connection" style={{ padding: 24, display: "flex", flexDirection: "column", gap: 16, maxWidth: 720 }}>
       <h1>itch.io connection</h1>
       <p>Experimental connection diagnostic for the official itch.io Butler service.</p>
-      <p>Download Butler from itch.io's official distribution, extract it, and select its executable below. Only select a binary you trust.</p>
+      <p>Hydra automatically prepares the official Butler service on supported Windows PCs. If automatic setup fails, retry or select an official executable manually.</p>
+      {!connected && <button disabled={busy || operation.busy} onClick={() => setSetupAttempt(previous => previous + 1)}>{busy && !checking ? "Preparing Butler…" : "Retry automatic setup"}</button>}
       <button type="button" disabled={busy || operation.busy} onClick={check}
         >
         {checking ? "Checking connection…" : connected ? "Change Butler executable" : "Select Butler and test connection"}

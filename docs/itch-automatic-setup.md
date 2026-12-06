@@ -1,0 +1,5 @@
+# Automatic Butler setup
+
+For Windows x64 packaged builds, the first visit to the itch.io connection page retrieves the official, unmodified Butler v15.32.0 ZIP from its upstream GitHub release, verifies the published SHA-256 digest, extracts using Hydra's existing 7-Zip executable, checks the required native libraries, and tests the local daemon. The versioned runtime is cached in the application's user-data folder. Existing saved manual selections take precedence and keep the same account database and installations. Users can retry or manually select a trusted executable if setup fails. No credentials are sent during provisioning.
+
+This downloads the upstream package directly onto each user's computer instead of redistributing separately licensed native libraries inside Hydra's installer. True offline bundling remains subject to reviewing the applicable third-party licence notices and source obligations. Internet is required on first use. Updates to the pinned version and hash must be reviewed. No changes to the stable update feed. Automated checksum tests and the Windows build do not replace live first-run testing.

@@ -188,6 +188,9 @@ declare global {
 
   interface Electron {
     checkItchButlerConnection: () => Promise<{ ok: boolean; message: string }>;
+    runItchOperation: (action: "install" | "play" | "update" | "uninstall", profileId: number, gameId: number) => Promise<{ ok: boolean; message: string }>;
+    getItchOperationState: () => Promise<{ busy: boolean; phase: string; progress: number; bps: number; eta: number; cancellable: boolean }>;
+    cancelItchOperation: () => Promise<{ ok: boolean; message: string }>;
     beginItchLogin: () => Promise<{ ok: boolean; message: string }>;
     listItchAccounts: () => Promise<{ message: string; profiles: { id: number; name: string }[] }>;
     forgetItchAccount: (id: number) => Promise<{ ok: boolean; message: string }>;

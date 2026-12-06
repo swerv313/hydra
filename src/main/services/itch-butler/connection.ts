@@ -4,146 +4,172 @@ import { createConnection, type Socket } from "node:net";
 import { createInterface } from "node:readline";
 import { basename, join } from "node:path";
 import { mkdir } from "node:fs/promises";
-import { authenticationAccepted, parseButlerListener } from "./protocol";
+import { parseButlerListener } from "./protocol";
 
-let probing = false;
-let executablePath: string | undefined;
-type AccountMethod = "Profile.LoginWithOAuthCode" | "Profile.List" | "Profile.Forget" | "Profile.UseSavedLogin" | "Fetch.GameRecords";
-type ButlerRequest = { method: AccountMethod; params: Record<string, unknown> };
+type ObjectValue = Record<string, unknown>;
+export const objectValue = (v: unknown): ObjectValue => v !== null && typeof v === "object" && !Array.isArray(v) ? v as ObjectValue : {};
+export const arrayValue = (v: unknown): ObjectValue[] => Array.isArray(v) ? v.map(objectValue) : [];
+type Options = {
+  notify?: (method: string, params: ObjectValue) => void;
+  prompt?: (method: string, params: ObjectValue) => Promise<ObjectValue>;
+};
+type Pending = { resolve: (value: ObjectValue) => void; reject: (error: Error) => void; timer?: ReturnType<typeof setTimeout> };
 
-export function isButlerSelected() { return Boolean(executablePath); }
-
-export async function accountRequest(method: AccountMethod, params: Record<string, unknown>) {
-  if (!executablePath || probing) throw new Error("Select Butler first or wait for the current operation.");
-  probing = true;
-  try {
-    return await probe(executablePath, join(app.getPath("userData"), "itch-butler", "butler.db"), [{ method, params }]);
-  } finally { probing = false; }
-}
-
-
-/**
- * Connection diagnostic only. Launches a user-selected trusted Butler executable,
- * authenticates on loopback, and terminates it. No account or download operations.
- */
-export async function checkButlerConnection(): Promise<{ ok: boolean; message: string }> {
-  if (probing) return { ok: false, message: "A connection check is already running." };
-  probing = true;
-  try {
-    const selection = await dialog.showOpenDialog({
-      title: "Select the official Butler executable",
-      properties: ["openFile"],
-      ...(process.platform === "win32" ? { filters: [{ name: "Butler executable", extensions: ["exe"] }] } : {}),
+export class ButlerSession {
+  private nextId = 1;
+  private pending = new Map<number, Pending>();
+  private buffer = "";
+  private closed = false;
+  constructor(private socket: Socket, private options: Options) {
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk: string) => {
+      this.buffer += chunk;
+      if (this.buffer.length > 8 * 1024 * 1024) return this.close();
+      let index: number;
+      while ((index = this.buffer.indexOf("\n")) >= 0) {
+        const line = this.buffer.slice(0, index);
+        this.buffer = this.buffer.slice(index + 1);
+        try { this.receive(objectValue(JSON.parse(line))); }
+        catch { this.close(); return; }
+      }
     });
-    if (selection.canceled || selection.filePaths.length !== 1) {
-      return { ok: false, message: "No executable selected." };
+    socket.on("error", () => this.close());
+    socket.on("close", () => this.close());
+  }
+
+  private send(value: ObjectValue) {
+    if (this.closed) throw new Error("Butler connection closed");
+    this.socket.write(JSON.stringify(value) + "\n");
+  }
+
+  private receive(message: ObjectValue) {
+    if (typeof message.method === "string") {
+      const method = message.method;
+      const params = objectValue(message.params);
+      if (message.id === undefined) { this.options.notify?.(method, params); return; }
+      const id = message.id;
+      void Promise.resolve().then(() => {
+        if (!this.options.prompt) throw new Error("Unsupported prompt");
+        return this.options.prompt(method, params);
+      }).then(result => this.send({ jsonrpc: "2.0", id, result }))
+        .catch(() => { if (!this.closed) this.send({ jsonrpc: "2.0", id, error: { code: -32601, message: "Unsupported or cancelled prompt" } }); });
+      return;
     }
-    const executable = selection.filePaths[0];
-    const expected = process.platform === "win32" ? "butler.exe" : "butler";
-    if (basename(executable).toLowerCase() !== expected) {
-      return { ok: false, message: "Please select the official " + expected + " file." };
+    if (typeof message.id !== "number") return;
+    const item = this.pending.get(message.id);
+    if (!item) return;
+    this.pending.delete(message.id);
+    clearTimeout(item.timer);
+    if (message.error || !Object.prototype.hasOwnProperty.call(message, "result")) item.reject(new Error("Butler request failed"));
+    else item.resolve(objectValue(message.result));
+  }
+
+  call(method: string, params: ObjectValue = {}, timeout = 60000): Promise<ObjectValue> {
+    return new Promise((resolve, reject) => {
+      if (this.closed) return reject(new Error("Butler is disconnected"));
+      const id = this.nextId++;
+      const item: Pending = { resolve, reject };
+      if (timeout > 0) item.timer = setTimeout(() => { this.close(); }, timeout);
+      this.pending.set(id, item);
+      try { this.send({ jsonrpc: "2.0", id, method, params }); }
+      catch { this.close(); }
+    });
+  }
+
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    for (const item of this.pending.values()) {
+      clearTimeout(item.timer);
+      item.reject(new Error("Butler connection interrupted"));
     }
-    const directory = join(app.getPath("userData"), "itch-butler");
-    await mkdir(directory, { recursive: true });
-    await probe(executable, join(directory, "butler.db"));
-    executablePath = executable;
-    return { ok: true, message: "Butler connection and local authentication succeeded." };
-  } catch {
-    return { ok: false, message: "Could not connect to Butler. Check that the selected executable is official, current and runnable." };
-  } finally {
-    probing = false;
+    this.pending.clear();
+    this.socket.destroy();
   }
 }
 
-export async function ownedGamesRequest(profileId: number, offset: number, limit: number) {
-  if (!executablePath || probing) throw new Error("Butler not ready");
-  probing = true;
+let busy = false;
+let executablePath: string | undefined;
+export function isButlerSelected() { return Boolean(executablePath); }
+
+async function runSession<T>(executable: string, work: (session: ButlerSession) => Promise<T>, options: Options = {}): Promise<T> {
+  const directory = join(app.getPath("userData"), "itch-butler");
+  await mkdir(directory, { recursive: true });
+  const child = spawn(executable, [
+    "daemon", "--json", "--transport", "tcp", "--keep-alive",
+    "--dbpath", join(directory, "butler.db"), "--address", "https://itch.io",
+    "--user-agent", "Hydra-Custom/" + app.getVersion(), "--destiny-pid", String(process.pid),
+  ], { shell: false, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+  let session: ButlerSession | undefined;
+  const stopped = new Promise<void>(resolve => { child.once("close", () => resolve()); });
+  const lines = createInterface({ input: child.stdout });
   try {
-    return await probe(executablePath, join(app.getPath("userData"), "itch-butler", "butler.db"), [
-      { method: "Profile.UseSavedLogin", params: { profileId } },
-      { method: "Fetch.GameRecords", params: { profileId, source: "owned", offset, limit, fresh: offset === 0 } },
-    ]);
-  } finally { probing = false; }
+    const listener = await new Promise<{ port: number; secret: string }>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Butler startup timed out")), 15000);
+      const fail = () => { clearTimeout(timer); reject(new Error("Butler failed to start")); };
+      child.once("error", fail);
+      child.once("exit", fail);
+      lines.on("line", line => {
+        if (line.length > 65536) return fail();
+        try {
+          const listener = parseButlerListener(line);
+          if (listener) { clearTimeout(timer); resolve(listener); }
+        } catch { fail(); }
+      });
+    });
+    const socket = createConnection({ host: "127.0.0.1", port: listener.port });
+    session = new ButlerSession(socket, options);
+    child.once("exit", () => session?.close());
+    if ((await session.call("Meta.Authenticate", { secret: listener.secret }, 15000)).ok !== true) throw new Error("Authentication failed");
+    return await work(session);
+  } finally {
+    session?.close();
+    lines.close();
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([stopped, new Promise<void>(resolve => { timer = setTimeout(resolve, 5000); })]);
+    clearTimeout(timer);
+  }
 }
 
-function probe(executable: string, dbpath: string, requests: ButlerRequest[] = []): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(executable, [
-      "daemon", "--json", "--transport", "tcp", "--keep-alive",
-      "--dbpath", dbpath, "--address", "https://itch.io",
-      "--user-agent", "Hydra-Custom/" + app.getVersion(),
-      "--destiny-pid", String(process.pid),
-    ], { shell: false, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
-    const lines = createInterface({ input: child.stdout });
-    let socket: Socket | undefined;
-    let finished = false;
-    let received = "";
-    let authenticated = false;
-    let requestIndex = 0;
-    const sendRequest = () => socket?.write(JSON.stringify({ jsonrpc: "2.0", id: requestIndex + 2, ...requests[requestIndex] }) + "\n");
-    const timer = setTimeout(() => finish(new Error("Butler timed out")), requests.length ? 60000 : 15000);
-    function finish(error?: Error, result?: unknown) {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timer);
-      lines.close();
-      socket?.destroy();
-      if (child.exitCode === null && !child.killed) child.kill();
-      if (error) reject(error);
-      else resolve(result);
-    }
-    child.on("error", () => finish(new Error("Butler failed to start")));
-    child.on("exit", () => finish(new Error("Butler exited")));
-    lines.on("line", (line) => {
-      if (finished || socket) return;
-      try {
-        if (line.length > 65536) throw new Error("Oversized listener message");
-        const listener = parseButlerListener(line);
-        if (!listener) return;
-        socket = createConnection({ host: "127.0.0.1", port: listener.port });
-        socket.setEncoding("utf8");
-        socket.on("error", () => finish(new Error("Butler socket failed")));
-        socket.on("close", () => finish(new Error("Butler socket closed")));
-        socket.on("connect", () => socket?.write(JSON.stringify({
-          jsonrpc: "2.0", id: 1, method: "Meta.Authenticate",
-          params: { secret: listener.secret },
-        }) + "\n"));
-        socket.on("data", (chunk: string) => {
-          received += chunk;
-          if (received.length > 4 * 1024 * 1024) return finish(new Error("Oversized reply"));
-          let index: number;
-          while ((index = received.indexOf("\n")) >= 0) {
-            const line = received.slice(0, index);
-            received = received.slice(index + 1);
-            try {
-              const reply = JSON.parse(line);
-              if (reply?.method && reply.id !== undefined) {
-                socket?.write(JSON.stringify({ jsonrpc: "2.0", id: reply.id, error: { code: -32601, message: "Unsupported request" } }) + "\n");
-                continue;
-              }
-              if (reply?.id === 1 && !authenticated) {
-                if (!authenticationAccepted(line)) return finish(new Error("Authentication rejected"));
-                authenticated = true;
-                if (!requests.length) return finish();
-                sendRequest();
-              } else if (authenticated && reply?.id === requestIndex + 2) {
-                if (reply.error) return finish(new Error("Butler request failed"));
-                if (requests[requestIndex].method === "Profile.UseSavedLogin" &&
-                  reply.result?.profile?.id !== requests[requestIndex].params.profileId) {
-                  return finish(new Error("Account validation failed"));
-                }
-                requestIndex++;
-                if (requestIndex >= requests.length) return finish(undefined, reply.result);
-                sendRequest();
-              }
-            } catch {
-              return finish(new Error("Invalid reply"));
-            }
-          }
-        });
-      } catch {
-        finish(new Error("Invalid Butler startup message"));
-      }
+export async function withButlerSession<T>(work: (session: ButlerSession) => Promise<T>, options: Options = {}) {
+  if (!executablePath || busy) throw new Error("Select Butler first or wait for the active operation.");
+  busy = true;
+  try { return await runSession(executablePath, work, options); }
+  finally { busy = false; }
+}
+
+export async function validateProfile(session: ButlerSession, profileId: number) {
+  if (!Number.isSafeInteger(profileId) || profileId <= 0) throw new Error("Invalid profile");
+  const result = await session.call("Profile.UseSavedLogin", { profileId });
+  if (objectValue(result.profile).id !== profileId) throw new Error("Account validation failed");
+}
+
+export async function accountRequest(method: "Profile.LoginWithOAuthCode" | "Profile.List" | "Profile.Forget" | "Profile.UseSavedLogin" | "Fetch.GameRecords", params: ObjectValue) {
+  return withButlerSession(session => session.call(method, params));
+}
+
+export async function checkButlerConnection(): Promise<{ ok: boolean; message: string }> {
+  if (busy) return { ok: false, message: "An operation is already running." };
+  busy = true;
+  try {
+    const selection = await dialog.showOpenDialog({
+      title: "Select the official Butler executable", properties: ["openFile"],
+      ...(process.platform === "win32" ? { filters: [{ name: "Butler executable", extensions: ["exe"] }] } : {}),
     });
+    if (selection.canceled || selection.filePaths.length !== 1) return { ok: false, message: "No executable selected." };
+    const executable = selection.filePaths[0];
+    if (basename(executable).toLowerCase() !== (process.platform === "win32" ? "butler.exe" : "butler")) return { ok: false, message: "Select the official Butler executable." };
+    await runSession(executable, session => session.call("Version.Get"));
+    executablePath = executable;
+    return { ok: true, message: "Butler connection and local authentication succeeded." };
+  } catch { return { ok: false, message: "Could not connect. Check that Butler is official, current and runnable." }; }
+  finally { busy = false; }
+}
+
+export async function ownedGamesRequest(profileId: number, offset: number, limit: number) {
+  return withButlerSession(async session => {
+    await validateProfile(session, profileId);
+    return session.call("Fetch.GameRecords", { profileId, source: "owned", offset, limit, fresh: offset === 0 });
   });
 }

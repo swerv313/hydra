@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export function ItchConnection() {
   const [busy, setBusy] = useState(false);
@@ -10,6 +10,26 @@ export function ItchConnection() {
   const [games, setGames] = useState<{ id: number; title: string; installed: boolean }[]>([]);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [operation, setOperation] = useState({ busy: false, phase: "", progress: 0, bps: 0, eta: 0, cancellable: false });
+  useEffect(() => {
+    let mounted = true;
+    const refresh = () => { void window.electron.getItchOperationState().then(state => { if (mounted) setOperation(state); }).catch(() => {}); };
+    refresh();
+    const timer = setInterval(refresh, 500);
+    return () => { mounted = false; clearInterval(timer); };
+  }, []);
+
+  async function gameAction(action: "install" | "play" | "update" | "uninstall", gameId: number) {
+    if (selected === null || busy || operation.busy) return;
+    setBusy(true);
+    try {
+      const result = await window.electron.runItchOperation(action, selected, gameId);
+      if (result.ok && action !== "play") await loadLibrary(selected, 0);
+      setMessage(result.message);
+      setOk(result.ok);
+    } catch { setMessage("Game operation failed."); setOk(false); }
+    finally { setBusy(false); }
+  }
 
   function clearLibrary() {
     setSelected(null);
@@ -70,7 +90,7 @@ export function ItchConnection() {
       <h1>itch.io connection</h1>
       <p>Experimental connection diagnostic for the official itch.io Butler service.</p>
       <p>Download Butler from itch.io's official distribution, extract it, and select its executable below. Only select a binary you trust.</p>
-      <button type="button" disabled={busy} onClick={check}
+      <button type="button" disabled={busy || operation.busy} onClick={check}
         style={{ alignSelf: "flex-start", background: "#6945b8", color: "#fff", border: "1px solid #9274db", borderRadius: 8, padding: "12px 20px", cursor: busy ? "wait" : "pointer" }}>
         {busy ? "Checking connection…" : "Select Butler and test connection"}
       </button>
@@ -78,9 +98,9 @@ export function ItchConnection() {
       {connected && <>
         <h2>Your itch.io account</h2>
         <p>Sign in using your own account in the official itch.io website. Account credentials are stored locally by Butler.</p>
-        <button disabled={busy} onClick={() => void action(window.electron.beginItchLogin)}>Sign in with itch.io</button>
-        <button disabled={busy} onClick={() => void action(refresh)}>Refresh accounts</button>
-        {profiles.map(profile => <div key={profile.id}>{profile.name} <button disabled={busy} onClick={() => void loadLibrary(profile.id, 0)}>View owned games</button> <button disabled={busy} onClick={() => {
+        <button disabled={busy || operation.busy} onClick={() => void action(window.electron.beginItchLogin)}>Sign in with itch.io</button>
+        <button disabled={busy || operation.busy} onClick={() => void action(refresh)}>Refresh accounts</button>
+        {profiles.map(profile => <div key={profile.id}>{profile.name} <button disabled={busy || operation.busy} onClick={() => void loadLibrary(profile.id, 0)}>View owned games</button> <button disabled={busy || operation.busy} onClick={() => {
           if (window.confirm("Remove this saved account?")) void action(async () => {
             const result = await window.electron.forgetItchAccount(profile.id);
             if (result.ok) { clearLibrary(); await refresh(); }
@@ -92,10 +112,23 @@ export function ItchConnection() {
         <h2>Owned library</h2>
         {loaded && <p>{games.length} owned games loaded.</p>}
         {loaded && games.length === 0 && <p>No owned games returned.</p>}
-        <ul>{games.map(game => <li key={game.id}>{game.title}{game.installed ? " — Installed" : ""}</li>)}</ul>
-        {nextOffset !== null && <button disabled={busy} onClick={() => void loadLibrary(selected, nextOffset)}>Load more</button>}
+        {operation.busy && <div role="status">
+          <p>{operation.phase}</p>
+          <progress max={1} value={operation.progress} style={{ width: "100%" }} />
+          <p>{Math.round(operation.progress * 100)}% · {(operation.bps / 1048576).toFixed(2)} MiB/s {operation.eta > 0 ? " · " + Math.ceil(operation.eta) + "s remaining" : ""}</p>
+          {operation.cancellable && <button onClick={() => void window.electron.cancelItchOperation().then(result => setMessage(result.message)).catch(() => setMessage("Could not cancel."))}>Cancel installation</button>}
+        </div>}
+        <ul style={{ display: "flex", flexDirection: "column", gap: 12 }}>{games.map(game => <li key={game.id}>
+          <p>{game.title}{game.installed ? " — Installed" : ""}</p>
+          {game.installed ? <>
+            <button disabled={busy || operation.busy} onClick={() => void gameAction("play", game.id)}>Play</button>{" "}
+            <button disabled={busy || operation.busy} onClick={() => void gameAction("update", game.id)}>Check &amp; update</button>{" "}
+            <button disabled={busy || operation.busy} onClick={() => void gameAction("uninstall", game.id)}>Uninstall</button>
+          </> : <button disabled={busy || operation.busy} onClick={() => void gameAction("install", game.id)}>Install</button>}
+        </li>)}</ul>
+        {nextOffset !== null && <button disabled={busy || operation.busy} onClick={() => void loadLibrary(selected, nextOffset)}>Load more</button>}
       </section>}
-      <p>Experimental: account sign-in and owned-library retrieval require live validation. Installation and launching are not implemented.</p>
+      <p>Experimental native-game lifecycle. Sign-in, install, launch, update and uninstall still require real Windows testing. One operation at a time. No automatic execution or license approval.</p>
     </div>
   );
 }

@@ -9,6 +9,7 @@ export function validLibraryRequest(profileId: unknown, offset: unknown): boolea
 export function parseOwnedPage(value: unknown, offset: number) {
   if (!value || typeof value !== "object") throw new Error("Invalid library response");
   const response = value as { records?: unknown; stale?: unknown };
+  if (response.records === null) return { games: [], nextOffset: null, stale: response.stale === true };
   if (!Array.isArray(response.records) || response.records.length > LIBRARY_PAGE_SIZE) throw new Error("Invalid library records");
   const seen = new Set<number>();
   const games = response.records.flatMap(record => {

@@ -178,6 +178,9 @@ const invokeGameArtifactExport = async (
 
 contextBridge.exposeInMainWorld("electron", {
   checkItchButlerConnection: () => ipcRenderer.invoke("itch:check-butler"),
+  beginItchLogin: () => ipcRenderer.invoke("itch:login"),
+  listItchAccounts: () => ipcRenderer.invoke("itch:accounts"),
+  forgetItchAccount: (id: number) => ipcRenderer.invoke("itch:forget", id),
   browserOpen: (url: string) => ipcRenderer.invoke("browser:open", url),
   browserNavigate: (url: string) => ipcRenderer.invoke("browser:navigate", url),
   browserGoBack: () => ipcRenderer.invoke("browser:back"),

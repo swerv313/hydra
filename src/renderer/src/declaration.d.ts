@@ -188,6 +188,9 @@ declare global {
 
   interface Electron {
     checkItchButlerConnection: () => Promise<{ ok: boolean; message: string }>;
+    beginItchLogin: () => Promise<{ ok: boolean; message: string }>;
+    listItchAccounts: () => Promise<{ message: string; profiles: { id: number; name: string }[] }>;
+    forgetItchAccount: (id: number) => Promise<{ ok: boolean; message: string }>;
     browserOpen: (url: string) => Promise<void>;
     browserNavigate: (url: string) => Promise<void>;
     browserGoBack: () => Promise<void>;

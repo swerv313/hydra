@@ -4,6 +4,19 @@ export function ItchConnection() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [ok, setOk] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const [profiles, setProfiles] = useState<{ id: number; name: string }[]>([]);
+  async function refresh() {
+    const result = await window.electron.listItchAccounts();
+    setProfiles(result.profiles);
+    return result;
+  }
+  async function action(fn: () => Promise<{ message: string }>) {
+    setBusy(true);
+    try { setMessage((await fn()).message); }
+    catch { setMessage("Account operation failed."); }
+    finally { setBusy(false); }
+  }
 
   async function check() {
     setBusy(true);
@@ -12,6 +25,7 @@ export function ItchConnection() {
     try {
       const result = await window.electron.checkItchButlerConnection();
       setOk(result.ok);
+      if (result.ok) setConnected(true);
       setMessage(result.message);
     } catch {
       setMessage("Connection check failed.");
@@ -30,7 +44,20 @@ export function ItchConnection() {
         {busy ? "Checking connection…" : "Select Butler and test connection"}
       </button>
       {message && <p role="status" style={{ color: ok ? "#86d8a0" : "#ffb6b6" }}>{message}</p>}
-      <p>Account login, library access, installation and launching are not implemented in this diagnostic.</p>
+      {connected && <>
+        <h2>Your itch.io account</h2>
+        <p>Sign in using your own account in the official itch.io website. Account credentials are stored locally by Butler.</p>
+        <button disabled={busy} onClick={() => void action(window.electron.beginItchLogin)}>Sign in with itch.io</button>
+        <button disabled={busy} onClick={() => void action(refresh)}>Refresh accounts</button>
+        {profiles.map(profile => <div key={profile.id}>{profile.name} <button disabled={busy} onClick={() => {
+          if (window.confirm("Remove this saved account?")) void action(async () => {
+            const result = await window.electron.forgetItchAccount(profile.id);
+            if (result.ok) await refresh();
+            return result;
+          });
+        }}>Forget account</button></div>)}
+      </>}
+      <p>Experimental: sign-in requires registration of Hydra Custom's OAuth application. Library access and installation are not implemented.</p>
     </div>
   );
 }

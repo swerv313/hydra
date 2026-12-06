@@ -7,6 +7,18 @@ import { mkdir } from "node:fs/promises";
 import { authenticationAccepted, parseButlerListener } from "./protocol";
 
 let probing = false;
+let executablePath: string | undefined;
+
+export function isButlerSelected() { return Boolean(executablePath); }
+
+export async function accountRequest(method: "Profile.LoginWithOAuthCode" | "Profile.List" | "Profile.Forget" | "Profile.UseSavedLogin", params: Record<string, unknown>) {
+  if (!executablePath || probing) throw new Error("Select Butler first or wait for the current operation.");
+  probing = true;
+  try {
+    return await probe(executablePath, join(app.getPath("userData"), "itch-butler", "butler.db"), { method, params });
+  } finally { probing = false; }
+}
+
 
 /**
  * Connection diagnostic only. Launches a user-selected trusted Butler executable,
@@ -32,6 +44,7 @@ export async function checkButlerConnection(): Promise<{ ok: boolean; message: s
     const directory = join(app.getPath("userData"), "itch-butler");
     await mkdir(directory, { recursive: true });
     await probe(executable, join(directory, "butler.db"));
+    executablePath = executable;
     return { ok: true, message: "Butler connection and local authentication succeeded." };
   } catch {
     return { ok: false, message: "Could not connect to Butler. Check that the selected executable is official, current and runnable." };
@@ -40,7 +53,7 @@ export async function checkButlerConnection(): Promise<{ ok: boolean; message: s
   }
 }
 
-function probe(executable: string, dbpath: string): Promise<void> {
+function probe(executable: string, dbpath: string, request?: { method: string; params: Record<string, unknown> }): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const child = spawn(executable, [
       "daemon", "--json", "--transport", "tcp", "--keep-alive",
@@ -52,8 +65,9 @@ function probe(executable: string, dbpath: string): Promise<void> {
     let socket: Socket | undefined;
     let finished = false;
     let received = "";
-    const timer = setTimeout(() => finish(new Error("Butler timed out")), 15000);
-    function finish(error?: Error) {
+    let authenticated = false;
+    const timer = setTimeout(() => finish(new Error("Butler timed out")), request ? 30000 : 15000);
+    function finish(error?: Error, result?: unknown) {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
@@ -61,7 +75,7 @@ function probe(executable: string, dbpath: string): Promise<void> {
       socket?.destroy();
       if (child.exitCode === null && !child.killed) child.kill();
       if (error) reject(error);
-      else resolve();
+      else resolve(result);
     }
     child.on("error", () => finish(new Error("Butler failed to start")));
     child.on("exit", () => finish(new Error("Butler exited")));
@@ -81,15 +95,25 @@ function probe(executable: string, dbpath: string): Promise<void> {
         }) + "\n"));
         socket.on("data", (chunk: string) => {
           received += chunk;
-          if (received.length > 65536) return finish(new Error("Oversized reply"));
+          if (received.length > 4 * 1024 * 1024) return finish(new Error("Oversized reply"));
           let index: number;
           while ((index = received.indexOf("\n")) >= 0) {
             const line = received.slice(0, index);
             received = received.slice(index + 1);
             try {
               const reply = JSON.parse(line);
-              if (reply?.id !== 1) continue;
-              return authenticationAccepted(line) ? finish() : finish(new Error("Authentication rejected"));
+              if (reply?.method && reply.id !== undefined) {
+                socket?.write(JSON.stringify({ jsonrpc: "2.0", id: reply.id, error: { code: -32601, message: "Unsupported request" } }) + "\n");
+                continue;
+              }
+              if (reply?.id === 1 && !authenticated) {
+                if (!authenticationAccepted(line)) return finish(new Error("Authentication rejected"));
+                authenticated = true;
+                if (!request) return finish();
+                socket?.write(JSON.stringify({ jsonrpc: "2.0", id: 2, ...request }) + "\n");
+              } else if (authenticated && reply?.id === 2) {
+                return reply.error ? finish(new Error("Account request failed")) : finish(undefined, reply.result);
+              }
             } catch {
               return finish(new Error("Invalid reply"));
             }

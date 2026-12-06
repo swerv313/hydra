@@ -38,6 +38,7 @@ import { recompilationGameSessions } from "./services/game-running-state";
 import { refreshPortableShortcutLauncher } from "./helpers/shortcut-launch";
 import { lookupCachedPlatform } from "./events/library/get-library";
 import { loadState } from "./main";
+import { handleItchCallback } from "./services/itch-butler/account";
 import {
   loadSocialWindowsBounds,
   restoreSocialWindows,
@@ -341,6 +342,7 @@ const handleRunGame = async (shop: GameShop, objectId: string) => {
 
 const handleDeepLinkPath = (uri?: string) => {
   if (!uri) return;
+  if (handleItchCallback(uri)) return;
 
   try {
     const url = new URL(uri);

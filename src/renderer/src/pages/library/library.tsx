@@ -1504,8 +1504,7 @@ export default function Library() {
               })}
             </div>
           )}
-        {selectedItchGame && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={() => setItchDetailId(null)}>Back to all games</button>}
-        {showItchSection && <ItchLibrarySection key={selectedItchGame?.id ?? "library"} data={itchLibrary} search={selectedItchGame ? selectedItchGame.title : searchQuery} />}
+        {showItchSection && <ItchLibrarySection key={selectedItchGame?.id ?? "library"} data={itchLibrary} search={searchQuery} initialGameId={selectedItchGame?.id} onBack={selectedItchGame ? () => setItchDetailId(null) : undefined} />}
       </div>
 
       {gameContextMenu.game && (

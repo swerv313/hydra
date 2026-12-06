@@ -47,6 +47,11 @@ export const routes = [
     render: () => <GlobeIcon />,
   },
   {
+    path: "/itch-connection",
+    nameKey: "itch_connection",
+    render: () => <GlobeIcon />,
+  },
+  {
     path: "/library",
     nameKey: "library",
     render: () => <BookIcon />,

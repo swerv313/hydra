@@ -1,0 +1,3 @@
+# Custom button style
+
+Use the shared `src/renderer/src/components/hydra-custom-buttons.css` for new custom integration controls. Primary controls use `hydra-custom-button`, secondary controls add `hydra-custom-button--secondary`. The itch.io page's existing buttons inherit the same style; its existing secondary class remains supported. Match the My library / Discover reference: white text, purple primary, dark purple secondary, 8px corner radius and 10px by 16px padding. Keep navigation links semantic but use the shared button styling for action shortcuts. Disabled, hover and focus states are centralized. Existing native Hydra controls are intentionally unchanged. This changes styles only, not catalogue data, account access, or game operations.

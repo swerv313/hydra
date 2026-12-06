@@ -187,6 +187,18 @@ declare global {
   };
 
   interface Electron {
+    getItchDiscovery: (feed: "featured" | "free" | "new") => Promise<{ ok: boolean; message: string; xml: string }>;
+    getItchConnectionState: () => Promise<{ connected: boolean; busy: boolean; message: string }>;
+    checkItchButlerConnection: () => Promise<{ ok: boolean; message: string }>;
+    runItchOperation: (action: "install" | "play" | "update" | "uninstall", profileId: number, gameId: number) => Promise<{ ok: boolean; message: string }>;
+    getItchOperationState: () => Promise<{ busy: boolean; phase: string; progress: number; bps: number; eta: number; cancellable: boolean; action?: "install" | "play" | "update" | "uninstall"; title?: string; libraryRevision: number; lastDownload: { title: string; action: "install" | "update"; ok: boolean; message: string } | null }>;
+    cancelItchOperation: () => Promise<{ ok: boolean; message: string }>;
+    beginItchLogin: () => Promise<{ ok: boolean; message: string }>;
+    listItchAccounts: () => Promise<{ message: string; profiles: { id: number; name: string }[] }>;
+    forgetItchAccount: (id: number) => Promise<{ ok: boolean; message: string }>;
+    listInstalledItchLibrary: (preferred: number | null) => Promise<{ ok: boolean; message: string; profileId: number | null; profiles: { id: number; name: string }[]; games: { id: number; title: string; installed: boolean; cover?: string }[]; partial: boolean }>;
+    getOwnedItchDetails: (profileId: number, gameId: number) => Promise<{ ok: boolean; message: string; details?: { id: number; title: string; description: string; developer: string; cover?: string; url?: string; platforms: string[]; classification: string } }>;
+    listOwnedItchGames: (id: number, offset: number) => Promise<{ ok: boolean; message: string; games: { id: number; title: string; installed: boolean; cover?: string }[]; nextOffset: number | null; stale: boolean }>;
     browserOpen: (url: string) => Promise<void>;
     browserNavigate: (url: string) => Promise<void>;
     browserGoBack: () => Promise<void>;

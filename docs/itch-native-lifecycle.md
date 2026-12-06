@@ -1,0 +1,7 @@
+# Experimental native owned-library lifecycle
+
+This prototype implements a general-purpose, user-initiated lifecycle for legitimately owned games using the official Butler daemon: choose compatible upload, choose a local install directory, plan, confirm, queue, perform, report progress, cancel, launch native games, check direct updates, confirm uninstall. The main process validates the selected account and ownership for each operation. Credentials remain in Butler's private database. No external download URLs, marketplace scraping, credential sharing, or source catalogue changes.
+
+API names and fields were checked against the official launcher guide and the Butler Go request definitions, including stagingFolder for Install.Perform, uploadId for Install.PlanUpload, and profileId for ownership. Explicit confirmation is required before install, update, play and uninstall. Unsupported server requests fail rather than being auto-approved. This prototype does not support web games, arbitrary shell handoffs, or Windows installer execution during extraction. Native launch may require prerequisites. One operation at a time, including game runtime. Game updates are manual, not automatic.
+
+Validation still required: workflow execution, full Windows typecheck/build, real OAuth callback, a trusted small ordinary owned game, cancel/retry, restart persistence, direct update and uninstall. Do not merge or publish this branch until verified. Users currently select their own official Butler executable after app restart. 

@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import "./embedded-browser.scss";
+import "../../components/hydra-custom-buttons.css";
 
 type BrowserState = {
   url: string; title: string; loading: boolean;
@@ -11,6 +12,7 @@ export function EmbeddedBrowser() {
   const navigate = useNavigate();
   const location = useLocation();
   const listingUrl = (location.state as { url?: unknown } | null)?.url;
+  const returnTo = (location.state as { returnTo?: unknown } | null)?.returnTo === "/itch-connection" ? "/itch-connection" : "/external-games";
   const initialUrl = typeof listingUrl === "string" ? listingUrl : "https://itch.io";
   const viewport = useRef<HTMLDivElement>(null);
   const [address, setAddress] = useState(initialUrl);
@@ -67,14 +69,14 @@ export function EmbeddedBrowser() {
   return (
     <div className="embedded-browser">
       <div className="embedded-browser__toolbar">
-        <button type="button" title="Back" disabled={!state.canGoBack} onClick={() => void window.electron.browserGoBack()}>←</button>
-        <button type="button" title="Forward" disabled={!state.canGoForward} onClick={() => void window.electron.browserGoForward()}>→</button>
-        <button type="button" title="Reload" onClick={() => void window.electron.browserReload()}>↻</button>
+        <button className="hydra-custom-button hydra-custom-button--secondary" type="button" title="Back" disabled={!state.canGoBack} onClick={() => void window.electron.browserGoBack()}>←</button>
+        <button className="hydra-custom-button hydra-custom-button--secondary" type="button" title="Forward" disabled={!state.canGoForward} onClick={() => void window.electron.browserGoForward()}>→</button>
+        <button className="hydra-custom-button hydra-custom-button--secondary" type="button" title="Reload" onClick={() => void window.electron.browserReload()}>↻</button>
         <form className="embedded-browser__address-form" onSubmit={go}>
           <input aria-label="Website address" value={address} onChange={(event) => setAddress(event.target.value)} spellCheck={false} placeholder="Enter a URL" />
-          <button type="submit">Go</button>
+          <button className="hydra-custom-button" type="submit">Go</button>
         </form>
-        <button type="button" title="Close browser" onClick={() => navigate("/external-games")}>Close</button>
+        <button className="hydra-custom-button hydra-custom-button--secondary" type="button" title="Close browser" onClick={() => navigate(returnTo)}>Close</button>
       </div>
       {(message || state.error) && <div className="embedded-browser__error" role="alert">{message || state.error}</div>}
       <div className="embedded-browser__viewport" ref={viewport} aria-label={state.title || "Embedded web page"} />

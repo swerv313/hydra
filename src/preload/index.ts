@@ -177,6 +177,18 @@ const invokeGameArtifactExport = async (
 };
 
 contextBridge.exposeInMainWorld("electron", {
+  getItchDiscovery: (feed: "featured" | "free" | "new") => ipcRenderer.invoke("itch:discovery", feed),
+  getItchConnectionState: () => ipcRenderer.invoke("itch:connection-state"),
+  checkItchButlerConnection: () => ipcRenderer.invoke("itch:check-butler"),
+  runItchOperation: (action: "install" | "play" | "update" | "uninstall", profileId: number, gameId: number) => ipcRenderer.invoke("itch:operation", action, profileId, gameId),
+  getItchOperationState: () => ipcRenderer.invoke("itch:operation-state"),
+  cancelItchOperation: () => ipcRenderer.invoke("itch:operation-cancel"),
+  beginItchLogin: () => ipcRenderer.invoke("itch:login"),
+  listItchAccounts: () => ipcRenderer.invoke("itch:accounts"),
+  forgetItchAccount: (id: number) => ipcRenderer.invoke("itch:forget", id),
+  listInstalledItchLibrary: (preferred: number | null) => ipcRenderer.invoke("itch:installed-library", preferred),
+  getOwnedItchDetails: (profileId: number, gameId: number) => ipcRenderer.invoke("itch:owned-details", profileId, gameId),
+  listOwnedItchGames: (id: number, offset: number) => ipcRenderer.invoke("itch:owned-library", id, offset),
   browserOpen: (url: string) => ipcRenderer.invoke("browser:open", url),
   browserNavigate: (url: string) => ipcRenderer.invoke("browser:navigate", url),
   browserGoBack: () => ipcRenderer.invoke("browser:back"),

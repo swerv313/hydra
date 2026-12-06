@@ -2,8 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 export const REDIRECT = "hydracustom://itch-oauth-callback";
 // Public OAuth application ID, NOT an API key or secret.
-// Leave empty until the maintainer registers Hydra Custom.
-export const CLIENT_ID = "";
+export const CLIENT_ID = "8e5f6b0bc7d2619c7019f3f8636f6afe";
 
 export function createLogin(clientId: string, now = Date.now()) {
   if (!/^[A-Za-z0-9_-]{1,256}$/.test(clientId)) throw new Error("OAuth application not configured");

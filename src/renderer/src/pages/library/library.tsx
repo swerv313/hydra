@@ -180,7 +180,7 @@ const SORT_OPTIONS: SortOption[] = [
 export default function Library() {
   const { library, updateLibrary } = useLibrary();
   const itchLibrary = useItchInstalledLibrary();
-  const [librarySource, setLibrarySource] = useState<"hydra" | "itch" | null>(null);
+  const [librarySource, setLibrarySource] = useState<"all" | "hydra" | "itch">("all");
   const { showErrorToast, showSuccessToast } = useToast();
   const { userDetails } = useUserDetails();
   const accountId = userDetails?.id ?? null;
@@ -1198,7 +1198,11 @@ export default function Library() {
     library.length > 0 ||
     (Boolean(userDetails) && hiddenGames.length > 0) ||
     (selectedCollectionId === HIDDEN_COLLECTION_ID && Boolean(userDetails));
-  const showingItch = librarySource === "itch" || (librarySource === null && !hasGames && Boolean(itchLibrary.snapshot?.games.length));
+  const showingItch = librarySource === "itch";
+  const showCombined = librarySource === "all" && effectiveCategory !== "classics" && !selectedCollectionId && selectedSources.length === 0;
+  const hasItchGames = Boolean(itchLibrary.snapshot?.games.length);
+  const showItchSection = showingItch || (showCombined && (hasItchGames || itchLibrary.loading));
+  const matchesItchSearch = (itchLibrary.snapshot?.games ?? []).some(game => game.title.toLocaleLowerCase().includes(searchQuery.trim().toLocaleLowerCase()));
   const showControls = !showingItch && (hasGames || Boolean(userDetails));
   const hasNoFilteredGames = filteredLibrary.length === 0;
   const isHiddenCollectionSelected =
@@ -1277,8 +1281,9 @@ export default function Library() {
           )}
 
           <div className="library__actions">
-            <button type="button" className={"hydra-custom-button" + (showingItch ? " hydra-custom-button--secondary" : "")} aria-pressed={!showingItch} onClick={() => { setLibrarySource("hydra"); setHeaderHidden(false); }}>Hydra library</button>
-            <button type="button" className={"hydra-custom-button" + (showingItch ? "" : " hydra-custom-button--secondary")} aria-pressed={showingItch} onClick={() => { setLibrarySource("itch"); setHeaderHidden(false); }}>itch.io library</button>
+            <button type="button" className={"hydra-custom-button" + (librarySource === "all" ? "" : " hydra-custom-button--secondary")} aria-pressed={librarySource === "all"} onClick={() => { setLibrarySource("all"); setHeaderHidden(false); gamesScrollRef.current?.scrollTo({ top: 0 }); }}>All games</button>
+            <button type="button" className={"hydra-custom-button" + (librarySource === "hydra" ? "" : " hydra-custom-button--secondary")} aria-pressed={librarySource === "hydra"} onClick={() => { setLibrarySource("hydra"); setHeaderHidden(false); gamesScrollRef.current?.scrollTo({ top: 0 }); }}>Hydra library</button>
+            <button type="button" className={"hydra-custom-button" + (showingItch ? "" : " hydra-custom-button--secondary")} aria-pressed={showingItch} onClick={() => { setLibrarySource("itch"); setHeaderHidden(false); gamesScrollRef.current?.scrollTo({ top: 0 }); }}>itch.io library</button>
             {showControls && (
               <LibraryDisplayMenu
                 sortBy={sortBy}
@@ -1327,7 +1332,7 @@ export default function Library() {
         </div>
       </div>
 
-      {!showingItch && !hasGames && !shouldShowClassicsImporting && !isLibraryLoading && (
+      {!showItchSection && !hasGames && !shouldShowClassicsImporting && !isLibraryLoading && (
         <div className="library__no-games">
           <div className="library__telescope-icon">
             <TelescopeIcon size={24} />
@@ -1397,7 +1402,7 @@ export default function Library() {
           </div>
         )}
 
-      {!showingItch && shouldShowNoResultsEmptyState && (
+      {!showingItch && shouldShowNoResultsEmptyState && !(showCombined && matchesItchSearch) && (
         <div className="library__empty">
           <div className="library__icon-container">
             <SearchIcon size={24} />
@@ -1415,7 +1420,6 @@ export default function Library() {
         <div
           className={`library__scroll-shadow${isGamesScrolled && isHeaderHidden ? " library__scroll-shadow--visible" : ""}`}
         />
-        {showingItch && <ItchLibrarySection data={itchLibrary} search={searchQuery} />}
         {!showingItch && containerWidth > 0 && isLibraryLoading && (
           <LibraryGamesSkeleton
             viewMode={viewMode}
@@ -1477,6 +1481,7 @@ export default function Library() {
               })}
             </div>
           )}
+        {showItchSection && <ItchLibrarySection data={itchLibrary} search={searchQuery} />}
       </div>
 
       {gameContextMenu.game && (

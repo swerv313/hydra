@@ -7,10 +7,13 @@ import { parseProgress, validAction } from "./operation-state";
 
 type Action = "install" | "play" | "update" | "uninstall";
 type Data = Record<string, unknown>;
-type State = { busy: boolean; phase: string; progress: number; bps: number; eta: number; cancellable: boolean };
+type State = { busy: boolean; phase: string; progress: number; bps: number; eta: number; cancellable: boolean; action?: Action; title?: string };
+type DownloadResult = { title: string; action: "install" | "update"; ok: boolean; message: string };
+let lastDownload: DownloadResult | null = null;
+let libraryRevision = 0;
 let state: State = { busy: false, phase: "", progress: 0, bps: 0, eta: 0, cancellable: false };
 let active: { session: ButlerSession; id: string } | undefined;
-export function getItchOperationState() { return { ...state }; }
+export function getItchOperationState() { return { ...state, lastDownload, libraryRevision }; }
 const label = (v: unknown, fallback: string) => typeof v === "string" && v.trim() ? v.slice(0, 150) : fallback;
 const validId = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 const validCave = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9-]{36}$/i.test(v);
@@ -97,7 +100,8 @@ export async function cancelItchOperation() {
 }
 export async function runItchOperation(action: Action, profileId: number, gameId: number) {
   if (!validAction(action) || !validId(profileId) || !validId(gameId) || state.busy) return { ok: false, message: "Invalid request or another operation is running." };
-  state = { busy: true, phase: "Checking account", progress: 0, bps: 0, eta: 0, cancellable: false };
+  state = { busy: true, phase: "Checking account", progress: 0, bps: 0, eta: 0, cancellable: false, action, title: "itch.io game #" + gameId };
+  if (action === "install" || action === "update") lastDownload = null;
   try {
     await withButlerSession(async session => {
       await ownership(session, profileId, gameId);
@@ -106,12 +110,14 @@ export async function runItchOperation(action: Action, profileId: number, gameId
         const files = await session.call("Install.GetUploads", { gameId, profileId });
         const game = objectValue(files.game);
         if (game.id !== gameId) throw new Error("Game mismatch");
+        state = { ...state, title: label(game.title, state.title ?? "itch.io game") };
         const uploads = arrayValue(files.uploads).filter(item => validId(item.id));
         const upload = uploads.length === 1 ? uploads[0] : await pick(uploads, "Choose compatible download", item => label(item.displayName ?? item.filename, "Upload " + item.id));
         const dest = await location(session);
         await perform(session, { profileId, game, installLocationId: dest.id, reason: "install" }, upload, "Confirm installation", dest.path);
       } else {
         const cave = await getCave(session, profileId, gameId);
+        state = { ...state, title: label(objectValue(cave.game).title, state.title ?? "itch.io game") };
         const caveId = cave.id;
         if (!validCave(caveId)) throw new Error("Invalid installed copy");
         if (action === "play") {
@@ -136,11 +142,14 @@ export async function runItchOperation(action: Action, profileId: number, gameId
         }
       }
     }, { notify, prompt });
+    if (action === "install" || action === "update") lastDownload = { title: state.title ?? "itch.io game", action, ok: true, message: "Operation completed." };
     return { ok: true, message: action === "play" ? "Game exited." : "Operation completed." };
   } catch (error) {
     const safe = error instanceof Error && ["Cancelled by user", "No direct update available", "Game not owned by selected account", "No compatible files available", "No installed copy found", "Too many choices for this experimental picker"].includes(error.message) ? error.message : "Operation failed or was cancelled. Check Butler and your account, then retry.";
+    if (action === "install" || action === "update") lastDownload = { title: state.title ?? "itch.io game", action, ok: false, message: safe };
     return { ok: false, message: safe };
   } finally {
+    if (action !== "play") libraryRevision++;
     active = undefined;
     state = { busy: false, phase: "", progress: 0, bps: 0, eta: 0, cancellable: false };
   }

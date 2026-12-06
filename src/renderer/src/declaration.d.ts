@@ -191,7 +191,7 @@ declare global {
     getItchConnectionState: () => Promise<{ connected: boolean; busy: boolean; message: string }>;
     checkItchButlerConnection: () => Promise<{ ok: boolean; message: string }>;
     runItchOperation: (action: "install" | "play" | "update" | "uninstall", profileId: number, gameId: number) => Promise<{ ok: boolean; message: string }>;
-    getItchOperationState: () => Promise<{ busy: boolean; phase: string; progress: number; bps: number; eta: number; cancellable: boolean }>;
+    getItchOperationState: () => Promise<{ busy: boolean; phase: string; progress: number; bps: number; eta: number; cancellable: boolean; action?: "install" | "play" | "update" | "uninstall"; title?: string; libraryRevision: number; lastDownload: { title: string; action: "install" | "update"; ok: boolean; message: string } | null }>;
     cancelItchOperation: () => Promise<{ ok: boolean; message: string }>;
     beginItchLogin: () => Promise<{ ok: boolean; message: string }>;
     listItchAccounts: () => Promise<{ message: string; profiles: { id: number; name: string }[] }>;

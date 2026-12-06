@@ -21,6 +21,20 @@ export function useItchInstalledLibrary() {
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let active = true;
+    let previous: number | undefined;
+    let wasBusy = false;
+    const poll = () => { void window.electron.getItchOperationState().then(state => {
+      if (!active) return;
+      if (!state.busy && (wasBusy || (previous !== undefined && previous !== state.libraryRevision))) setRevision(n => n + 1);
+      previous = state.libraryRevision;
+      wasBusy = state.busy;
+    }).catch(() => {}); };
+    poll();
+    const timer = setInterval(poll, 1500);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
+  useEffect(() => {
+    let active = true;
     setLoading(true); setMessage("");
     void window.electron.listInstalledItchLibrary(preferred).then(result => {
       if (!active) return;

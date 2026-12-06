@@ -10,6 +10,7 @@ test("OAuth creates distinct states and PKCE verifiers", () => {
   assert.notEqual(a.pending.verifier, b.pending.verifier);
   const url = new URL(a.url);
   assert.equal(url.origin, "https://itch.io");
+  assert.equal(url.searchParams.get("scope"), "profile:me profile:owned game:view:uploads");
   assert.equal(url.searchParams.get("code_challenge"), createHash("sha256").update(a.pending.verifier).digest("base64url"));
   const callback = REDIRECT + "?code=fixture&state=" + a.pending.state;
   assert.equal(validateCallback(callback, a.pending, 101).code, "fixture");

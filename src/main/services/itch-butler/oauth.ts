@@ -9,7 +9,7 @@ export function createLogin(clientId: string, now = Date.now()) {
   const verifier = randomBytes(32).toString("base64url");
   const state = randomBytes(32).toString("base64url");
   const url = new URL("https://itch.io/user/oauth");
-  url.search = new URLSearchParams({ client_id: clientId, scope: "itch", redirect_uri: REDIRECT,
+  url.search = new URLSearchParams({ client_id: clientId, scope: "profile:me profile:owned game:view:uploads", redirect_uri: REDIRECT,
     response_type: "code", state, code_challenge_method: "S256",
     code_challenge: createHash("sha256").update(verifier).digest("base64url") }).toString();
   return { url: url.toString(), pending: { clientId, verifier, state, expires: now + 600000 } };

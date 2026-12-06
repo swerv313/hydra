@@ -54,6 +54,9 @@ export function ItchLibrarySection({ data, search }: { data: ReturnType<typeof u
   const { snapshot, loading, message, chooseProfile, refresh } = data;
   const [action, setAction] = useState<string | null>(null);
   const [status, setStatus] = useState("");
+  const [selected, setSelected] = useState<{ profileId: number; gameId: number } | null>(null);
+  const selectedGame = selected && snapshot?.profileId === selected.profileId ? snapshot.games.find(game => game.id === selected.gameId) : undefined;
+  useEffect(() => { if (!loading && selected && !selectedGame) setSelected(null); }, [loading, selected, selectedGame]);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const games = (snapshot?.games ?? []).filter(game => game.title.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).sort((a,b) => a.title.localeCompare(b.title));
@@ -66,6 +69,26 @@ export function ItchLibrarySection({ data, search }: { data: ReturnType<typeof u
     } catch { if (alive.current) setStatus("Game operation failed."); }
     finally { if (alive.current) setAction(null); }
   }
+  if (selectedGame) return <section className="itch-main-library" aria-label="itch.io game details">
+    <div className="itch-main-library__actions"><button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={() => setSelected(null)}>Back to games</button></div>
+    <article className="itch-main-library__card" style={{ maxWidth: 640 }}>
+      <Cover game={selectedGame} />
+      <div className="itch-main-library__body">
+        <span className="itch-main-library__badge">itch.io · Installed</span>
+        <h2>{selectedGame.title}</h2>
+        <p>Managed by Butler</p>
+        <p>Account: {snapshot?.profiles.find(profile => profile.id === snapshot.profileId)?.name ?? "itch.io"}</p>
+        <div className="itch-main-library__actions">
+          <button type="button" className="hydra-custom-button" disabled={loading || Boolean(action)} onClick={() => void run(selectedGame, "play")}>Play</button>
+          <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={loading || Boolean(action)} onClick={() => void run(selectedGame, "update")}>Check &amp; update</button>
+          <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={loading || Boolean(action)} onClick={() => void run(selectedGame, "uninstall")}>Uninstall</button>
+        </div>
+        {action && <p role="status">Butler operation: {action}</p>}
+        {status && <p role="status">{status}</p>}
+        {loading && <p role="status">Refreshing game details…</p>}
+      </div>
+    </article>
+  </section>;
   return <section className="itch-main-library" aria-label="Installed itch.io games">
     <div className="itch-main-library__header">
       <div><h2>Installed itch.io games</h2><p>Managed by Butler · {games.length} shown</p></div>
@@ -82,8 +105,9 @@ export function ItchLibrarySection({ data, search }: { data: ReturnType<typeof u
     {status && <p role="status">{status}</p>}
     {!loading && snapshot?.ok && snapshot.profileId !== null && games.length === 0 && <p>{search.trim() ? "No installed itch.io games match your search." : "No installed itch.io games found."}</p>}
     <div className="itch-main-library__grid">{games.map(game => <article key={game.id} className="itch-main-library__card">
-      <Cover game={game} />
+      <button type="button" aria-label={"View details for " + game.title} disabled={loading || Boolean(action)} style={{ display: "block", width: "100%", padding: 0, border: 0, background: "transparent", cursor: "pointer" }} onClick={() => { if (snapshot?.profileId) { setStatus(""); setSelected({ profileId: snapshot.profileId, gameId: game.id }); } }}><Cover game={game} /></button>
       <div className="itch-main-library__body"><span className="itch-main-library__badge">itch.io · Installed</span><h3>{game.title}</h3>
+        <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={loading || Boolean(action)} onClick={() => { if (snapshot?.profileId) { setStatus(""); setSelected({ profileId: snapshot.profileId, gameId: game.id }); } }}>Game details</button>
         <div className="itch-main-library__actions">
           <button className="hydra-custom-button" disabled={loading || Boolean(action)} onClick={() => void run(game, "play")}>Play</button>
           <button className="hydra-custom-button hydra-custom-button--secondary" disabled={loading || Boolean(action)} onClick={() => void run(game, "update")}>Check &amp; update</button>

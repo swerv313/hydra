@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: hydra-butler-windows-test
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -122,6 +122,40 @@ jobs:
           name: Hydra-Butler-Windows-Test
           path: |
             dist/*-setup.exe
+            dist/*.blockmap
+            dist/test.yml
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+  publish-test-channel:
+    needs: build
+    if: github.ref == 'refs/heads/feature/itch-butler-connection'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Hydra-Butler-Windows-Test
+          path: release
+      - name: Publish only to the independent test feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=butler-test-channel
+          version="4.4.2-test.${GITHUB_RUN_NUMBER}"
+          installer="release/hydra-butler-test-${version}-setup.exe"
+          test -f "$installer"
+          test -f "$installer.blockmap"
+          test -f release/test.yml
+          grep -Fx "version: $version" release/test.yml
+          grep -F "$(basename "$installer")" release/test.yml
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            test "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)" = true
+          else
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hydra Butler Test channel" --notes "Experimental unsigned Windows test builds only. Not the stable Hydra release." --prerelease --latest=false
+          fi
+          gh release upload "$tag" "$installer" "$installer.blockmap" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$tag" release/test.yml --repo "$GITHUB_REPOSITORY" --clobber

@@ -187,6 +187,7 @@ declare global {
   };
 
   interface Electron {
+    checkItchButlerConnection: () => Promise<{ ok: boolean; message: string }>;
     browserOpen: (url: string) => Promise<void>;
     browserNavigate: (url: string) => Promise<void>;
     browserGoBack: () => Promise<void>;

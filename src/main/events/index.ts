@@ -1,5 +1,6 @@
 import { appVersion, defaultDownloadsPath, isStaging } from "@main/constants";
 import { ipcMain } from "electron";
+import { checkButlerConnection } from "@main/services/itch-butler/connection";
 import { ScreenshotService } from "@main/services/screenshot";
 import {
   cleanupAchievementSouvenirSync,
@@ -55,6 +56,13 @@ ipcMain.handle("browser:reload", browserHandler(() => WindowManager.embeddedBrow
 ipcMain.handle("browser:close", browserHandler(() => WindowManager.closeEmbeddedBrowser()));
 ipcMain.handle("browser:bounds", browserHandler((bounds: {x:number;y:number;width:number;height:number}) => WindowManager.setEmbeddedBrowserBounds(bounds)));
 ipcMain.handle("browser:get-state", browserHandler(() => WindowManager.embeddedBrowserState));
+
+ipcMain.handle("itch:check-butler", (event) => {
+  if (!trustedBrowserSender(event) || event.senderFrame !== event.sender.mainFrame) {
+    throw new Error("Untrusted Butler IPC");
+  }
+  return checkButlerConnection();
+});
 
 ipcMain.handle("ping", () => "pong");
 ipcMain.handle("getVersion", () => appVersion);

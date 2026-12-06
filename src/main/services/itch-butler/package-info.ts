@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 export const BUTLER_PACKAGE = {
   version: "15.32.0",
   url: "https://github.com/itchio/butler/releases/download/v15.32.0/butler-windows-amd64.zip",
-  sha256: "3b5b0ecbdc881fb5394a9094bce13dfc602e9c586224b44adc9f859eaf1222",
+  sha256: "3b5b0ecbdc881fb5394a9094bce13dfcfc602e9c586224b44adc9f859eaf1222",
   maximumBytes: 64 * 1024 * 1024,
 } as const;
 

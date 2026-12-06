@@ -30,6 +30,27 @@ jobs:
           node-version: 22.21.0
           cache: "yarn"
 
+      - name: Run Butler validation before build
+        run: node --experimental-strip-types --test src/main/services/itch-butler/oauth.test.ts src/main/services/itch-butler/library.test.ts src/main/services/itch-butler/operation-state.test.ts src/main/services/itch-butler/package-info.test.ts
+      - name: Verify upstream Butler package
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "butler-verification.zip"
+          Invoke-WebRequest -Uri "https://github.com/itchio/butler/releases/download/v15.32.0/butler-windows-amd64.zip" -OutFile $archive -TimeoutSec 120
+          $source = Get-Content src/main/services/itch-butler/package-info.ts -Raw
+          $match = [regex]::Match($source, 'sha256: "([a-f0-9]{64})"')
+          if (!$match.Success) { throw "Invalid pinned checksum" }
+          $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $match.Groups[1].Value) { throw "Official Butler archive checksum mismatch" }
+          $directory = Join-Path $env:RUNNER_TEMP "butler-verification"
+          Expand-Archive -LiteralPath $archive -DestinationPath $directory -Force
+          $exe = Get-ChildItem -Path $directory -Recurse -File -Filter butler.exe
+          if (@($exe).Count -ne 1) { throw "Invalid Butler archive layout" }
+          foreach ($name in @("c7zip.dll", "7z.dll")) {
+            if (!(Test-Path (Join-Path $exe.DirectoryName $name))) { throw "Missing Butler dependency: $name" }
+          }
+          & $exe.FullName -V
+          if ($LASTEXITCODE -ne 0) { throw "Butler version check failed" }
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 

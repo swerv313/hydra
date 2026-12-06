@@ -185,6 +185,7 @@ contextBridge.exposeInMainWorld("electron", {
   beginItchLogin: () => ipcRenderer.invoke("itch:login"),
   listItchAccounts: () => ipcRenderer.invoke("itch:accounts"),
   forgetItchAccount: (id: number) => ipcRenderer.invoke("itch:forget", id),
+  getOwnedItchDetails: (profileId: number, gameId: number) => ipcRenderer.invoke("itch:owned-details", profileId, gameId),
   listOwnedItchGames: (id: number, offset: number) => ipcRenderer.invoke("itch:owned-library", id, offset),
   browserOpen: (url: string) => ipcRenderer.invoke("browser:open", url),
   browserNavigate: (url: string) => ipcRenderer.invoke("browser:navigate", url),

@@ -1,6 +1,6 @@
 import { shell } from "electron";
-import { accountRequest, isButlerSelected, ownedGamesRequest } from "./connection";
-import { LIBRARY_PAGE_SIZE, validLibraryRequest, parseOwnedPage } from "./library";
+import { accountRequest, isButlerSelected, ownedGamesRequest, withButlerSession, validateProfile } from "./connection";
+import { LIBRARY_PAGE_SIZE, validLibraryRequest, parseOwnedPage, parseOwnedDetails } from "./library";
 import { CLIENT_ID, createLogin, validateCallback, type PendingLogin } from "./oauth";
 let pending: PendingLogin | undefined;
 let exchanging = false;
@@ -73,4 +73,18 @@ export async function listOwnedItchGames(profileId: number, offset: number) {
   } catch {
     return { ...empty, ok: false, message: "Unable to load your owned games. Check your connection and sign in again if needed." };
   }
+}
+
+export async function getOwnedItchDetails(profileId: number, gameId: number) {
+  if (!validLibraryRequest(profileId, 0) || !Number.isSafeInteger(gameId) || gameId <= 0 || exchanging || !isButlerSelected()) return { ok: false, message: "Select a signed-in account." };
+  try {
+    const details = await withButlerSession(async session => {
+      await validateProfile(session, profileId);
+      const ownership = await session.call("Fetch.GameOwnership", { profileId, gameId });
+      if (ownership.owned !== true) throw new Error("Not owned");
+      const result = await session.call("Fetch.Game", { gameId, fresh: false });
+      return parseOwnedDetails(result, gameId);
+    });
+    return { ok: true, message: "Game details loaded.", details };
+  } catch { return { ok: false, message: "Game details are unavailable. Try again later." }; }
 }

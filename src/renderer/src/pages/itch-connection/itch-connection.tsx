@@ -2,6 +2,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import "./itch-connection.css";
 
+type OwnedGame = { id: number; title: string; installed: boolean; cover?: string };
+type Details = { id: number; title: string; description: string; developer: string; cover?: string; url?: string; platforms: string[]; classification: string };
+function GameCover({ title, cover }: { title: string; cover?: string }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [cover]);
+  return <div className="itch-connection__game-art">{cover && !failed ? <img src={cover} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} /> : <span aria-hidden="true">{title.slice(0, 2).toUpperCase()}</span>}</div>;
+}
 export function ItchConnection() {
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
@@ -17,7 +24,10 @@ export function ItchConnection() {
   const [connected, setConnected] = useState(false);
   const [profiles, setProfiles] = useState<{ id: number; name: string }[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
-  const [games, setGames] = useState<{ id: number; title: string; installed: boolean }[]>([]);
+  const [games, setGames] = useState<OwnedGame[]>([]);
+  const [detail, setDetail] = useState<Details | null>(null);
+  const [detailError, setDetailError] = useState("");
+  const [detailId, setDetailId] = useState<number | null>(null);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
   const installedCount = games.filter(game => game.installed).length;
@@ -86,6 +96,17 @@ export function ItchConnection() {
     return () => { cancelled = true; mounted.current = false; clearTimeout(retry); };
   }, [setupAttempt]);
 
+  async function openDetails(game: OwnedGame) {
+    if (selected === null || busy || operation.busy) return;
+    setDetailId(game.id); setDetail(null); setDetailError(""); setBusy(true);
+    try {
+      const result = await window.electron.getOwnedItchDetails(selected, game.id);
+      if (result.ok && result.details) setDetail(result.details);
+      else setDetailError(result.message);
+    } catch { setDetailError("Could not load details."); }
+    finally { setBusy(false); }
+  }
+
   async function gameAction(action: "install" | "play" | "update" | "uninstall", gameId: number) {
     if (selected === null || busy || operation.busy) return;
     setMessage("");
@@ -101,6 +122,7 @@ export function ItchConnection() {
   }
 
   function clearLibrary() {
+    setDetail(null); setDetailId(null); setDetailError("");
     setSelected(null);
     setGames([]);
     setNextOffset(null);
@@ -167,6 +189,11 @@ export function ItchConnection() {
         </div>
         <button type="button" onClick={() => navigate("/browser", { state: { url: "https://itch.io/games", returnTo: "/itch-connection" } })}>Browse itch.io</button>
       </header>
+      <section className="itch-connection__panel" aria-label="Discover games">
+        <h2>Discover games</h2>
+        <p>Browse the official marketplace with its own search, genre and platform filters.</p>
+        <button type="button" className="itch-connection__secondary" onClick={() => navigate("/browser", { state: { url: "https://itch.io/games", returnTo: "/itch-connection" } })}>Open marketplace</button>
+      </section>
       <section className="itch-connection__panel" aria-label="Account and connection">
         <div className="itch-connection__row">
           <div>
@@ -228,13 +255,26 @@ export function ItchConnection() {
             </select>
           </div>
           {loaded && visibleGames.length === 0 && <p>{games.length ? "No loaded games match your filters." : "No owned games returned."}</p>}
+          {detailId !== null && <section className="itch-connection__panel" aria-label="Game details">
+            <div className="itch-connection__row"><h2>{detail?.title || games.find(game => game.id === detailId)?.title || "Game details"}</h2><button disabled={busy} className="itch-connection__secondary" onClick={() => { setDetailId(null); setDetail(null); setDetailError(""); }}>Close details</button></div>
+            {detailError && <p role="alert">{detailError}</p>}
+            {!detail && !detailError && <p>Loading details…</p>}
+            {detail && <>
+              {detail.cover && <div className="itch-connection__detail-cover"><GameCover title={detail.title} cover={detail.cover} /></div>}
+              {detail.developer && <p>By {detail.developer}</p>}
+              <p>{detail.description || "No short description provided."}</p>
+              <div className="itch-connection__actions">{detail.platforms.map(platform => <span className="itch-connection__tag" key={platform}>{platform === "osx" ? "macOS" : platform === "windows" ? "Windows" : "Linux"}</span>)}</div>
+              {detail.url && <button onClick={() => navigate("/browser", { state: { url: detail.url, returnTo: "/itch-connection" } })}>View official game page</button>}
+            </>}
+          </section>}
           <div className="itch-connection__grid">
             {visibleGames.map(game => <article className="itch-connection__game" key={game.id}>
-              <div className="itch-connection__game-art" aria-hidden="true">{game.title.slice(0, 2).toUpperCase()}</div>
+              <GameCover title={game.title} cover={game.cover} />
               <div className="itch-connection__game-content">
                 <span className={"itch-connection__tag" + (game.installed ? " is-installed" : "")}>{game.installed ? "Installed" : "Owned"}</span>
                 <h3>{game.title}</h3>
                 <div className="itch-connection__actions">
+                  <button className="itch-connection__secondary" disabled={busy || operation.busy} onClick={() => void openDetails(game)}>Details</button>
                   {game.installed ? <>
                     <button disabled={busy || operation.busy} onClick={() => void gameAction("play", game.id)}>Play</button>
                     <button className="itch-connection__secondary" disabled={busy || operation.busy} onClick={() => void gameAction("update", game.id)}>Check &amp; update</button>

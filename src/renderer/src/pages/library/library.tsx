@@ -51,7 +51,7 @@ import {
   isGameInstalled,
   sortLibraryGames,
 } from "@renderer/helpers";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { LibraryGameCard } from "./library-game-card";
 import { LibraryGameCardLarge } from "./library-game-card-large";
 import {
@@ -118,6 +118,7 @@ import {
   hasDismissedClassicsOnboarding,
 } from "@renderer/components/classics-onboarding-modal/classics-onboarding-modal";
 import "./library.scss";
+import { ItchLibrarySection, useItchInstalledLibrary } from "./itch-library-section";
 import "../../components/hydra-custom-buttons.css";
 
 const FAVORITES_COLLECTION_ID = "__favorites__";
@@ -178,6 +179,8 @@ const SORT_OPTIONS: SortOption[] = [
 
 export default function Library() {
   const { library, updateLibrary } = useLibrary();
+  const itchLibrary = useItchInstalledLibrary();
+  const [librarySource, setLibrarySource] = useState<"hydra" | "itch" | null>(null);
   const { showErrorToast, showSuccessToast } = useToast();
   const { userDetails } = useUserDetails();
   const accountId = userDetails?.id ?? null;
@@ -1195,7 +1198,8 @@ export default function Library() {
     library.length > 0 ||
     (Boolean(userDetails) && hiddenGames.length > 0) ||
     (selectedCollectionId === HIDDEN_COLLECTION_ID && Boolean(userDetails));
-  const showControls = hasGames || Boolean(userDetails);
+  const showingItch = librarySource === "itch" || (librarySource === null && !hasGames && Boolean(itchLibrary.snapshot?.games.length));
+  const showControls = !showingItch && (hasGames || Boolean(userDetails));
   const hasNoFilteredGames = filteredLibrary.length === 0;
   const isHiddenCollectionSelected =
     selectedCollectionId === HIDDEN_COLLECTION_ID;
@@ -1273,7 +1277,8 @@ export default function Library() {
           )}
 
           <div className="library__actions">
-            <Link to="/itch-connection" className="library__action hydra-custom-button">itch.io library</Link>
+            <button type="button" className={"hydra-custom-button" + (showingItch ? " hydra-custom-button--secondary" : "")} aria-pressed={!showingItch} onClick={() => { setLibrarySource("hydra"); setHeaderHidden(false); }}>Hydra library</button>
+            <button type="button" className={"hydra-custom-button" + (showingItch ? "" : " hydra-custom-button--secondary")} aria-pressed={showingItch} onClick={() => { setLibrarySource("itch"); setHeaderHidden(false); }}>itch.io library</button>
             {showControls && (
               <LibraryDisplayMenu
                 sortBy={sortBy}
@@ -1322,7 +1327,7 @@ export default function Library() {
         </div>
       </div>
 
-      {!hasGames && !shouldShowClassicsImporting && !isLibraryLoading && (
+      {!showingItch && !hasGames && !shouldShowClassicsImporting && !isLibraryLoading && (
         <div className="library__no-games">
           <div className="library__telescope-icon">
             <TelescopeIcon size={24} />
@@ -1332,7 +1337,7 @@ export default function Library() {
         </div>
       )}
 
-      {shouldShowClassicsImporting && (
+      {!showingItch && shouldShowClassicsImporting && (
         <div className="library__empty">
           <div className="library__icon-container library__icon-container--spinning">
             <SyncIcon size={24} />
@@ -1342,7 +1347,7 @@ export default function Library() {
         </div>
       )}
 
-      {shouldShowFavoritesEmptyState && (
+      {!showingItch && shouldShowFavoritesEmptyState && (
         <div className="library__empty">
           <div className="library__icon-container">
             <HeartIcon size={24} />
@@ -1352,7 +1357,7 @@ export default function Library() {
         </div>
       )}
 
-      {shouldShowCollectionEmptyState && (
+      {!showingItch && shouldShowCollectionEmptyState && (
         <div className="library__empty">
           <div className="library__icon-container">
             <FileDirectoryIcon size={24} />
@@ -1374,13 +1379,13 @@ export default function Library() {
         </div>
       )}
 
-      {hasGames && isHiddenCollectionSelected && hiddenGamesLoading && (
+      {!showingItch && hasGames && isHiddenCollectionSelected && hiddenGamesLoading && (
         <div className="library__empty">
           <h2>{t("loading")}</h2>
         </div>
       )}
 
-      {hasGames &&
+      {!showingItch && hasGames &&
         isHiddenCollectionSelected &&
         hiddenGamesLoadFailed &&
         !hiddenGamesLoading && (
@@ -1392,7 +1397,7 @@ export default function Library() {
           </div>
         )}
 
-      {shouldShowNoResultsEmptyState && (
+      {!showingItch && shouldShowNoResultsEmptyState && (
         <div className="library__empty">
           <div className="library__icon-container">
             <SearchIcon size={24} />
@@ -1410,7 +1415,8 @@ export default function Library() {
         <div
           className={`library__scroll-shadow${isGamesScrolled && isHeaderHidden ? " library__scroll-shadow--visible" : ""}`}
         />
-        {containerWidth > 0 && isLibraryLoading && (
+        {showingItch && <ItchLibrarySection data={itchLibrary} search={searchQuery} />}
+        {!showingItch && containerWidth > 0 && isLibraryLoading && (
           <LibraryGamesSkeleton
             viewMode={viewMode}
             columns={columnsCount}
@@ -1421,7 +1427,7 @@ export default function Library() {
             gap={GAP}
           />
         )}
-        {containerWidth > 0 &&
+        {!showingItch && containerWidth > 0 &&
           hasGames &&
           !isLibraryLoading &&
           !shouldShowFavoritesEmptyState &&

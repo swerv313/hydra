@@ -1,0 +1,12 @@
+.itch-main-library { padding: 4px 20px 24px 0; display: flex; flex-direction: column; gap: 16px; color: #f0edf7; }
+.itch-main-library__header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.itch-main-library h2 { font-size:20px; margin:0 0 5px; }
+.itch-main-library p { color:#c3bbd0; margin:0; }
+.itch-main-library__actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.itch-main-library__grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr)); gap:16px; }
+.itch-main-library__card { overflow:hidden; min-width:0; border-radius:12px; border:1px solid #40364c; background:#211d28; }
+.itch-main-library__cover { aspect-ratio:315 / 250; display:grid; place-items:center; background:linear-gradient(145deg,#53377d,#242030); color:#d4baff; font-size:32px; overflow:hidden; }
+.itch-main-library__cover img { width:100%; height:100%; object-fit:cover; }
+.itch-main-library__body { padding:14px; display:flex; flex-direction:column; gap:10px; align-items:flex-start; }
+.itch-main-library__body h3 { margin:0; overflow-wrap:anywhere; font-size:16px; }
+.itch-main-library__badge { color:#a8e4b8; background:#233d31; padding:4px 8px; border-radius:6px; font-size:12px; }

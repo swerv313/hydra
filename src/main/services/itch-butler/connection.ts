@@ -97,7 +97,7 @@ function validExecutable(value: unknown): value is string {
   return typeof value === "string" && value.length <= 4096 && isAbsolute(value) &&
     basename(value).toLowerCase() === (process.platform === "win32" ? "butler.exe" : "butler");
 }
-export async function getButlerConnectionState() {
+export async function getButlerConnectionState(allowDownload = true) {
   if (executablePath) return { connected: true, busy, message: "Butler connected." };
   if (busy) return { connected: false, busy, message: "Waiting for Butler." };
   busy = true;
@@ -109,7 +109,7 @@ export async function getButlerConnectionState() {
       executablePath = saved.executablePath;
       return { connected: true, busy: false, message: "Saved Butler connection restored." };
     } catch { /* First run or unavailable manual executable. */ }
-    const automatic = await provisionButler();
+    const automatic = await provisionButler(allowDownload);
     if (!automatic) return { connected: false, busy: false, message: "Select the official Butler executable for this platform." };
     await runSession(automatic, session => session.call("Version.Get"));
     executablePath = automatic;

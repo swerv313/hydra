@@ -3,7 +3,7 @@ import { ipcMain } from "electron";
 import { getItchDiscovery } from "@main/services/itch-butler/discovery";
 import { checkButlerConnection, getButlerConnectionState } from "@main/services/itch-butler/connection";
 import { runItchOperation, getItchOperationState, cancelItchOperation } from "@main/services/itch-butler/operations";
-import { beginItchLogin, listItchAccounts, forgetItchAccount, listOwnedItchGames, getOwnedItchDetails } from "@main/services/itch-butler/account";
+import { beginItchLogin, listItchAccounts, forgetItchAccount, listOwnedItchGames, getOwnedItchDetails, listInstalledItchLibrary } from "@main/services/itch-butler/account";
 import { ScreenshotService } from "@main/services/screenshot";
 import {
   cleanupAchievementSouvenirSync,
@@ -75,6 +75,7 @@ ipcMain.handle("itch:connection-state", event => { assertItchSender(event); retu
 ipcMain.handle("itch:login", event => { assertItchSender(event); return beginItchLogin(); });
 ipcMain.handle("itch:accounts", event => { assertItchSender(event); return listItchAccounts(); });
 ipcMain.handle("itch:forget", (event, id: number) => { assertItchSender(event); return forgetItchAccount(id); });
+ipcMain.handle("itch:installed-library", (event, preferred: unknown) => { assertItchSender(event); return listInstalledItchLibrary(preferred); });
 ipcMain.handle("itch:owned-details", (event, profileId: number, gameId: number) => { assertItchSender(event); return getOwnedItchDetails(profileId, gameId); });
 ipcMain.handle("itch:owned-library", (event, id: number, offset: number) => { assertItchSender(event); return listOwnedItchGames(id, offset); });
 ipcMain.handle("itch:operation", (event, action, profileId, gameId) => { assertItchSender(event); return runItchOperation(action, profileId, gameId); });

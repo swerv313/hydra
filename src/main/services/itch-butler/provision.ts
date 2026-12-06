@@ -54,11 +54,12 @@ async function extractPackage(archive: string, directory: string) {
 }
 
 /** Retrieves upstream's unmodified distribution, never account data. */
-export async function provisionButler(): Promise<string | undefined> {
+export async function provisionButler(allowDownload = true): Promise<string | undefined> {
   if (!app.isPackaged || process.platform !== "win32" || process.arch !== "x64") return undefined;
   const root = join(app.getPath("userData"), "itch-butler", "runtime");
   const destination = join(root, BUTLER_PACKAGE.version);
   if (await complete(destination)) return join(destination, "butler.exe");
+  if (!allowDownload) return undefined;
   await mkdir(root, { recursive: true });
   const temporary = await mkdtemp(join(root, "download-"));
   try {

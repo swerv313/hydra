@@ -13,15 +13,6 @@
     padding: 10px 12px;
     background: #202020;
     flex: 0 0 auto;
-    button {
-      border: 1px solid #454545;
-      border-radius: 5px;
-      padding: 7px 12px;
-      background: #303030;
-      color: #f4f4f4;
-      cursor: pointer;
-      &:disabled { opacity: 0.35; cursor: not-allowed; }
-    }
   }
   &__address-form {
     display: flex;

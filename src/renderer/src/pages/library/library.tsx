@@ -118,6 +118,7 @@ import {
   hasDismissedClassicsOnboarding,
 } from "@renderer/components/classics-onboarding-modal/classics-onboarding-modal";
 import "./library.scss";
+import "../../components/hydra-custom-buttons.css";
 
 const FAVORITES_COLLECTION_ID = "__favorites__";
 const HIDDEN_COLLECTION_ID = "__hidden__";
@@ -1272,7 +1273,7 @@ export default function Library() {
           )}
 
           <div className="library__actions">
-            <Link to="/itch-connection" className="library__action">itch.io library</Link>
+            <Link to="/itch-connection" className="library__action hydra-custom-button">itch.io library</Link>
             {showControls && (
               <LibraryDisplayMenu
                 sortBy={sortBy}

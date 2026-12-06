@@ -1,17 +1,6 @@
-.itch-connection button {
-  align-self: flex-start;
-  background: #6945b8;
-  color: #fff;
-  border: 1px solid #9274db;
-  border-radius: 8px;
-  padding: 10px 16px;
-  font: inherit;
-  cursor: pointer;
-  margin: 2px 4px 2px 0;
-}
-.itch-connection button:hover:not(:disabled) { background: #7853c7; }
-.itch-connection button:focus-visible { outline: 2px solid white; outline-offset: 3px; }
-.itch-connection button:disabled { background: #413354; color: #d6cde5; cursor: not-allowed; }
+@import "../../components/hydra-custom-buttons.css";
+
+.itch-connection button { align-self: flex-start; margin: 2px 4px 2px 0; }
 
 .itch-connection { padding: 24px; display: flex; flex-direction: column; gap: 20px; width: 100%; min-width: 0; max-width: 1400px; box-sizing: border-box; color: #f0edf7; }
 .itch-connection h1 { font-size: 30px; margin: 4px 0 8px; }
@@ -24,8 +13,6 @@
 .itch-connection__account { border-top: 1px solid #40364c; padding-top: 12px; }
 .itch-connection__setup { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding-top: 10px; border-top: 1px solid #40364c; }
 .itch-connection__actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.itch-connection button.itch-connection__secondary { background: #2b2436; border-color: #554767; }
-.itch-connection button.itch-connection__secondary:hover:not(:disabled) { background: #403351; }
 .itch-connection__status, .itch-connection__tag { display: inline-block; color: #cec5dd; background: #352d43; border-radius: 6px; padding: 4px 8px; font-size: 12px; }
 .itch-connection__status.is-connected, .itch-connection__tag.is-installed { color: #a8e4b8; background: #233d31; }
 .itch-connection__account .itch-connection__tag { margin-left: 8px; }
@@ -40,7 +27,6 @@
 .itch-connection__game-art { height: 100px; display: grid; place-items: center; background: linear-gradient(145deg,#53377d,#242030); font-size: 34px; font-weight: 700; color: #d4baff; }
 .itch-connection__game-content { padding: 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .itch-connection__game-content h3 { margin: 0; overflow-wrap: anywhere; font-size: 16px; }
-.itch-connection__game-content button { padding: 8px 10px; font-size: 13px; }
 .itch-connection__more { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .itch-connection progress { width: 100%; accent-color: #a98af0; }
 .itch-connection p.itch-connection__footnote { font-size: 12px; color: #aaa0ba; }

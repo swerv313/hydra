@@ -48,3 +48,9 @@
 .itch-connection__game-art { height: auto; aspect-ratio: 315 / 250; overflow: hidden; }
 .itch-connection__game-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .itch-connection__detail-cover { width: min(100%, 420px); border-radius: 10px; overflow: hidden; }
+
+.itch-connection__library[hidden] { display: none; }
+.itch-connection__detail-layout { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.itch-connection__detail-info { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.itch-discovery__description { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+@media (max-width: 800px) { .itch-connection__detail-layout { grid-template-columns: 1fr; } }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import "./itch-connection.css";
+import { ItchDiscovery } from "./itch-discovery";
 
 type OwnedGame = { id: number; title: string; installed: boolean; cover?: string };
 type Details = { id: number; title: string; description: string; developer: string; cover?: string; url?: string; platforms: string[]; classification: string };
@@ -11,6 +12,7 @@ function GameCover({ title, cover }: { title: string; cover?: string }) {
 }
 export function ItchConnection() {
   const navigate = useNavigate();
+  const [tab, setTab] = useState<"library" | "discover">("library");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "installed" | "not-installed">("all");
   const [sort, setSort] = useState<"recent" | "az" | "za">("recent");
@@ -189,11 +191,12 @@ export function ItchConnection() {
         </div>
         <button type="button" onClick={() => navigate("/browser", { state: { url: "https://itch.io/games", returnTo: "/itch-connection" } })}>Browse itch.io</button>
       </header>
-      <section className="itch-connection__panel" aria-label="Discover games">
-        <h2>Discover games</h2>
-        <p>Browse the official marketplace with its own search, genre and platform filters.</p>
-        <button type="button" className="itch-connection__secondary" onClick={() => navigate("/browser", { state: { url: "https://itch.io/games", returnTo: "/itch-connection" } })}>Open marketplace</button>
-      </section>
+      <nav className="itch-connection__actions" aria-label="itch.io sections">
+        <button aria-pressed={tab === "library"} className={tab === "library" ? "" : "itch-connection__secondary"} onClick={() => setTab("library")}>My library</button>
+        <button aria-pressed={tab === "discover"} className={tab === "discover" ? "" : "itch-connection__secondary"} onClick={() => setTab("discover")}>Discover</button>
+      </nav>
+      {tab === "discover" && <ItchDiscovery openPage={url => navigate("/browser", { state: { url, returnTo: "/itch-connection" } })} />}
+      <div hidden={tab !== "library"} className="itch-connection__library">
       <section className="itch-connection__panel" aria-label="Account and connection">
         <div className="itch-connection__row">
           <div>
@@ -259,13 +262,15 @@ export function ItchConnection() {
             <div className="itch-connection__row"><h2>{detail?.title || games.find(game => game.id === detailId)?.title || "Game details"}</h2><button disabled={busy} className="itch-connection__secondary" onClick={() => { setDetailId(null); setDetail(null); setDetailError(""); }}>Close details</button></div>
             {detailError && <p role="alert">{detailError}</p>}
             {!detail && !detailError && <p>Loading details…</p>}
-            {detail && <>
+            {detail && <div className="itch-connection__detail-layout">
               {detail.cover && <div className="itch-connection__detail-cover"><GameCover title={detail.title} cover={detail.cover} /></div>}
-              {detail.developer && <p>By {detail.developer}</p>}
+              <div className="itch-connection__detail-info">
+              <p>{detail.developer ? "By " + detail.developer : "Developer not provided"}</p>
               <p>{detail.description || "No short description provided."}</p>
               <div className="itch-connection__actions">{detail.platforms.map(platform => <span className="itch-connection__tag" key={platform}>{platform === "osx" ? "macOS" : platform === "windows" ? "Windows" : "Linux"}</span>)}</div>
               {detail.url && <button onClick={() => navigate("/browser", { state: { url: detail.url, returnTo: "/itch-connection" } })}>View official game page</button>}
-            </>}
+              </div>
+            </div>}
           </section>}
           <div className="itch-connection__grid">
             {visibleGames.map(game => <article className="itch-connection__game" key={game.id}>
@@ -290,6 +295,7 @@ export function ItchConnection() {
           </div>}
         </>}
       </section>
+      </div>
       <p className="itch-connection__footnote">Experimental native-game integration. Discover games on the official itch.io website; downloads and installations use your own authorised library. One operation at a time.</p>
     </div>
   );

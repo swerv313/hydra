@@ -187,6 +187,7 @@ declare global {
   };
 
   interface Electron {
+    getItchDiscovery: (feed: "featured" | "free") => Promise<{ ok: boolean; message: string; xml: string }>;
     getItchConnectionState: () => Promise<{ connected: boolean; busy: boolean; message: string }>;
     checkItchButlerConnection: () => Promise<{ ok: boolean; message: string }>;
     runItchOperation: (action: "install" | "play" | "update" | "uninstall", profileId: number, gameId: number) => Promise<{ ok: boolean; message: string }>;

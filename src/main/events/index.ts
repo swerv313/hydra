@@ -1,7 +1,7 @@
 import { appVersion, defaultDownloadsPath, isStaging } from "@main/constants";
 import { ipcMain } from "electron";
 import { checkButlerConnection } from "@main/services/itch-butler/connection";
-import { beginItchLogin, listItchAccounts, forgetItchAccount } from "@main/services/itch-butler/account";
+import { beginItchLogin, listItchAccounts, forgetItchAccount, listOwnedItchGames } from "@main/services/itch-butler/account";
 import { ScreenshotService } from "@main/services/screenshot";
 import {
   cleanupAchievementSouvenirSync,
@@ -71,6 +71,7 @@ function assertItchSender(event: Electron.IpcMainInvokeEvent) {
 ipcMain.handle("itch:login", event => { assertItchSender(event); return beginItchLogin(); });
 ipcMain.handle("itch:accounts", event => { assertItchSender(event); return listItchAccounts(); });
 ipcMain.handle("itch:forget", (event, id: number) => { assertItchSender(event); return forgetItchAccount(id); });
+ipcMain.handle("itch:owned-library", (event, id: number, offset: number) => { assertItchSender(event); return listOwnedItchGames(id, offset); });
 ipcMain.handle("ping", () => "pong");
 ipcMain.handle("getVersion", () => appVersion);
 ipcMain.handle("isStaging", () => isStaging);

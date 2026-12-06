@@ -1,5 +1,6 @@
 import { shell } from "electron";
-import { accountRequest, isButlerSelected } from "./connection";
+import { accountRequest, isButlerSelected, ownedGamesRequest } from "./connection";
+import { LIBRARY_PAGE_SIZE, validLibraryRequest, parseOwnedPage } from "./library";
 import { CLIENT_ID, createLogin, validateCallback, type PendingLogin } from "./oauth";
 let pending: PendingLogin | undefined;
 let exchanging = false;
@@ -58,4 +59,17 @@ export async function forgetItchAccount(profileId: number) {
     message = "Account removed.";
     return { ok: true, message };
   } catch { return { ok: false, message: "Could not remove account." }; }
+}
+
+export async function listOwnedItchGames(profileId: number, offset: number) {
+  const empty = { games: [], nextOffset: null, stale: false };
+  if (!validLibraryRequest(profileId, offset) || exchanging || !isButlerSelected()) {
+    return { ...empty, ok: false, message: "Select a signed-in account first." };
+  }
+  try {
+    const result = parseOwnedPage(await ownedGamesRequest(profileId, offset, LIBRARY_PAGE_SIZE), offset);
+    return { ...result, ok: true, message: result.stale ? "Showing cached library data." : "Owned library loaded." };
+  } catch {
+    return { ...empty, ok: false, message: "Unable to load your owned games. Check your connection and sign in again if needed." };
+  }
 }

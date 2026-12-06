@@ -6,9 +6,37 @@ export function ItchConnection() {
   const [ok, setOk] = useState(false);
   const [connected, setConnected] = useState(false);
   const [profiles, setProfiles] = useState<{ id: number; name: string }[]>([]);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [games, setGames] = useState<{ id: number; title: string; installed: boolean }[]>([]);
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [loaded, setLoaded] = useState(false);
+
+  function clearLibrary() {
+    setSelected(null);
+    setGames([]);
+    setNextOffset(null);
+    setLoaded(false);
+  }
+
+  async function loadLibrary(id: number, offset: number) {
+    setBusy(true);
+    if (offset === 0) { clearLibrary(); setSelected(id); }
+    try {
+      const result = await window.electron.listOwnedItchGames(id, offset);
+      setMessage(result.message);
+      setOk(result.ok);
+      if (result.ok) {
+        setGames(previous => Array.from(new Map([...(offset ? previous : []), ...result.games].map(game => [game.id, game])).values()));
+        setNextOffset(result.nextOffset);
+        setLoaded(true);
+      }
+    } catch { setMessage("Library request failed."); setOk(false); }
+    finally { setBusy(false); }
+  }
   async function refresh() {
     const result = await window.electron.listItchAccounts();
     setProfiles(result.profiles);
+    if (selected !== null && !result.profiles.some(profile => profile.id === selected)) clearLibrary();
     return result;
   }
   async function action(fn: () => Promise<{ message: string }>) {
@@ -22,6 +50,9 @@ export function ItchConnection() {
     setBusy(true);
     setMessage("");
     setOk(false);
+    clearLibrary();
+    setProfiles([]);
+    setConnected(false);
     try {
       const result = await window.electron.checkItchButlerConnection();
       setOk(result.ok);
@@ -49,15 +80,22 @@ export function ItchConnection() {
         <p>Sign in using your own account in the official itch.io website. Account credentials are stored locally by Butler.</p>
         <button disabled={busy} onClick={() => void action(window.electron.beginItchLogin)}>Sign in with itch.io</button>
         <button disabled={busy} onClick={() => void action(refresh)}>Refresh accounts</button>
-        {profiles.map(profile => <div key={profile.id}>{profile.name} <button disabled={busy} onClick={() => {
+        {profiles.map(profile => <div key={profile.id}>{profile.name} <button disabled={busy} onClick={() => void loadLibrary(profile.id, 0)}>View owned games</button> <button disabled={busy} onClick={() => {
           if (window.confirm("Remove this saved account?")) void action(async () => {
             const result = await window.electron.forgetItchAccount(profile.id);
-            if (result.ok) await refresh();
+            if (result.ok) { clearLibrary(); await refresh(); }
             return result;
           });
         }}>Forget account</button></div>)}
       </>}
-      <p>Experimental: sign-in requires registration of Hydra Custom's OAuth application. Library access and installation are not implemented.</p>
+      {selected !== null && <section>
+        <h2>Owned library</h2>
+        {loaded && <p>{games.length} owned games loaded.</p>}
+        {loaded && games.length === 0 && <p>No owned games returned.</p>}
+        <ul>{games.map(game => <li key={game.id}>{game.title}{game.installed ? " — Installed" : ""}</li>)}</ul>
+        {nextOffset !== null && <button disabled={busy} onClick={() => void loadLibrary(selected, nextOffset)}>Load more</button>}
+      </section>}
+      <p>Experimental: account sign-in and owned-library retrieval require live validation. Installation and launching are not implemented.</p>
     </div>
   );
 }

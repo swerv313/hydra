@@ -191,6 +191,7 @@ declare global {
     beginItchLogin: () => Promise<{ ok: boolean; message: string }>;
     listItchAccounts: () => Promise<{ message: string; profiles: { id: number; name: string }[] }>;
     forgetItchAccount: (id: number) => Promise<{ ok: boolean; message: string }>;
+    listOwnedItchGames: (id: number, offset: number) => Promise<{ ok: boolean; message: string; games: { id: number; title: string; installed: boolean }[]; nextOffset: number | null; stale: boolean }>;
     browserOpen: (url: string) => Promise<void>;
     browserNavigate: (url: string) => Promise<void>;
     browserGoBack: () => Promise<void>;

@@ -51,7 +51,7 @@ import {
   isGameInstalled,
   sortLibraryGames,
 } from "@renderer/helpers";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { LibraryGameCard } from "./library-game-card";
 import { LibraryGameCardLarge } from "./library-game-card-large";
 import {
@@ -1272,6 +1272,7 @@ export default function Library() {
           )}
 
           <div className="library__actions">
+            <Link to="/itch-connection" className="library__action">itch.io library</Link>
             {showControls && (
               <LibraryDisplayMenu
                 sortBy={sortBy}

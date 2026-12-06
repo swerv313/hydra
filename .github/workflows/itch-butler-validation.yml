@@ -15,4 +15,4 @@ jobs:
         with:
           node-version: 22.21.0
       - name: Run offline protocol and library tests
-        run: node --experimental-strip-types --test src/main/services/itch-butler/oauth.test.ts src/main/services/itch-butler/library.test.ts src/main/services/itch-butler/operation-state.test.ts src/main/services/itch-butler/package-info.test.ts
+        run: node --experimental-strip-types --test src/main/services/itch-butler/oauth.test.ts src/main/services/itch-butler/library.test.ts src/main/services/itch-butler/operation-state.test.ts src/main/services/itch-butler/package-info.test.ts src/renderer/src/pages/itch-connection/discovery-metadata.test.ts

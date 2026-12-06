@@ -31,7 +31,7 @@ jobs:
           cache: "yarn"
 
       - name: Run Butler validation before build
-        run: node --experimental-strip-types --test src/main/services/itch-butler/oauth.test.ts src/main/services/itch-butler/library.test.ts src/main/services/itch-butler/operation-state.test.ts src/main/services/itch-butler/package-info.test.ts
+        run: node --experimental-strip-types --test src/main/services/itch-butler/oauth.test.ts src/main/services/itch-butler/library.test.ts src/main/services/itch-butler/operation-state.test.ts src/main/services/itch-butler/package-info.test.ts src/renderer/src/pages/itch-connection/discovery-metadata.test.ts
       - name: Verify upstream Butler package
         shell: pwsh
         run: |

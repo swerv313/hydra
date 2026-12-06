@@ -54,3 +54,8 @@
 .itch-connection__detail-info { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .itch-discovery__description { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 @media (max-width: 800px) { .itch-connection__detail-layout { grid-template-columns: 1fr; } }
+
+.itch-discovery__grid .itch-connection__game { display: flex; flex-direction: column; }
+.itch-discovery__grid .itch-connection__game-content { flex: 1; }
+.itch-discovery__grid .itch-connection__game-content > button { margin-top: auto; }
+.itch-discovery__grid .itch-connection__game-content h3 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

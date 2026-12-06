@@ -2,6 +2,7 @@
 const FEEDS = {
   featured: "https://itch.io/feed/featured.xml",
   free: "https://itch.io/games/price-free.xml",
+  new: "https://itch.io/feed/new.xml",
 } as const;
 type Feed = keyof typeof FEEDS;
 const cache = new Map<Feed, { xml: string; time: number }>();

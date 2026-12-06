@@ -28,6 +28,7 @@ export function ItchConnection() {
   const [selected, setSelected] = useState<number | null>(null);
   const [games, setGames] = useState<OwnedGame[]>([]);
   const [detail, setDetail] = useState<Details | null>(null);
+  const [verifiedUrls, setVerifiedUrls] = useState<Record<number, string>>({});
   const [detailError, setDetailError] = useState("");
   const [detailId, setDetailId] = useState<number | null>(null);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
@@ -103,7 +104,11 @@ export function ItchConnection() {
     setDetailId(game.id); setDetail(null); setDetailError(""); setBusy(true);
     try {
       const result = await window.electron.getOwnedItchDetails(selected, game.id);
-      if (result.ok && result.details) setDetail(result.details);
+      if (result.ok && result.details) {
+        setDetail(result.details);
+        const url = result.details.url;
+        if (url) setVerifiedUrls(previous => ({ ...previous, [game.id]: url }));
+      }
       else setDetailError(result.message);
     } catch { setDetailError("Could not load details."); }
     finally { setBusy(false); }
@@ -124,6 +129,7 @@ export function ItchConnection() {
   }
 
   function clearLibrary() {
+    setVerifiedUrls({});
     setDetail(null); setDetailId(null); setDetailError("");
     setSelected(null);
     setGames([]);
@@ -195,7 +201,7 @@ export function ItchConnection() {
         <button aria-pressed={tab === "library"} className={tab === "library" ? "" : "itch-connection__secondary"} onClick={() => setTab("library")}>My library</button>
         <button aria-pressed={tab === "discover"} className={tab === "discover" ? "" : "itch-connection__secondary"} onClick={() => setTab("discover")}>Discover</button>
       </nav>
-      {tab === "discover" && <ItchDiscovery openPage={url => navigate("/browser", { state: { url, returnTo: "/itch-connection" } })} />}
+      {tab === "discover" && <ItchDiscovery verifiedGames={games.flatMap(game => verifiedUrls[game.id] ? [{ url: verifiedUrls[game.id], installed: game.installed }] : [])} openPage={url => navigate("/browser", { state: { url, returnTo: "/itch-connection" } })} />}
       <div hidden={tab !== "library"} className="itch-connection__library">
       <section className="itch-connection__panel" aria-label="Account and connection">
         <div className="itch-connection__row">

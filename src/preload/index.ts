@@ -177,7 +177,7 @@ const invokeGameArtifactExport = async (
 };
 
 contextBridge.exposeInMainWorld("electron", {
-  getItchDiscovery: (feed: "featured" | "free") => ipcRenderer.invoke("itch:discovery", feed),
+  getItchDiscovery: (feed: "featured" | "free" | "new") => ipcRenderer.invoke("itch:discovery", feed),
   getItchConnectionState: () => ipcRenderer.invoke("itch:connection-state"),
   checkItchButlerConnection: () => ipcRenderer.invoke("itch:check-butler"),
   runItchOperation: (action: "install" | "play" | "update" | "uninstall", profileId: number, gameId: number) => ipcRenderer.invoke("itch:operation", action, profileId, gameId),

@@ -12,3 +12,35 @@
 .itch-connection button:hover:not(:disabled) { background: #7853c7; }
 .itch-connection button:focus-visible { outline: 2px solid white; outline-offset: 3px; }
 .itch-connection button:disabled { background: #413354; color: #d6cde5; cursor: not-allowed; }
+
+.itch-connection { padding: 24px; display: flex; flex-direction: column; gap: 20px; width: 100%; min-width: 0; max-width: 1400px; box-sizing: border-box; color: #f0edf7; }
+.itch-connection h1 { font-size: 30px; margin: 4px 0 8px; }
+.itch-connection h2 { font-size: 19px; margin: 0 0 8px; }
+.itch-connection p { color: #c3bbd0; line-height: 1.5; margin: 0; }
+.itch-connection__header, .itch-connection__row, .itch-connection__account { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.itch-connection__header { padding: 24px; background: linear-gradient(120deg, #302044, #1c1725); border: 1px solid #49375e; border-radius: 14px; }
+.itch-connection__eyebrow { color: #c4a4ff; font-size: 11px; letter-spacing: 1.4px; font-weight: 700; }
+.itch-connection__panel { background: #211d28; border: 1px solid #40364c; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.itch-connection__account { border-top: 1px solid #40364c; padding-top: 12px; }
+.itch-connection__setup { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding-top: 10px; border-top: 1px solid #40364c; }
+.itch-connection__actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.itch-connection button.itch-connection__secondary { background: #2b2436; border-color: #554767; }
+.itch-connection button.itch-connection__secondary:hover:not(:disabled) { background: #403351; }
+.itch-connection__status, .itch-connection__tag { display: inline-block; color: #cec5dd; background: #352d43; border-radius: 6px; padding: 4px 8px; font-size: 12px; }
+.itch-connection__status.is-connected, .itch-connection__tag.is-installed { color: #a8e4b8; background: #233d31; }
+.itch-connection__account .itch-connection__tag { margin-left: 8px; }
+.itch-connection p.itch-connection__message { color: #a8e4b8; overflow-wrap: anywhere; }
+.itch-connection p.itch-connection__message.is-error { color: #ffb6b6; }
+.itch-connection__library { display: flex; flex-direction: column; gap: 14px; }
+.itch-connection__filters { display: flex; gap: 10px; flex-wrap: wrap; }
+.itch-connection__filters input, .itch-connection__filters select { font: inherit; background: #26202f; color: #f5f0fa; border: 1px solid #554767; border-radius: 8px; padding: 10px 12px; max-width: 100%; }
+.itch-connection__filters input { flex: 1 1 200px; min-width: 0; }
+.itch-connection__grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,240px),1fr)); gap: 14px; }
+.itch-connection__game { min-width: 0; border-radius: 12px; border: 1px solid #40364c; background: #211d28; overflow: hidden; }
+.itch-connection__game-art { height: 100px; display: grid; place-items: center; background: linear-gradient(145deg,#53377d,#242030); font-size: 34px; font-weight: 700; color: #d4baff; }
+.itch-connection__game-content { padding: 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.itch-connection__game-content h3 { margin: 0; overflow-wrap: anywhere; font-size: 16px; }
+.itch-connection__game-content button { padding: 8px 10px; font-size: 13px; }
+.itch-connection__more { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.itch-connection progress { width: 100%; accent-color: #a98af0; }
+.itch-connection p.itch-connection__footnote { font-size: 12px; color: #aaa0ba; }

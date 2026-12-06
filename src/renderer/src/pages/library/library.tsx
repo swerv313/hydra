@@ -917,6 +917,20 @@ export default function Library() {
   );
 
   const isCustomOrder = sortBy === "custom";
+  const [itchDetailId, setItchDetailId] = useState<number | null>(null);
+  const mergeItch = librarySource === "all" && effectiveCategory !== "classics" && !selectedCollectionId && selectedSources.length === 0 && !isCustomOrder;
+  const itchGridGames = useMemo(() => {
+    if (!mergeItch) return [];
+    const query = removeDiacritics(deferredSearchQuery).toLowerCase();
+    return (itchLibrary.snapshot?.games ?? []).filter(game => {
+      let index = 0;
+      for (const char of removeDiacritics(game.title).toLowerCase()) if (char === query[index]) index++;
+      return !query.trim() || index === query.length;
+    });
+  }, [mergeItch, itchLibrary.snapshot, deferredSearchQuery]);
+  const itchByKey = useMemo(() => new Map(itchGridGames.map(game => ["itch-installed:" + game.id, game])), [itchGridGames]);
+  const selectedItchGame = itchGridGames.find(game => game.id === itchDetailId);
+  useEffect(() => { setItchDetailId(null); }, [librarySource, itchLibrary.snapshot?.profileId]);
   const gridRef = useRef<HTMLDivElement>(null);
   const pendingSettleRef = useRef<{ key: string; fromRect: DOMRect } | null>(
     null
@@ -945,14 +959,12 @@ export default function Library() {
     [filteredLibrary]
   );
 
-  const gridLayout = useMemo(
-    () =>
-      layoutLibraryGrid(
-        filteredLibrary.map(getLibraryGameOrderKey),
-        columnsCount
-      ),
-    [filteredLibrary, columnsCount]
-  );
+  const gridLayout = useMemo(() => {
+    const entries = [...filteredLibrary.map(game => ({ key: getLibraryGameOrderKey(game), title: game.title ?? "", installed: isGameInstalled(game) })), ...itchGridGames.map(game => ({ key: "itch-installed:" + game.id, title: game.title, installed: true }))];
+    if (itchGridGames.length && (sortBy === "title_asc" || sortBy === "title_desc")) entries.sort((a,b) => (sortBy === "title_desc" ? -1 : 1) * a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
+    if (itchGridGames.length && sortBy === "installed_first") entries.sort((a,b) => Number(b.installed) - Number(a.installed));
+    return layoutLibraryGrid(entries.map(entry => entry.key), columnsCount);
+  }, [filteredLibrary, itchGridGames, columnsCount, sortBy]);
 
   const dragStateRef = useRef({
     savedOrder,
@@ -1201,9 +1213,9 @@ export default function Library() {
   const showingItch = librarySource === "itch";
   const showCombined = librarySource === "all" && effectiveCategory !== "classics" && !selectedCollectionId && selectedSources.length === 0;
   const hasItchGames = Boolean(itchLibrary.snapshot?.games.length);
-  const showItchSection = showingItch || (showCombined && (hasItchGames || itchLibrary.loading));
+  const showItchSection = showingItch || (showCombined && (!mergeItch || Boolean(selectedItchGame)) && (hasItchGames || itchLibrary.loading));
   const matchesItchSearch = (itchLibrary.snapshot?.games ?? []).some(game => game.title.toLocaleLowerCase().includes(searchQuery.trim().toLocaleLowerCase()));
-  const showControls = !showingItch && (hasGames || Boolean(userDetails));
+  const showControls = !showingItch && (hasGames || hasItchGames || Boolean(userDetails));
   const hasNoFilteredGames = filteredLibrary.length === 0;
   const isHiddenCollectionSelected =
     selectedCollectionId === HIDDEN_COLLECTION_ID;
@@ -1332,7 +1344,7 @@ export default function Library() {
         </div>
       </div>
 
-      {!showItchSection && !hasGames && !shouldShowClassicsImporting && !isLibraryLoading && (
+      {!showItchSection && !itchGridGames.length && !itchLibrary.loading && !hasGames && !shouldShowClassicsImporting && !isLibraryLoading && (
         <div className="library__no-games">
           <div className="library__telescope-icon">
             <TelescopeIcon size={24} />
@@ -1402,7 +1414,7 @@ export default function Library() {
           </div>
         )}
 
-      {!showingItch && shouldShowNoResultsEmptyState && !(showCombined && matchesItchSearch) && (
+      {!showingItch && shouldShowNoResultsEmptyState && !(showCombined && (matchesItchSearch || itchGridGames.length)) && (
         <div className="library__empty">
           <div className="library__icon-container">
             <SearchIcon size={24} />
@@ -1432,12 +1444,13 @@ export default function Library() {
           />
         )}
         {!showingItch && containerWidth > 0 &&
-          hasGames &&
+          (hasGames || itchGridGames.length > 0) &&
+          !selectedItchGame &&
           !isLibraryLoading &&
           !shouldShowFavoritesEmptyState &&
           !shouldShowCollectionEmptyState &&
           !shouldShowClassicsImporting &&
-          !shouldShowNoResultsEmptyState && (
+          (!shouldShowNoResultsEmptyState || itchGridGames.length > 0) && (
             <div
               ref={gridRef}
               style={{
@@ -1448,6 +1461,16 @@ export default function Library() {
             >
               {renderedPlacements.map((placement) => {
                 const game = gamesByKey.get(placement.key);
+                const itchGame = itchByKey.get(placement.key);
+                if (itchGame) {
+                  const box = getLibraryPlacementBox(placement, gridMetrics);
+                  return <LibrarySortableGame key={placement.key} orderKey={placement.key} enabled={false} animated={false} isDragSource={false} style={{ transform: `translate3d(${box.left}px, ${box.top}px, 0)`, width: box.width, height: box.height }}>
+                    <button type="button" className="library-game-card__wrapper" aria-label={itchGame.title + " · itch.io"} onClick={() => { setItchDetailId(itchGame.id); gamesScrollRef.current?.scrollTo({ top: 0 }); }} style={{ width: "100%", height: "100%", overflow: "hidden", position: "relative", background: "#211d28" }}>
+                      {itchGame.cover && <img src={itchGame.cover} alt="" loading="lazy" referrerPolicy="no-referrer" style={{ width: "100%", height: "100%", objectFit: "contain" }} onError={event => { event.currentTarget.style.visibility = "hidden"; }} />}
+                      <span style={{ position: "absolute", bottom: 0, left: 0, right: 0, padding: 8, color: "#fff", background: "#211d28", overflowWrap: "anywhere" }}>{itchGame.title}<br/><small>itch.io · Installed</small></span>
+                    </button>
+                  </LibrarySortableGame>;
+                }
                 if (!game) return null;
 
                 const box = getLibraryPlacementBox(placement, gridMetrics);
@@ -1481,7 +1504,8 @@ export default function Library() {
               })}
             </div>
           )}
-        {showItchSection && <ItchLibrarySection data={itchLibrary} search={searchQuery} />}
+        {selectedItchGame && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={() => setItchDetailId(null)}>Back to all games</button>}
+        {showItchSection && <ItchLibrarySection key={selectedItchGame?.id ?? "library"} data={itchLibrary} search={selectedItchGame ? selectedItchGame.title : searchQuery} />}
       </div>
 
       {gameContextMenu.game && (

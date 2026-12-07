@@ -187,6 +187,8 @@ declare global {
   };
 
   interface Electron {
+    hasManagedItchZip: (objectId: string) => Promise<boolean>;
+    uninstallItchZip: (objectId: string) => Promise<{ ok: boolean; message: string }>;
     prepareDownloadedItchZip: () => Promise<{ ok: true; message: string; executablePath: string; title: string } | { ok: false; message: string }>;
     importItchZip: () => Promise<{ ok: true; message: string; executablePath: string; title: string } | { ok: false; message: string }>;
     enableItchBrowserDownload: () => Promise<{ ok: boolean; message: string }>;

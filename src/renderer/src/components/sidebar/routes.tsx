@@ -37,6 +37,11 @@ export const routes = [
     render: () => <AppsIcon />,
   },
   {
+    path: "/itch-catalogue",
+    nameKey: "itch_catalogue",
+    render: () => <AppsIcon />,
+  },
+  {
     path: "/external-games",
     nameKey: "external_games",
     render: () => <GlobeIcon />,

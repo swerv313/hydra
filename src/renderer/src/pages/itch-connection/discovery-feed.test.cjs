@@ -130,3 +130,27 @@ test("catalogue migration keeps the old cache until the database transaction com
     window.close();
   }
 });
+
+
+test("custom tag export and import round trip without duplicates or account data", async () => {
+  const { parseTagFile, serializeTags, mergeTags, readCustomTags, saveCustomTags, CUSTOM_TAG_KEY } = await import("./custom-tags.ts");
+  const { window } = new JSDOM("", {url:"https://hydra.test"});
+  global.localStorage = window.localStorage;
+  try {
+    const tags = mergeTags([{slug:"pixel-art",label:"Pixel Art"}],[{slug:"pixel-art",label:"Duplicate"},{slug:"2d",label:"2D"}]);
+    assert.equal(tags.length,2);
+    assert.equal(tags.find(t=>t.slug==="pixel-art").label,"Pixel Art");
+    assert.equal(saveCustomTags(tags),true);
+    assert.deepEqual(readCustomTags(),tags);
+    assert.deepEqual(parseTagFile(serializeTags(tags)),tags);
+    const exported = JSON.parse(localStorage.getItem(CUSTOM_TAG_KEY));
+    assert.deepEqual(Object.keys(exported),["format","version","tags"]);
+    assert.throws(()=>parseTagFile(JSON.stringify({...exported,tags:[{slug:"../search",label:"Bad"}]})));
+    assert.throws(()=>parseTagFile(JSON.stringify({...exported,tags:[{slug:"okay",label:"\u0000bad"}]})));
+    assert.throws(()=>parseTagFile(JSON.stringify({...exported,version:99})));
+    assert.deepEqual(readCustomTags(),tags);
+  } finally {
+    delete global.localStorage;
+    window.close();
+  }
+});

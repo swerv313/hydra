@@ -11,17 +11,24 @@ const genres = ["action","adventure","card-game","educational","fighting","inter
 const prices = ["free", "paid", "on-sale"];
 export function resolveDiscoveryUrl(feed: unknown): string | undefined {
   if (typeof feed === "string" && Object.prototype.hasOwnProperty.call(FEEDS, feed)) return FEEDS[feed as keyof typeof FEEDS];
-  if (typeof feed !== "string" || feed.length > 160) return;
+  if (typeof feed !== "string" || feed.length > 600) return;
   const [selector, pageText = "1", ...extra] = feed.split("?");
   if (extra.length || !/^[1-9][0-9]{0,2}$/.test(pageText) || Number(pageText) > 100) return;
   const page = Number(pageText);
+  // Public directory only; no search endpoints, arbitrary paths or credentials.
+  if (selector === "tags") return page <= 50 ? "https://itch.io/tags" + (page > 1 ? "?page=" + page : "") : undefined;
   const parts = selector.split("/");
   if (parts.shift() !== "browse") return;
   const sort = parts.shift();
   if (!sort || !sorts.includes(sort)) return;
   const seen = new Set<string>();
   const filters: string[] = [];
+  let tagCount = 0;
   for (const part of parts) {
+    if (/^tag-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(part) && part.length <= 84) {
+      if (seen.has(part) || ++tagCount > 5) return;
+      seen.add(part); filters.push(part); continue;
+    }
     const match = /^(platform|genre|price)-([a-z-]+)$/.exec(part);
     if (!match || seen.has(match[1])) return;
     const allowed = match[1] === "platform" ? platforms : match[1] === "genre" ? genres : prices;
@@ -42,6 +49,7 @@ function listingIdentity(url: URL) {
 }
 async function requestFeed(feed: string, signal: AbortSignal) {
   const original = new URL(feed);
+  if (original.pathname === "/tags") return fetch(original, { redirect: "error", signal, headers: { Accept: "text/html" } });
   let current = original;
   let triedFreeAlias = false;
   for (let redirects = 0; redirects <= 3; redirects++) {
@@ -85,7 +93,9 @@ async function fetchFeed(feed: Feed) {
       }
     } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
     const xml = Buffer.concat(chunks).toString("utf8");
-    if (!/<rss(?:\s|>)/i.test(xml) || /<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error("Invalid RSS");
+    if (new URL(feed).pathname === "/tags") {
+      if (!/<html(?:\s|>)/i.test(xml)) throw new Error("Invalid tag directory");
+    } else if (!/<rss(?:\s|>)/i.test(xml) || /<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error("Invalid RSS");
     if (cache.size >= 64) cache.delete(cache.keys().next().value!);
     cache.set(feed, { xml, time: Date.now() });
     return xml;
@@ -95,7 +105,7 @@ export async function getItchDiscovery(feed: unknown) {
   const key = resolveDiscoveryUrl(feed);
   if (!key) return { ok: false, message: "Invalid discovery feed.", xml: "" };
   const cached = cache.get(key);
-  if (cached && Date.now() - cached.time < 600000) return { ok: true, message: "", xml: cached.xml };
+  if (cached && Date.now() - cached.time < (new URL(key).pathname === "/tags" ? 86400000 : 600000)) return { ok: true, message: "", xml: cached.xml };
   try {
     let request = pending.get(key);
     if (!request) {
@@ -105,6 +115,6 @@ export async function getItchDiscovery(feed: unknown) {
     }
     return { ok: true, message: "", xml: await request };
   } catch {
-    return cached ? { ok: true, message: "Showing previously loaded results.", xml: cached.xml } : { ok: false, message: "The official feed is unavailable. Try again or open the marketplace.", xml: "" };
+    return cached && new URL(key).pathname !== "/tags" ? { ok: true, message: "Showing previously loaded results.", xml: cached.xml } : { ok: false, message: "The official feed is unavailable. Try again or open the marketplace.", xml: "" };
   }
 }

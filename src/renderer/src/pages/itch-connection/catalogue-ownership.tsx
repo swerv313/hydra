@@ -1,4 +1,7 @@
 import { useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useLibrary } from "@renderer/hooks";
+import { buildGameDetailsPath } from "@renderer/helpers";
 
 type Operation = { busy: boolean; phase: string; progress: number; bps: number; eta: number; cancellable: boolean };
 type Props = {
@@ -12,11 +15,26 @@ type Props = {
 };
 
 export function CatalogueOwnership({ profileId, profileName, title, url, accountBusy, operation, openConnection }: Props) {
+  const navigate = useNavigate();
+  const { updateLibrary } = useLibrary();
+  const [importing, setImporting] = useState(false);
+  async function importZip() {
+    if (locked.current) return;
+    locked.current = true; setImporting(true); setMessage("Preparing ZIP installation…");
+    try {
+      const result = await window.electron.importItchZip();
+      if (!result.ok) { setMessage(result.message); return; }
+      const added = await window.electron.addCustomGameToLibrary(title, result.executablePath, "", "", "");
+      await updateLibrary();
+      navigate(buildGameDetailsPath({shop:"custom",objectId:added.objectId,title:added.title}));
+    } catch { setMessage("Could not register the game. Extracted files were kept; use Add custom game to select the executable."); }
+    finally { setImporting(false); locked.current = false; }
+  }
   const [game, setGame] = useState<{ id: number; installed: boolean; owned: boolean } | null>(null);
   const [message, setMessage] = useState("");
   const [working, setWorking] = useState(false);
   const locked = useRef(false);
-  const disabled = working || accountBusy || operation.busy;
+  const disabled = working || importing || accountBusy || operation.busy;
   async function verify() {
     if (profileId === null || disabled || locked.current) return;
     locked.current = true;
@@ -66,6 +84,9 @@ export function CatalogueOwnership({ profileId, profileName, title, url, account
         {operation.cancellable && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>void window.electron.cancelItchOperation().then(result=>setMessage(result.message)).catch(()=>setMessage("Could not cancel."))}>Cancel installation</button>}
       </>}
     </>}
+    <div className="itch-connection__actions"><button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={importing || working || operation.busy} onClick={()=>void importZip()}>{importing ? "Installing ZIP…" : "Install downloaded ZIP"}</button></div>
+    {profileId === null && message && <p role="status">{message}</p>}
+    <p>For files you have legitimately downloaded, the Windows ZIP installer can extract and register the game without Butler.</p>
     <p>Free public downloads do not require ownership. Paid or restricted games must be purchased or claimed on their official listing.</p>
   </section>;
 }

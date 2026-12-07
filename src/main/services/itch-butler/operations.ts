@@ -4,6 +4,7 @@ import { join, resolve, isAbsolute } from "node:path";
 import { mkdir } from "node:fs/promises";
 import { withButlerSession, validateProfile, objectValue, arrayValue, type ButlerSession } from "./connection";
 import { parseProgress, validAction } from "./operation-state";
+import { isPublicFreeGame } from "./library";
 
 type Action = "install" | "play" | "update" | "uninstall";
 type Data = Record<string, unknown>;
@@ -55,7 +56,10 @@ function notify(method: string, params: Data) {
 async function ownership(session: ButlerSession, profileId: number, gameId: number) {
   await validateProfile(session, profileId);
   const result = await session.call("Fetch.GameOwnership", { profileId, gameId });
-  if (result.owned !== true) throw new Error("Game not owned by selected account");
+  if (result.owned === true) return true;
+  const details = await session.call("Fetch.Game", { gameId, fresh: true });
+  if (!isPublicFreeGame(details, gameId)) throw new Error("Game not owned by selected account");
+  return false;
 }
 async function location(session: ButlerSession) {
   const selection = await dialog.showOpenDialog({ title: "Choose a dedicated itch.io games folder", properties: ["openDirectory", "createDirectory"] });
@@ -104,14 +108,14 @@ export async function runItchOperation(action: Action, profileId: number, gameId
   if (action === "install" || action === "update") lastDownload = null;
   try {
     await withButlerSession(async session => {
-      await ownership(session, profileId, gameId);
+      const owned = await ownership(session, profileId, gameId);
       if (action === "install") {
-        if (!await confirm("Install from your owned library?", "Butler will look up compatible files using your account. For a game you own in a bundle, itch.io may claim its download key during this lookup. Continue only for games you trust.", "Choose files")) return cancelled();
+        if (!await confirm(owned ? "Install from your owned library?" : "Install this free game?", owned ? "Butler will look up compatible files using your account. For a game you own in a bundle, itch.io may claim its download key during this lookup. Continue only for games you trust." : "Butler verified a zero minimum price and will only use available uploads authorized by itch.io. Paid or restricted files remain subject to itch.io access checks. Continue only for games you trust.", "Choose files")) return cancelled();
         const files = await session.call("Install.GetUploads", { gameId, profileId });
         const game = objectValue(files.game);
-        if (game.id !== gameId) throw new Error("Game mismatch");
+        if (game.id !== gameId || (!owned && !isPublicFreeGame({ game }, gameId))) throw new Error("Game mismatch or price changed");
         state = { ...state, title: label(game.title, state.title ?? "itch.io game") };
-        const uploads = arrayValue(files.uploads).filter(item => validId(item.id));
+        const uploads = arrayValue(files.uploads).filter(item => validId(item.id) && (owned || (item.preorder !== true && (item.storage === "hosted" || item.storage === "build"))));
         const upload = uploads.length === 1 ? uploads[0] : await pick(uploads, "Choose compatible download", item => label(item.displayName ?? item.filename, "Upload " + item.id));
         const dest = await location(session);
         await perform(session, { profileId, game, installLocationId: dest.id, reason: "install" }, upload, "Confirm installation", dest.path);

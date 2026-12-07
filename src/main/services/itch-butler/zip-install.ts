@@ -1,4 +1,4 @@
-import { dialog } from "electron";
+import { app, dialog } from "electron";
 import { recordZipInstallation } from "./zip-uninstall";
 import { scanZipExecutables, isGameExecutableCandidate } from "./zip-executable";
 import { readInstallParent, rememberInstallParent, validateInstallParent } from "./zip-install-preferences";
@@ -86,7 +86,8 @@ export async function prepareItchZip(downloadedPath?: string) {
     }
     const info = await lstat(source);
     if (!info.isFile() || info.isSymbolicLink() || extname(source).toLowerCase() !== ".zip" || info.size <= 0 || info.size > 10 * 1024 ** 3) return { ok: false as const, message: "Choose a regular ZIP archive under 10 GiB." };
-    let parent = await readInstallParent();
+    const preferenceFile = join(app.getPath("userData"), "itch-zip-install-preference.json");
+    let parent = await readInstallParent(preferenceFile);
     const detail = basename(source) + "\nOnly install files from creators you trust. Hydra will not run any executable automatically.";
     if (parent) {
       const saved = await dialog.showMessageBox({ type:"question", title:"Install itch.io ZIP", message:"Extract to your saved installation location?", detail:parent + "\n\n" + detail, buttons:["Cancel","Extract here","Change folder"],defaultId:1,cancelId:0,noLink:true });
@@ -136,7 +137,7 @@ export async function prepareItchZip(downloadedPath?: string) {
     }
     keep = true;
     await recordZipInstallation(root, executable);
-    await rememberInstallParent(parent);
+    await rememberInstallParent(preferenceFile, parent);
     return { ok: true as const, message: "Game extracted. Ready to register in Hydra.", executablePath: resolve(executable), title: basename(source, extname(source)).slice(0, 200) };
   } catch { return { ok: false as const, message: "Could not install this ZIP. Check available disk space, archive integrity and permissions." }; }
   finally { if (destination && !keep) await rm(destination, { recursive: true, force: true }).catch(() => {}); busy = false; }

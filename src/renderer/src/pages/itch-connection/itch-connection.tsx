@@ -189,7 +189,7 @@ export function ItchConnection() {
 
   if (cataloguePage) return (
     <div className="itch-connection itch-connection--catalogue">
-      <ItchDiscovery verifiedGames={games.flatMap(game => verifiedUrls[game.id] ? [{ url: verifiedUrls[game.id], installed: game.installed }] : [])} openPage={url => navigate("/browser", { state: { url, returnTo: "/itch-catalogue" } })} />
+      <ItchDiscovery profileId={selected} profileName={profiles.find(profile => profile.id === selected)?.name ?? ""} accountBusy={busy} operation={operation} openConnection={() => navigate("/itch-connection")} verifiedGames={games.flatMap(game => verifiedUrls[game.id] ? [{ url: verifiedUrls[game.id], installed: game.installed }] : [])} openPage={url => navigate("/browser", { state: { url, returnTo: "/itch-catalogue" } })} />
     </div>
   );
 

@@ -72,3 +72,19 @@ export function parseOwnedPage(value: unknown, offset: number) {
   });
   return { games, nextOffset: response.records.length === LIBRARY_PAGE_SIZE ? offset + response.records.length : null, stale: response.stale === true };
 }
+
+
+/** Canonical public game page only. Never match on title alone or accept download links. */
+export function catalogueGameIdentity(value: unknown): string | undefined {
+  const safe = safeItchUrl(value);
+  if (!safe) return;
+  const url = new URL(safe);
+  if (!/^[a-z0-9-]+\.itch\.io$/i.test(url.hostname) || !/^\/[a-z0-9][a-z0-9-]*\/?$/i.test(url.pathname)) return;
+  return url.origin + url.pathname.replace(/\/$/, "");
+}
+export function matchCatalogueOwnedGame(value: unknown, gameId: number, expectedUrl: string) {
+  const identity = catalogueGameIdentity(expectedUrl);
+  if (!identity) return false;
+  try { return catalogueGameIdentity(parseOwnedDetails(value, gameId).url) === identity; }
+  catch { return false; }
+}

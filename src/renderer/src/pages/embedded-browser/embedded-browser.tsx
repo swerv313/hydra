@@ -6,6 +6,7 @@ import "../../components/hydra-custom-buttons.css";
 type BrowserState = {
   url: string; title: string; loading: boolean;
   canGoBack: boolean; canGoForward: boolean; error?: string;
+  downloadArmed?: boolean; downloadActive?: boolean; downloadMessage?: string;
 };
 
 export function EmbeddedBrowser() {
@@ -22,6 +23,11 @@ export function EmbeddedBrowser() {
   });
   const [message, setMessage] = useState("");
   const [readingListing, setReadingListing] = useState(false);
+  async function enableDownload() {
+    setMessage("");
+    try { const result = await window.electron.enableItchBrowserDownload(); if (!result.ok) setMessage(result.message); }
+    catch { setMessage("Unable to enable download."); }
+  }
   async function useListing() {
     if (readingListing || state.loading) return;
     setReadingListing(true); setMessage("");
@@ -88,9 +94,12 @@ export function EmbeddedBrowser() {
           <input aria-label="Website address" value={address} onChange={(event) => setAddress(event.target.value)} spellCheck={false} placeholder="Enter a URL" />
           <button className="hydra-custom-button" type="submit">Go</button>
         </form>
-        {returnTo === "/itch-catalogue" && <button className="hydra-custom-button" type="button" disabled={state.loading || readingListing} onClick={()=>void useListing()}>Use listing in Hydra</button>}
-        <button className="hydra-custom-button hydra-custom-button--secondary" type="button" title="Close browser" onClick={() => navigate(returnTo)}>Close</button>
+        {returnTo === "/itch-catalogue" && <button className="hydra-custom-button" type="button" disabled={state.loading || state.downloadActive || readingListing} onClick={()=>void useListing()}>Use listing in Hydra</button>}
+        {returnTo === "/itch-catalogue" && <button className="hydra-custom-button" type="button" disabled={state.loading || state.downloadActive} onClick={()=>void enableDownload()}>{state.downloadArmed ? "Renew download permission" : "Enable game download"}</button>}
+        {(state.downloadArmed || state.downloadActive) && <button className="hydra-custom-button hydra-custom-button--secondary" type="button" onClick={()=>void window.electron.cancelItchBrowserDownload()}>Cancel download</button>}
+        <button className="hydra-custom-button hydra-custom-button--secondary" type="button" title="Close browser" disabled={state.downloadActive} onClick={() => navigate(returnTo)}>Close</button>
       </div>
+      {state.downloadMessage && <div className="embedded-browser__error" role="status">{state.downloadMessage}</div>}
       {(message || state.error) && <div className="embedded-browser__error" role="alert">{message || state.error}</div>}
       <div className="embedded-browser__viewport" ref={viewport} aria-label={state.title || "Embedded web page"} />
     </div>

@@ -12,7 +12,10 @@ const prices = ["free", "paid", "on-sale"];
 export function resolveDiscoveryUrl(feed: unknown): string | undefined {
   if (typeof feed === "string" && Object.prototype.hasOwnProperty.call(FEEDS, feed)) return FEEDS[feed as keyof typeof FEEDS];
   if (typeof feed !== "string" || feed.length > 160) return;
-  const parts = feed.split("/");
+  const [selector, pageText = "1", ...extra] = feed.split("?");
+  if (extra.length || !/^[1-9][0-9]{0,2}$/.test(pageText) || Number(pageText) > 100) return;
+  const page = Number(pageText);
+  const parts = selector.split("/");
   if (parts.shift() !== "browse") return;
   const sort = parts.shift();
   if (!sort || !sorts.includes(sort)) return;
@@ -23,9 +26,10 @@ export function resolveDiscoveryUrl(feed: unknown): string | undefined {
     if (!match || seen.has(match[1])) return;
     const allowed = match[1] === "platform" ? platforms : match[1] === "genre" ? genres : prices;
     if (!allowed.includes(match[2])) return;
-    seen.add(match[1]); filters.push(part);
+    seen.add(match[1]); filters.push(match[1] === "price" ? (match[2] === "paid" ? "store" : match[2] === "on-sale" ? "on-sale" : "price-free") : part);
   }
-  return "https://itch.io/games" + [sort === "popular" ? "" : sort, ...filters].filter(Boolean).map(part => "/" + part).join("") + ".xml";
+  filters.sort((a,b) => Number(a.startsWith("platform-")) - Number(b.startsWith("platform-")));
+  return "https://itch.io/games" + [sort === "popular" ? "" : sort === "most-recent" ? "newest" : sort, ...filters].filter(Boolean).map(part => "/" + part).join("") + ".xml" + (page > 1 ? "?page=" + page : "");
 }
 const cache = new Map<Feed, { xml: string; time: number }>();
 const pending = new Map<Feed, Promise<string>>();

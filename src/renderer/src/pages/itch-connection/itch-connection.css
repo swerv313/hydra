@@ -61,3 +61,11 @@
 .itch-discovery__cover-button:focus-visible { outline:2px solid #b9a2ff; outline-offset:-2px; }
 .itch-discovery__creator { font-size:12px; overflow-wrap:anywhere; }
 @media (max-width:750px) { .itch-discovery__layout { grid-template-columns:1fr; } .itch-discovery__filter-group { flex-direction:row; flex-wrap:wrap; } .itch-discovery__filter-group button { width:auto; } }
+
+/* Only visible catalogue rows are mounted. Keep a dedicated scroll viewport. */
+.itch-discovery__virtual-scroll { height: min(72vh, 1000px); min-height: 280px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
+.itch-discovery__virtual-row { display: grid; gap: 12px; padding-bottom: 12px; box-sizing: border-box; align-items: stretch; }
+.itch-discovery__virtual-row .itch-connection__game { display:flex; flex-direction:column; }
+.itch-discovery__virtual-row .itch-connection__game-content { flex:1; padding:12px; gap:6px; }
+.itch-discovery__virtual-row .itch-connection__game-content > button { margin-top:auto; }
+.itch-discovery__virtual-row .itch-connection__game-content h3 { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }

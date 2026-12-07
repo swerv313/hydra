@@ -81,8 +81,12 @@ export async function getOwnedItchDetails(profileId: number, gameId: number) {
     const details = await withButlerSession(async session => {
       await validateProfile(session, profileId);
       const ownership = await session.call("Fetch.GameOwnership", { profileId, gameId });
-      if (ownership.owned !== true) throw new Error("Not owned");
-      const result = await session.call("Fetch.Game", { gameId, fresh: false });
+      const result = await session.call("Fetch.Game", { gameId, fresh: ownership.owned !== true });
+      if (ownership.owned !== true) {
+        if (!isPublicFreeGame(result, gameId)) throw new Error("Not owned");
+        const caves = await session.call("Fetch.Caves", { profileId, filters: { gameId }, limit: 40 });
+        if (!Array.isArray(caves.items) || !caves.items.some(item => item && typeof item === "object" && (item as {game?: {id?: unknown}}).game?.id === gameId && (item as {stats?: {installedAt?: unknown}}).stats?.installedAt)) throw new Error("Not installed");
+      }
       return parseOwnedDetails(result, gameId);
     });
     return { ok: true, message: "Game details loaded.", details };

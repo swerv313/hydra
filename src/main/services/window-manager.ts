@@ -176,6 +176,27 @@ export class WindowManager {
     }
   }
 
+  /** Read only the public game resource from the page the user explicitly opened. */
+  public static async readEmbeddedItchGameResource() {
+    const contents = this.embeddedBrowserView?.webContents;
+    if (!contents || contents.isDestroyed() || contents.isLoading()) return null;
+    const url = contents.getURL();
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== "https:" || !/^[a-z0-9-]+\.itch\.io$/i.test(parsed.hostname) ||
+          parsed.username || parsed.password || parsed.port || parsed.search || parsed.hash ||
+          !/^\/[a-z0-9][a-z0-9-]*\/?$/i.test(parsed.pathname)) return null;
+      const resource: unknown = await contents.executeJavaScript(
+        "document.querySelector('meta[name=\"itch:path\"]')?.getAttribute('content') ?? null"
+      );
+      if (contents.isDestroyed() || contents.getURL() !== url || typeof resource !== "string") return null;
+      const match = /^games\/(\d+)$/.exec(resource);
+      const id = Number(match?.[1]);
+      if (!Number.isSafeInteger(id) || id <= 0) return null;
+      return { url, id };
+    } catch { return null; }
+  }
+
   public static embeddedBrowserBack() {
     const history = this.embeddedBrowserView?.webContents.navigationHistory;
     if (history?.canGoBack()) history.goBack();

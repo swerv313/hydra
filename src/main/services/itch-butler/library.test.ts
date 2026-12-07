@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LIBRARY_PAGE_SIZE, parseOwnedPage, validLibraryRequest, parseOwnedDetails, safeItchUrl } from "./library.ts";
+import { LIBRARY_PAGE_SIZE, parseOwnedPage, validLibraryRequest, parseOwnedDetails, safeItchUrl, catalogueGameIdentity, matchCatalogueOwnedGame } from "./library.ts";
 
 test("owned library exposes only necessary fields and deduplicates", () => {
   const game = { id: 3, title: "Fixture game", owned: true, apiKey: "fixture-secret", installedAt: "2026-01-01T00:00:00Z" };
@@ -32,4 +32,19 @@ test("untrusted artwork and game links are rejected", () => {
   assert.equal(safeItchUrl("https://creator.itch.io/game?token=secret"), undefined);
   const result = parseOwnedPage({ records: [{ id: 3, title: "Fixture", owned: true, cover: "https://img.itch.zone/example.png" }] }, 0);
   assert.equal(result.games[0].cover, "https://img.itch.zone/example.png");
+});
+
+
+test("catalogue install lookup requires verified ID and exact listing URL", () => {
+  const url = "https://creator.itch.io/fixture-game";
+  const details = { game: { id: 3, title: "Same title", url } };
+  assert.equal(catalogueGameIdentity(url + "/"), url);
+  assert.equal(matchCatalogueOwnedGame(details, 3, url), true);
+  assert.equal(matchCatalogueOwnedGame(details, 4, url), false);
+  assert.equal(matchCatalogueOwnedGame(details, 3, "https://another.itch.io/fixture-game"), false);
+  assert.equal(matchCatalogueOwnedGame(details, 3, "https://creator.itch.io/other-game"), false);
+  for (const invalid of [url + "?secret=1", url + "/download", url + "#fragment", "https://creator.itch.io.evil.test/fixture-game", "https://user:pass@creator.itch.io/fixture-game", "https://itch.io/games", "file:///game.exe"]) {
+    assert.equal(catalogueGameIdentity(invalid), undefined);
+    assert.equal(matchCatalogueOwnedGame(details, 3, invalid), false);
+  }
 });

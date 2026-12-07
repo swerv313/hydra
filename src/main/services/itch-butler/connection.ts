@@ -61,7 +61,16 @@ export class ButlerSession {
     if (!item) return;
     this.pending.delete(message.id);
     clearTimeout(item.timer);
-    if (message.error || !Object.prototype.hasOwnProperty.call(message, "result")) item.reject(new Error("Butler request failed"));
+    if (message.error || !Object.prototype.hasOwnProperty.call(message, "result")) {
+      const error = objectValue(message.error);
+      const code = typeof error.code === "number" && Number.isSafeInteger(error.code) ? error.code : null;
+      // Never propagate arbitrary Butler error text, URLs, or credentials to the renderer.
+      const detail = typeof error.message === "string" ? error.message : "";
+      const kind = /\b403\b|forbidden|does not permit|insufficient.scope/i.test(detail) ? "access denied" :
+        /\b401\b|unauthori[sz]ed/i.test(detail) ? "authentication rejected" :
+        /\b404\b|not found/i.test(detail) ? "not found" : "";
+      item.reject(new Error("Butler request failed" + (code === null ? "" : " (RPC " + code + ")") + (kind ? ": " + kind : "")));
+    }
     else item.resolve(objectValue(message.result));
   }
 

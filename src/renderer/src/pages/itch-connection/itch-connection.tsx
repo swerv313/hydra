@@ -195,11 +195,11 @@ export function ItchConnection() {
           <h1>itch.io</h1>
           <p>Discover games on itch.io and manage your own library in Hydra.</p>
         </div>
-        <button type="button" onClick={() => navigate("/browser", { state: { url: "https://itch.io/games", returnTo: "/itch-connection" } })}>Browse itch.io</button>
+        <button type="button" className="hydra-custom-button" onClick={() => setTab("discover")}>Browse catalogue</button>
       </header>
       <nav className="itch-connection__actions" aria-label="itch.io sections">
         <button aria-pressed={tab === "library"} className={tab === "library" ? "" : "itch-connection__secondary"} onClick={() => setTab("library")}>My library</button>
-        <button aria-pressed={tab === "discover"} className={tab === "discover" ? "" : "itch-connection__secondary"} onClick={() => setTab("discover")}>Discover</button>
+        <button aria-pressed={tab === "discover"} className={tab === "discover" ? "" : "itch-connection__secondary"} onClick={() => setTab("discover")}>Catalogue</button>
       </nav>
       {tab === "discover" && <ItchDiscovery verifiedGames={games.flatMap(game => verifiedUrls[game.id] ? [{ url: verifiedUrls[game.id], installed: game.installed }] : [])} openPage={url => navigate("/browser", { state: { url, returnTo: "/itch-connection" } })} />}
       <div hidden={tab !== "library"} className="itch-connection__library">
@@ -302,7 +302,7 @@ export function ItchConnection() {
         </>}
       </section>
       </div>
-      <p className="itch-connection__footnote">Experimental native-game integration. Discover games on the official itch.io website; downloads and installations use your own authorised library. One operation at a time.</p>
+      <p className="itch-connection__footnote">Native catalogue uses official itch.io feeds. Purchase or claim games through their official listings; installations use your authorised Butler library. One operation at a time.</p>
     </div>
   );
 }

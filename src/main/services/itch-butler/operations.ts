@@ -77,7 +77,7 @@ async function getCave(session: ButlerSession, profileId: number, gameId: number
 }
 async function perform(session: ButlerSession, params: Data, upload: Data, title: string, detail: string) {
   const plan = objectValue((await session.call("Install.PlanUpload", { uploadId: upload.id })).info);
-  if (plan.error || plan.errorCode || !plan.upload) throw new Error("Unable to plan installation");
+  if (plan.error || plan.errorCode || objectValue(plan.upload).id !== upload.id) throw new Error("Unable to plan installation");
   const disk = objectValue(plan.diskUsage);
   const bytes = typeof disk.neededFreeSpace === "number" && disk.neededFreeSpace >= 0 ? "Estimated free space required: " + (disk.neededFreeSpace / 1048576).toFixed(0) + " MiB." : "Disk space requirement unknown.";
   if (!await confirm(title, detail + "\n" + bytes + "\nOnly install games you trust. This prototype extracts files without running Windows installers.", "Continue")) return cancelled();
@@ -106,7 +106,7 @@ export async function runItchOperation(action: Action, profileId: number, gameId
     await withButlerSession(async session => {
       await ownership(session, profileId, gameId);
       if (action === "install") {
-        if (!await confirm("Install from your owned library?", "Butler will retrieve compatible files using your own account. Continue only for games you trust.", "Choose files")) return cancelled();
+        if (!await confirm("Install from your owned library?", "Butler will look up compatible files using your account. For a game you own in a bundle, itch.io may claim its download key during this lookup. Continue only for games you trust.", "Choose files")) return cancelled();
         const files = await session.call("Install.GetUploads", { gameId, profileId });
         const game = objectValue(files.game);
         if (game.id !== gameId) throw new Error("Game mismatch");

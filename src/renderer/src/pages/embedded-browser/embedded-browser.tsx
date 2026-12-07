@@ -21,6 +21,17 @@ export function EmbeddedBrowser() {
     url: "", title: "", loading: false, canGoBack: false, canGoForward: false,
   });
   const [message, setMessage] = useState("");
+  const [readingListing, setReadingListing] = useState(false);
+  async function useListing() {
+    if (readingListing || state.loading) return;
+    setReadingListing(true); setMessage("");
+    try {
+      const result = await window.electron.rememberItchBrowserListing();
+      if (result.ok) navigate("/itch-catalogue", { state: { reopenListing: result.url } });
+      else setMessage(result.message);
+    } catch { setMessage("Could not read the public game identifier."); }
+    finally { setReadingListing(false); }
+  }
 
   useEffect(() => {
     const requestedUrl = typeof listingUrl === "string" ? listingUrl : null;
@@ -77,6 +88,7 @@ export function EmbeddedBrowser() {
           <input aria-label="Website address" value={address} onChange={(event) => setAddress(event.target.value)} spellCheck={false} placeholder="Enter a URL" />
           <button className="hydra-custom-button" type="submit">Go</button>
         </form>
+        {returnTo === "/itch-catalogue" && <button className="hydra-custom-button" type="button" disabled={state.loading || readingListing} onClick={()=>void useListing()}>Use listing in Hydra</button>}
         <button className="hydra-custom-button hydra-custom-button--secondary" type="button" title="Close browser" onClick={() => navigate(returnTo)}>Close</button>
       </div>
       {(message || state.error) && <div className="embedded-browser__error" role="alert">{message || state.error}</div>}

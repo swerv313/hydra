@@ -1,17 +1,13 @@
 import { app, dialog, shell } from "electron";
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, realpath, writeFile, unlink } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { join } from "node:path";
+import { samePath, inside, isManagedZipRoot } from "./zip-receipt";
 import { gamesSublevel, levelKeys } from "@main/level";
 import { removeLibraryGame } from "@main/helpers/remove-library-game";
 import { isGameRunning } from "@main/services/game-running-state";
 
 type Receipt = { folder: string; executable: string; token: string };
-const samePath = (a: string, b: string) => relative(a,b) === "";
-function inside(root: string, candidate: string) {
-  const rel = relative(root,candidate);
-  return Boolean(rel && rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel));
-}
 const receiptDir = () => join(app.getPath("userData"), "itch-zip-receipts");
 const receiptPath = (exe: string) => join(receiptDir(), createHash("sha256").update(exe.toLowerCase()).digest("hex") + ".json");
 const markerName = (token: string) => ".hydra-itch-install-" + token;
@@ -19,20 +15,22 @@ const validToken = (token: unknown): token is string => typeof token === "string
 export async function recordZipInstallation(folder: string, executable: string) {
   const root = await realpath(folder);
   const exe = await realpath(executable);
-  if (!inside(root,exe) || !/^itch-.+-[a-z0-9]{6}$/i.test(basename(root))) throw new Error("Invalid installation root");
+  if (!isManagedZipRoot(root,exe)) throw new Error("Invalid installation root");
   const token = randomUUID();
   await mkdir(receiptDir(), { recursive: true });
   await writeFile(join(root,markerName(token)),token,{flag:"wx"});
   await writeFile(receiptPath(exe),JSON.stringify({folder:root,executable:exe,token}),{flag:"wx"});
 }
 async function verifiedReceipt(exe: string): Promise<Receipt | null> {
+  if (process.platform !== "win32") return null;
   try {
     const raw = JSON.parse(await readFile(receiptPath(exe),"utf8")) as Partial<Receipt>;
     if (typeof raw.folder !== "string" || typeof raw.executable !== "string" || !validToken(raw.token) ||
-      !isAbsolute(raw.folder) || !samePath(exe,raw.executable) || !inside(raw.folder,exe) ||
-      !/^itch-.+-[a-z0-9]{6}$/i.test(basename(raw.folder)) || samePath(dirname(raw.folder),raw.folder)) return null;
+      !samePath(exe,raw.executable) || !isManagedZipRoot(raw.folder,exe)) return null;
     const stat = await lstat(raw.folder);
     if (!stat.isDirectory() || stat.isSymbolicLink() || !samePath(await realpath(raw.folder),raw.folder)) return null;
+    const executableStat = await lstat(exe);
+    if (!executableStat.isFile() || executableStat.isSymbolicLink() || !samePath(await realpath(exe),exe)) return null;
     const marker = join(raw.folder,markerName(raw.token));
     const markerStat = await lstat(marker);
     if (!markerStat.isFile() || markerStat.isSymbolicLink() || markerStat.size !== raw.token.length ||

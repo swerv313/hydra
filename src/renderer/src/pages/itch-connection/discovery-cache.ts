@@ -73,7 +73,7 @@ export function mergeSaved(previous: Entry[], batch: Entry[]) {
             price: entry.price || old.price,
             platforms: entry.platforms.length ? entry.platforms : old.platforms,
             genre: entry.genre || old.genre,
-            tags: entry.tags.length ? entry.tags : old.tags,
+            tags: [...new Set([...entry.tags, ...old.tags])].slice(0, 20),
             screenshots: entry.screenshots.length
               ? entry.screenshots
               : old.screenshots,

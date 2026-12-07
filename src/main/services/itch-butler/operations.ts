@@ -55,11 +55,11 @@ function notify(method: string, params: Data) {
 }
 async function ownership(session: ButlerSession, profileId: number, gameId: number) {
   await validateProfile(session, profileId);
+  const details = await session.call("Fetch.Game", { gameId, fresh: true });
+  if (isPublicFreeGame(details, gameId)) return false;
   const result = await session.call("Fetch.GameOwnership", { profileId, gameId });
   if (result.owned === true) return true;
-  const details = await session.call("Fetch.Game", { gameId, fresh: true });
-  if (!isPublicFreeGame(details, gameId)) throw new Error("Game not owned by selected account");
-  return false;
+  throw new Error("Game not owned by selected account");
 }
 async function location(session: ButlerSession) {
   const selection = await dialog.showOpenDialog({ title: "Choose a dedicated itch.io games folder", properties: ["openDirectory", "createDirectory"] });

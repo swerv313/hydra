@@ -66,6 +66,28 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   const [tagSearch,setTagSearch] = useState("");
   const [customTags,setCustomTags] = useState(readCustomTags);
   const [manageTags,setManageTags] = useState(false);
+  const tagPickerRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    function handleOutsidePointer(event: PointerEvent) {
+      const picker = tagPickerRef.current;
+      if (picker?.open && event.target instanceof Node && !picker.contains(event.target)) {
+        picker.open = false;
+      }
+    }
+    function handleEscape(event: KeyboardEvent) {
+      const picker = tagPickerRef.current;
+      if (event.key === "Escape" && picker?.open) {
+        picker.open = false;
+        picker.querySelector("summary")?.focus();
+      }
+    }
+    document.addEventListener("pointerdown", handleOutsidePointer, true);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsidePointer, true);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, []);
   const [customLabel,setCustomLabel] = useState("");
   const [customSlug,setCustomSlug] = useState("");
   const [customMessage,setCustomMessage] = useState("");
@@ -350,7 +372,7 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
     {storageWarning && <p role="status">Saved catalogue storage is unavailable. Current session results are searchable, but new entries may not survive a restart.</p>}
     {!savedMode && <nav className="itch-connection__actions" aria-label="Catalogue feeds">{([{id:"popular",label:"Popular"},{id:"new-and-popular",label:"New & popular"},{id:"top-rated",label:"Top rated"},{id:"top-sellers",label:"Top sellers"},{id:"most-recent",label:"Most recent"},{id:"new",label:"New uploads"},{id:"featured",label:"Featured"}] as const).map(item => <button key={item.id} type="button" className={"hydra-custom-button" + (feed === item.id ? "" : " hydra-custom-button--secondary")} aria-pressed={feed === item.id} onClick={() => { setFeed(item.id); if (item.id === "featured" || item.id === "new") { setPlatform("all"); setPrice("all"); setGenre("all"); setTags([]); } }}>{item.label}</button>)}</nav>}
     <div className="itch-discovery__top-filters" aria-label="Catalogue filters">
-      <details className="itch-discovery__tag-picker" onToggle={event => { if (event.currentTarget.open && !tagsBusy && (!directory.complete || Date.now()-directory.time>7*86400000) && !tagMessage) void syncTags(); }}>
+      <details ref={tagPickerRef} className="itch-discovery__tag-picker" onToggle={event => { if (event.currentTarget.open && !tagsBusy && (!directory.complete || Date.now()-directory.time>7*86400000) && !tagMessage) void syncTags(); }}>
         <summary className="hydra-custom-button hydra-custom-button--secondary">Tags ({tags.length})</summary>
         <div className="itch-discovery__tag-menu">
           <input type="search" aria-label="Search tags" placeholder="Select a tag…" value={tagSearch} onChange={event=>setTagSearch(event.target.value)}/>

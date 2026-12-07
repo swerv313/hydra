@@ -32,8 +32,10 @@ function parseTagDirectory(html: string, page: number) {
       const match = /^\/(?:games|game-assets|physical-games|game-mods|tools|comics|soundtracks|books|misc|tag)\/tag-([a-z0-9-]+)$/.exec(url.pathname) ?? /^\/tag-([a-z0-9-]+)$/.exec(url.pathname);
       if (!match || !validTag(match[1])) continue;
       const label = (anchor.textContent ?? "").trim().replace(/\s+/g," ");
-      if (!label || label.length > 100 || slugify(label) !== match[1]) continue;
-      tags.set(match[1],{slug:match[1],label});
+      // The URL slug is authoritative, including names that use punctuation or aliases.
+      const old = tags.get(match[1]);
+      if (!old || (label && label.length <= 100 && slugify(label) === match[1]))
+        tags.set(match[1],{slug:match[1],label:label && label.length <= 100 ? label : match[1]});
     } catch { /* ignore malformed directory links */ }
   }
   return {tags:[...tags.values()],next};
@@ -193,7 +195,7 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
     for (const slug of tags) if (!map.has(slug)) map.set(slug,{slug,label:slug});
     return [...map.values()].sort((a,b)=>a.label.localeCompare(b.label));
   },[directory.tags,saved,entries,tags]);
-  const tagMatches = tagOptions.filter(tag=>tag.label.toLowerCase().includes(tagSearch.trim().toLowerCase()) || tag.slug.includes(slugify(tagSearch)));
+  const tagMatches = tagOptions.filter(tag=>tag.label.toLowerCase().includes(tagSearch.trim().toLowerCase()) || (!!slugify(tagSearch) && tag.slug.includes(slugify(tagSearch))));
   const visible = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
     return source.filter(entry => {
@@ -304,7 +306,7 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
     {storageWarning && <p role="status">Saved catalogue storage is unavailable. Current session results are searchable, but new entries may not survive a restart.</p>}
     {!savedMode && <nav className="itch-connection__actions" aria-label="Catalogue feeds">{([{id:"popular",label:"Popular"},{id:"new-and-popular",label:"New & popular"},{id:"top-rated",label:"Top rated"},{id:"top-sellers",label:"Top sellers"},{id:"most-recent",label:"Most recent"},{id:"new",label:"New uploads"},{id:"featured",label:"Featured"}] as const).map(item => <button key={item.id} type="button" className={"hydra-custom-button" + (feed === item.id ? "" : " hydra-custom-button--secondary")} aria-pressed={feed === item.id} onClick={() => { setFeed(item.id); if (item.id === "featured" || item.id === "new") { setPlatform("all"); setPrice("all"); setGenre("all"); setTags([]); } }}>{item.label}</button>)}</nav>}
     <div className="itch-discovery__top-filters" aria-label="Catalogue filters">
-      <details className="itch-discovery__tag-picker" onToggle={event => { if (event.currentTarget.open && !tagsBusy && !directory.complete && !tagMessage) void syncTags(); }}>
+      <details className="itch-discovery__tag-picker" onToggle={event => { if (event.currentTarget.open && !tagsBusy && (!directory.complete || Date.now()-directory.time>7*86400000) && !tagMessage) void syncTags(); }}>
         <summary className="hydra-custom-button hydra-custom-button--secondary">Tags ({tags.length})</summary>
         <div className="itch-discovery__tag-menu">
           <input type="search" aria-label="Search tags" placeholder="Select a tag…" value={tagSearch} onChange={event=>setTagSearch(event.target.value)}/>

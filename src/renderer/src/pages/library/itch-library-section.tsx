@@ -65,6 +65,10 @@ export function ItchLibrarySection({ data, search, initialGameId, onBack }: { da
     return () => { active = false; };
   }, [profileId, gameId]);
   const details = metadata?.ok && metadata.details?.id === gameId ? metadata.details : undefined;
+  const [activeScreenshot, setActiveScreenshot] = useState(0);
+  useEffect(() => setActiveScreenshot(0), [profileId, gameId]);
+  const screenshots = details?.screenshots ?? [];
+  const banner = details?.banner ?? details?.cover;
   const selectedGame = selected && snapshot?.profileId === selected.profileId ? snapshot.games.find(game => game.id === selected.gameId) : undefined;
   useEffect(() => { if (!loading && selected && !selectedGame) setSelected(null); }, [loading, selected, selectedGame]);
   const alive = useRef(true);
@@ -82,12 +86,12 @@ export function ItchLibrarySection({ data, search, initialGameId, onBack }: { da
   if (selectedGame) return <section className="itch-main-library" aria-label="itch.io game details">
     <div className="itch-main-library__actions"><button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={() => { setSelected(null); onBack?.(); }}>Back to games</button></div>
     <article className="itch-main-library__card" style={{ width: "100%" }}>
-      <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 24, flexWrap: "wrap", padding: 24, minHeight: 220, background: "linear-gradient(135deg,#30243f,#17151c)" }}>
+      <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 24, flexWrap: "wrap", padding: 24, minHeight: 220, background: banner ? `linear-gradient(90deg,rgba(23,21,28,.94),rgba(23,21,28,.76)), url("${encodeURI(banner).replace(/"/g, "%22")}") center / cover` : "linear-gradient(135deg,#30243f,#17151c)" }}>
         <div style={{ width: 240, maxWidth: "100%", flexShrink: 0, borderRadius: 10, overflow: "hidden" }}><Cover game={{ ...selectedGame, cover: details?.cover ?? selectedGame.cover }} /></div>
         <div style={{ flex: "1 1 240px", minWidth: 0 }}>
         <span className="itch-main-library__badge">itch.io · Installed</span>
         <h2 style={{ fontSize: 32, margin: "12px 0", overflowWrap: "anywhere" }}>{selectedGame.title}</h2>
-        {details?.developer && <p>By {details.developer}</p>}
+        {details?.developer ? <p>By {details.developer}</p> : details?.creatorHandle ? <p>itch.io creator: {details.creatorHandle}</p> : null}
         <p>Managed by Butler</p>
         <p>Account: {snapshot?.profiles.find(profile => profile.id === snapshot.profileId)?.name ?? "itch.io"}</p>
         <div className="itch-main-library__actions">
@@ -105,8 +109,17 @@ export function ItchLibrarySection({ data, search, initialGameId, onBack }: { da
         <h2>About this game</h2>
         <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7, overflowWrap: "anywhere" }}>{!metadata ? "Loading game information…" : details?.description || "No description provided by itch.io."}</p>
         {metadata && !metadata.ok && <p role="status">{metadata.message}</p>}
+        {screenshots.length > 0 && <section style={{ width: "100%", display: "grid", gap: 12 }} aria-label="Game screenshots">
+          <h2>Screenshots</h2>
+          <img key={screenshots[activeScreenshot] ?? screenshots[0]} src={screenshots[activeScreenshot] ?? screenshots[0]} alt={`Game screenshot ${activeScreenshot + 1}`} referrerPolicy="no-referrer" loading="lazy" style={{ width: "100%", maxHeight: 480, objectFit: "contain", background: "#17151c", borderRadius: 10 }} />
+          <div className="itch-main-library__actions">{screenshots.map((src, index) => <button key={src} type="button" className={"hydra-custom-button" + (index === activeScreenshot ? "" : " hydra-custom-button--secondary")} aria-label={`Show screenshot ${index + 1}`} aria-pressed={index === activeScreenshot} onClick={() => setActiveScreenshot(index)}>{index + 1}</button>)}</div>
+        </section>}
         <h2>Game information</h2>
-        {details?.developer && <p>Developer: {details.developer}</p>}
+        {details?.developer ? <p>Developer: {details.developer}</p> : details?.creatorHandle ? <p>itch.io creator account: {details.creatorHandle}</p> : metadata?.ok ? <p>Developer: Not provided</p> : null}
+        {details?.genre && <p>Genre: {details.genre}</p>}
+        {details?.publishedAt && <p>Published: {new Date(details.publishedAt).toLocaleDateString()}</p>}
+        {details?.version && <p>Store version: {details.version}</p>}
+        {!!details?.tags?.length && <div className="itch-main-library__actions" aria-label="Game tags">{details.tags.map(tag => <span className="itch-main-library__badge" key={tag}>{tag}</span>)}</div>}
         {!!details?.platforms.length && <p>Platforms: {details.platforms.map(platform => ({ windows: "Windows", linux: "Linux", osx: "macOS" })[platform as "windows" | "linux" | "osx"] ?? platform).join(", ")}</p>}
         {details?.classification && <p>Type: {details.classification}</p>}
         <p>Installation: Installed · itch.io Butler</p>

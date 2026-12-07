@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LIBRARY_PAGE_SIZE, parseOwnedPage, validLibraryRequest, parseOwnedDetails, safeItchUrl, catalogueGameIdentity, matchCatalogueOwnedGame } from "./library.ts";
+import { LIBRARY_PAGE_SIZE, parseOwnedPage, validLibraryRequest, parseOwnedDetails, safeItchUrl, catalogueGameIdentity, matchCatalogueOwnedGame, parseCatalogueGameId, isPublicFreeGame } from "./library.ts";
 
 test("owned library exposes only necessary fields and deduplicates", () => {
   const game = { id: 3, title: "Fixture game", owned: true, apiKey: "fixture-secret", installedAt: "2026-01-01T00:00:00Z" };
@@ -47,4 +47,28 @@ test("catalogue install lookup requires verified ID and exact listing URL", () =
     assert.equal(catalogueGameIdentity(invalid), undefined);
     assert.equal(matchCatalogueOwnedGame(details, 3, invalid), false);
   }
+});
+
+
+test("public listing metadata must identify a single positive game ID", () => {
+  assert.equal(parseCatalogueGameId('<meta content="games/123" name="itch:path">'),123);
+  assert.equal(parseCatalogueGameId("<meta name='itch:path' content='games/42'>"),42);
+  assert.equal(parseCatalogueGameId('<meta name="itch:path" content="games/123"><meta name="itch:path" content="games/456">'),undefined);
+  assert.equal(parseCatalogueGameId('<meta name="itch:path" content="users/123">'),undefined);
+  assert.equal(parseCatalogueGameId('<meta name="itch:path" content="games/0">'),undefined);
+});
+test("only fresh, canonical downloadable zero-price games qualify without ownership", () => {
+  const game = {id:3,url:"https://creator.itch.io/free-game",title:"Free game",type:"default",classification:"game"};
+  assert.equal(isPublicFreeGame({game},3,game.url),true);
+  assert.equal(isPublicFreeGame({game:{...game,minPrice:0}},3,game.url),true);
+  for (const bad of [{minPrice:500},{minPrice:"0"},{minPrice:null},{type:"html"},{classification:"assets"},{id:4},{url:"https://other.example/free"}]) {
+    assert.equal(isPublicFreeGame({game:{...game,...bad}},3,game.url),false);
+  }
+  assert.equal(isPublicFreeGame({game,stale:true},3),false);
+  assert.equal(isPublicFreeGame({game},3,"https://another.itch.io/free-game"),false);
+});
+test("installed library includes public games without download keys but excludes uninstalled records", () => {
+  const record = {id:7,title:"Public game",owned:false,installedAt:"2026-01-01T00:00:00Z"};
+  assert.equal(parseOwnedPage({records:[record]},0).games.length,0);
+  assert.deepEqual(parseOwnedPage({records:[record,{id:8,title:"Not installed",owned:true}]},0,true).games,[{id:7,title:"Public game",installed:true}]);
 });

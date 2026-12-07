@@ -51,6 +51,8 @@ const browserHandler = (action: (...args: any[]) => unknown) =>
     if (!trustedBrowserSender(event)) throw new Error("Untrusted browser IPC");
     return action(...args);
   };
+ipcMain.handle("itch:enable-browser-download", event => { assertItchSender(event); return WindowManager.enableEmbeddedItchDownload(); });
+ipcMain.handle("itch:cancel-browser-download", event => { assertItchSender(event); return WindowManager.cancelEmbeddedItchDownload(); });
 ipcMain.handle("browser:open", browserHandler((url: string) => WindowManager.openEmbeddedBrowser(url)));
 ipcMain.handle("browser:navigate", browserHandler((url: string) => WindowManager.openEmbeddedBrowser(url)));
 ipcMain.handle("browser:back", browserHandler(() => WindowManager.embeddedBrowserBack()));

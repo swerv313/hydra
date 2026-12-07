@@ -6,9 +6,41 @@ import { canonicalGameUrl, genres } from "./discovery-metadata";
 import { loadSavedCatalogue, mergeSaved, persistSavedCatalogue } from "./discovery-cache";
 import { parseFeed, type Entry } from "./discovery-feed";
 
+type Tag = { slug: string; label: string };
+const TAG_CACHE = "hydra-itch-tags-v1";
+const slugify = (value: string) => value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const validTag = (slug: string) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) && slug.length <= 80;
+const starterTags = ["2D","3D","Horror","Singleplayer","Multiplayer","Visual Novel","Pixel Art","Adventure","Retro","Fantasy","Atmospheric","Romance","Simulation","Psychological Horror","Action","Cute","Puzzle","Story Rich","Platformer","First-Person","Anime","Survival","No AI"].map(label => ({slug:slugify(label),label}));
+function readTagDirectory(): { tags: Tag[]; complete: boolean; time: number } {
+  try {
+    const value = JSON.parse(localStorage.getItem(TAG_CACHE) ?? "null");
+    if (value && Array.isArray(value.tags)) return {tags:value.tags.slice(0,10000).filter((tag: Tag) => tag && typeof tag.slug === "string" && validTag(tag.slug) && typeof tag.label === "string" && tag.label.length <= 100),complete:value.complete === true,time:typeof value.time === "number" ? value.time : 0};
+  } catch { /* recover with initial tags */ }
+  return {tags:[],complete:false,time:0};
+}
+function parseTagDirectory(html: string, page: number) {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const tags = new Map<string,Tag>();
+  let next = false;
+  for (const anchor of template.content.querySelectorAll("a[href]")) {
+    try {
+      const url = new URL(anchor.getAttribute("href") ?? "", "https://itch.io");
+      if (url.origin !== "https://itch.io" || url.username || url.password || url.hash) continue;
+      if (url.pathname === "/tags" && Number(url.searchParams.get("page")) === page+1) next = true;
+      if (url.search) continue;
+      const match = /^\/(?:games|game-assets|physical-games|game-mods|tools|comics|soundtracks|books|misc|tag)\/tag-([a-z0-9-]+)$/.exec(url.pathname) ?? /^\/tag-([a-z0-9-]+)$/.exec(url.pathname);
+      if (!match || !validTag(match[1])) continue;
+      const label = (anchor.textContent ?? "").trim().replace(/\s+/g," ");
+      if (!label || label.length > 100 || slugify(label) !== match[1]) continue;
+      tags.set(match[1],{slug:match[1],label});
+    } catch { /* ignore malformed directory links */ }
+  }
+  return {tags:[...tags.values()],next};
+}
 type VerifiedGame = { url: string; installed: boolean };
 type CatalogueSession = {
-  feed: string; query: string; genre: string; platform: string; price: string;
+  feed: string; query: string; genre: string; platform: string; price: string; tags: string[];
   entries: Entry[]; savedMode: boolean; autoLoad: boolean; sort: "feed" | "az" | "za";
   count: number; page: number; hasMore: boolean; request: string; scrollTop: number; gridWidth: number;
 };
@@ -28,6 +60,42 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   const [genre, setGenre] = useState(initial.current?.genre ?? "all");
   const [platform, setPlatform] = useState(initial.current?.platform ?? "all");
   const [price, setPrice] = useState(initial.current?.price ?? "all");
+  const [tags,setTags] = useState<string[]>(initial.current?.tags ?? []);
+  const [directory,setDirectory] = useState(readTagDirectory);
+  const [tagSearch,setTagSearch] = useState("");
+  const [tagsBusy,setTagsBusy] = useState(false);
+  const [tagMessage,setTagMessage] = useState("");
+  const tagSync = useRef(false);
+  const tagMounted = useRef(false);
+  useEffect(() => { tagMounted.current = true; return () => { tagMounted.current = false; }; }, []);
+  async function syncTags() {
+    if (tagSync.current) return;
+    tagSync.current = true; setTagsBusy(true); setTagMessage("");
+    const collected = new Map(directory.tags.map(tag => [tag.slug,tag]));
+    let complete = false;
+    try {
+      for (let p=1; p<=50 && tagMounted.current; p++) {
+        if (p>1) await new Promise(resolve => setTimeout(resolve,1200));
+        if (!tagMounted.current) break;
+        const result = await window.electron.getItchDiscovery("tags?" + p);
+        if (!result.ok) throw new Error("Directory unavailable");
+        const parsed = parseTagDirectory(result.xml,p);
+        if (!parsed.tags.length) throw new Error("No tag links returned");
+        for (const tag of parsed.tags) collected.set(tag.slug,tag);
+        if (!tagMounted.current) break;
+        setTagMessage("Imported directory page " + p + " · " + collected.size + " tags");
+        setDirectory({tags:[...collected.values()],complete:false,time:0});
+        if (!parsed.next) { complete=true; break; }
+      }
+    } catch { if (tagMounted.current) setTagMessage("Tag directory unavailable or incomplete. Existing tags remain usable; retry to refresh."); }
+    finally {
+      const updated = {tags:[...collected.values()],complete,time:complete?Date.now():0};
+      try { localStorage.setItem(TAG_CACHE,JSON.stringify(updated)); } catch { /* session still works */ }
+      tagSync.current=false;
+      if (tagMounted.current) { setDirectory(updated); setTagsBusy(false); if (complete) setTagMessage("Public directory imported · " + collected.size + " tags"); }
+    }
+  }
+  function toggleTag(slug: string) { if (!validTag(slug)) return; setTags(old => old.includes(slug) ? old.filter(t=>t!==slug) : old.length<5 ? [...old,slug] : old); }
   const [entries, setEntries] = useState<Entry[]>(initial.current?.entries ?? []);
   const [saved, setSaved] = useState<Entry[]>(lastSavedEntries);
   const [savedReady, setSavedReady] = useState(false);
@@ -71,6 +139,7 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   const moreBusy = useRef(false);
 
   const filters = [platform === "all" ? "" : "platform-" + ({ macOS: "osx", HTML5: "web", Web: "web" }[platform] ?? platform.toLowerCase()), price === "all" || price === "unknown" ? "" : "price-" + price, genre === "all" ? "" : "genre-" + genre.toLowerCase().replace(/ /g, "-")].filter(Boolean);
+  filters.push(...tags.map(tag => "tag-" + tag));
   const standaloneFeed = feed === "featured" || feed === "new";
   const browseSort = { featured: "popular", new: "most-recent" }[feed] ?? feed;
   const request = standaloneFeed && !filters.length ? feed : ["browse", browseSort, ...filters].join("/");
@@ -117,12 +186,21 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   const platforms = ["Windows","macOS","Linux","Android","iOS","Web"];
   const owned = useMemo(() => new Map(verifiedGames.map(game => [canonicalGameUrl(game.url), game.installed]).filter(([url]) => Boolean(url)) as [string, boolean][]), [verifiedGames]);
   const source = savedMode ? saved : entries;
+  const tagOptions = useMemo(() => {
+    const map = new Map(starterTags.map(tag=>[tag.slug,tag]));
+    for (const entry of [...saved,...entries]) for (const label of entry.tags) { const slug=slugify(label); if (validTag(slug)) map.set(slug,{slug,label}); }
+    for (const tag of directory.tags) map.set(tag.slug,tag);
+    for (const slug of tags) if (!map.has(slug)) map.set(slug,{slug,label:slug});
+    return [...map.values()].sort((a,b)=>a.label.localeCompare(b.label));
+  },[directory.tags,saved,entries,tags]);
+  const tagMatches = tagOptions.filter(tag=>tag.label.toLowerCase().includes(tagSearch.trim().toLowerCase()) || tag.slug.includes(slugify(tagSearch)));
   const visible = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
     return source.filter(entry => {
       if (price === "free" && entry.price !== "Free") return false;
       if (price === "unknown" && entry.price) return false;
       if (savedMode) {
+        if (!tags.every(tag => entry.tags.some(label=>slugify(label)===tag))) return false;
         if (price === "paid" && !entry.price.startsWith("$")) return false;
         if (price === "on-sale" && !entry.discount) return false;
         if (genre !== "all" && entry.genre !== genre) return false;
@@ -132,7 +210,7 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
       return !needle || [entry.title, entry.description, entry.creator, entry.genre, ...entry.tags]
         .join(" ").toLocaleLowerCase().includes(needle);
     }).sort((a,b) => sort === "feed" ? 0 : (sort === "az" ? 1 : -1) * a.title.localeCompare(b.title));
-  }, [source, query, price, sort, savedMode, genre, platform]);
+  }, [source, query, price, sort, savedMode, genre, platform, tags]);
   useEffect(() => {
     if (!autoLoad || savedMode || !hasMore || autoFailed || loading || loadingMore || selected || !sentinel.current || query.trim()) return;
     const target = sentinel.current;
@@ -189,8 +267,8 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   }, [selected]);
   useLayoutEffect(() => {
     if (loading || loadedRequest !== request) return;
-    catalogueSession = { feed, query, genre, platform, price, entries, savedMode, autoLoad, sort, count, page, hasMore, request, scrollTop:scrollTop.current, gridWidth };
-  }, [loading,loadedRequest,request,feed,query,genre,platform,price,entries,savedMode,autoLoad,sort,count,page,hasMore,gridWidth]);
+    catalogueSession = { feed, query, genre, platform, price, tags, entries, savedMode, autoLoad, sort, count, page, hasMore, request, scrollTop:scrollTop.current, gridWidth };
+  }, [loading,loadedRequest,request,feed,query,genre,platform,price,tags,entries,savedMode,autoLoad,sort,count,page,hasMore,gridWidth]);
   function rememberScroll() {
     if (restoringScroll.current || !gridRef.current) return;
     scrollTop.current = gridRef.current.scrollTop;
@@ -200,9 +278,9 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
     rememberScroll();
     setSelected(entry);
   }
-  const clearFilters = () => { setQuery(""); setGenre("all"); setPlatform("all"); setPrice("all"); setSort("feed"); };
+  const clearFilters = () => { setQuery(""); setGenre("all"); setPlatform("all"); setPrice("all"); setTags([]); setSort("feed"); };
   const choices = (label: string, value: string, onChange: (value: string) => void, options: { value: string; label: string }[]) =>
-    <fieldset className="itch-discovery__filter-group"><legend>{label}</legend>{options.map(option => <button key={option.value} type="button" className={"hydra-custom-button" + (value === option.value ? "" : " hydra-custom-button--secondary")} aria-pressed={value === option.value} onClick={() => onChange(option.value)}>{option.label}</button>)}</fieldset>;
+    <label className="itch-discovery__dropdown">{label}<select aria-label={label} value={value} onChange={event=>onChange(event.target.value)}>{options.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
   if (selected) {
     const installed = owned.get(canonicalGameUrl(selected.url));
     return <section className="itch-connection__library itch-discovery__detail-page">
@@ -224,14 +302,25 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
     <div className="itch-connection__filters"><input type="search" aria-label="Search loaded catalogue entries" placeholder="Search games, creators or genres…" value={query} onChange={e => setQuery(e.target.value)} /><button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={!query.trim()} onClick={() => openPage("https://itch.io/search?" + new URLSearchParams({ q: query.trim() }))}>Search itch.io in browser</button><select aria-label="Sort catalogue" value={sort} onChange={e => setSort(e.target.value as typeof sort)}><option value="feed">Feed order</option><option value="az">Title A–Z</option><option value="za">Title Z–A</option></select></div>
     <div className="itch-connection__actions"><button type="button" className={"hydra-custom-button" + (!savedMode ? "" : " hydra-custom-button--secondary")} onClick={() => setSavedMode(false)}>Marketplace</button><button type="button" className={"hydra-custom-button" + (savedMode ? "" : " hydra-custom-button--secondary")} onClick={() => setSavedMode(true)}>Saved catalogue ({savedReady ? saved.length : "loading…"})</button><label><input type="checkbox" checked={autoLoad} onChange={e => { if (!e.target.checked) setCount(visible.length); setAutoLoad(e.target.checked); }}/> Automatically load more</label></div>
     {storageWarning && <p role="status">Saved catalogue storage is unavailable. Current session results are searchable, but new entries may not survive a restart.</p>}
-    {!savedMode && <nav className="itch-connection__actions" aria-label="Catalogue feeds">{([{id:"popular",label:"Popular"},{id:"new-and-popular",label:"New & popular"},{id:"top-rated",label:"Top rated"},{id:"top-sellers",label:"Top sellers"},{id:"most-recent",label:"Most recent"},{id:"new",label:"New uploads"},{id:"featured",label:"Featured"}] as const).map(item => <button key={item.id} type="button" className={"hydra-custom-button" + (feed === item.id ? "" : " hydra-custom-button--secondary")} aria-pressed={feed === item.id} onClick={() => { setFeed(item.id); if (item.id === "featured" || item.id === "new") { setPlatform("all"); setPrice("all"); setGenre("all"); } }}>{item.label}</button>)}</nav>}
-    <div className="itch-discovery__layout">
-      <aside className="itch-discovery__filters" aria-label="Catalogue filters"><h2>Filters</h2>
+    {!savedMode && <nav className="itch-connection__actions" aria-label="Catalogue feeds">{([{id:"popular",label:"Popular"},{id:"new-and-popular",label:"New & popular"},{id:"top-rated",label:"Top rated"},{id:"top-sellers",label:"Top sellers"},{id:"most-recent",label:"Most recent"},{id:"new",label:"New uploads"},{id:"featured",label:"Featured"}] as const).map(item => <button key={item.id} type="button" className={"hydra-custom-button" + (feed === item.id ? "" : " hydra-custom-button--secondary")} aria-pressed={feed === item.id} onClick={() => { setFeed(item.id); if (item.id === "featured" || item.id === "new") { setPlatform("all"); setPrice("all"); setGenre("all"); setTags([]); } }}>{item.label}</button>)}</nav>}
+    <div className="itch-discovery__top-filters" aria-label="Catalogue filters">
+      <details className="itch-discovery__tag-picker" onToggle={event => { if (event.currentTarget.open && !tagsBusy && !directory.complete && !tagMessage) void syncTags(); }}>
+        <summary className="hydra-custom-button hydra-custom-button--secondary">Tags ({tags.length})</summary>
+        <div className="itch-discovery__tag-menu">
+          <input type="search" aria-label="Search tags" placeholder="Select a tag…" value={tagSearch} onChange={event=>setTagSearch(event.target.value)}/>
+          <div className="itch-discovery__tag-list">{tagMatches.map(tag=><button type="button" key={tag.slug} className={"hydra-custom-button" + (tags.includes(tag.slug) ? "" : " hydra-custom-button--secondary")} disabled={tags.length>=5 && !tags.includes(tag.slug)} aria-pressed={tags.includes(tag.slug)} onClick={()=>toggleTag(tag.slug)}>{tag.label}</button>)}</div>
+          {validTag(slugify(tagSearch)) && !tagOptions.some(tag=>tag.slug===slugify(tagSearch)) && <button type="button" disabled={tags.length>=5} className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>{toggleTag(slugify(tagSearch));setTagSearch("");}}>Use custom tag: {slugify(tagSearch)}</button>}
+          <p role="status">{tagMessage || (directory.complete ? directory.tags.length + " public directory tags imported" : tagOptions.length + " known tags · public directory not fully imported")}</p>
+          <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={tagsBusy} onClick={()=>void syncTags()}>{tagsBusy?"Importing tags…":"Refresh public tags"}</button>
+        </div>
+      </details>
         {choices("Platform",platform,setPlatform,[{value:"all",label:"All platforms"},...platforms.map(value => ({value,label:value}))])}
         {choices("Price",price,setPrice,[{value:"all",label:"All prices"},{value:"free",label:"Free"},{value:"paid",label:"Paid"},{value:"on-sale",label:"On sale"},{value:"unknown",label:"Not provided"}])}
         {choices("Genre",genre,setGenre,[{value:"all",label:"All genres"},...genres.map(value => ({value,label:value}))])}
         <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={clearFilters}>Clear filters</button>
-      </aside>
+      </div>
+      {tags.length>0 && <div className="itch-connection__actions" aria-label="Selected tags">{tags.map(slug=><button type="button" key={slug} className="hydra-custom-button" onClick={()=>toggleTag(slug)}>{tagOptions.find(tag=>tag.slug===slug)?.label ?? slug} ×</button>)}</div>}
+    <div className="itch-discovery__layout">
       <div className="itch-discovery__results">
         {savedMode && !savedReady && <p role="status">Restoring saved catalogue…</p>}
         {loading && !savedMode && <p role="status">Loading official feed…</p>}

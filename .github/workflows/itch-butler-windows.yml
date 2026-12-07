@@ -32,6 +32,9 @@ jobs:
 
       - name: Run Butler validation before build
         run: node --experimental-strip-types --test src/main/services/itch-butler/oauth.test.ts src/main/services/itch-butler/library.test.ts src/main/services/itch-butler/operation-state.test.ts src/main/services/itch-butler/package-info.test.ts src/main/services/itch-butler/discovery.test.ts src/renderer/src/pages/itch-connection/discovery-metadata.test.ts
+      - name: Test Windows ZIP extraction
+        shell: pwsh
+        run: ./scripts/test-itch-zip.ps1
       - name: Verify upstream Butler package
         shell: pwsh
         run: |

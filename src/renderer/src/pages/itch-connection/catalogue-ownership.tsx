@@ -12,7 +12,7 @@ type Props = {
 };
 
 export function CatalogueOwnership({ profileId, profileName, title, url, accountBusy, operation, openConnection }: Props) {
-  const [game, setGame] = useState<{ id: number; installed: boolean } | null>(null);
+  const [game, setGame] = useState<{ id: number; installed: boolean; owned: boolean } | null>(null);
   const [message, setMessage] = useState("");
   const [working, setWorking] = useState(false);
   const locked = useRef(false);
@@ -21,13 +21,13 @@ export function CatalogueOwnership({ profileId, profileName, title, url, account
     if (profileId === null || disabled || locked.current) return;
     locked.current = true;
     setWorking(true);
-    setMessage("Checking your owned library…");
+    setMessage("Checking availability on itch.io…");
     setGame(null);
     try {
       const result = await window.electron.lookupCatalogueOwnership(profileId, title, url);
       setGame(result.ok ? result.game : null);
-      setMessage(result.game && result.ok ? "Ownership verified." : result.message);
-    } catch { setMessage("Ownership check failed. Try again."); }
+      setMessage(result.game && result.ok ? (result.game.owned ? "Ownership verified." : "Free game verified.") : result.message);
+    } catch { setMessage("Availability check failed. Try again."); }
     finally { setWorking(false); locked.current = false; }
   }
   async function run(action: "install" | "play") {
@@ -41,7 +41,7 @@ export function CatalogueOwnership({ profileId, profileName, title, url, account
       if (result.ok && action === "install") {
         const verified = await window.electron.lookupCatalogueOwnership(profileId, title, url);
         setGame(verified.ok ? verified.game : null);
-        if (!verified.game?.installed) setMessage(result.message + " Refresh ownership to confirm the installation.");
+        if (!verified.game?.installed) setMessage(result.message + " Refresh availability to confirm the installation.");
       }
     } catch { setMessage("Operation failed. Check your account and Butler."); }
     finally { setWorking(false); locked.current = false; }
@@ -49,15 +49,15 @@ export function CatalogueOwnership({ profileId, profileName, title, url, account
   return <section className="itch-connection__panel" aria-label="Catalogue installation">
     <h2>Install and play</h2>
     {profileId === null ? <>
-      <p>{accountBusy ? "Restoring your account…" : "Select a signed-in itch.io account to install owned games."}</p>
+      <p>{accountBusy ? "Restoring your account…" : "Select a signed-in itch.io account to install games."}</p>
       <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={openConnection}>Manage itch.io connection</button>
     </> : <>
       <p>Account: {profileName || "itch.io"}</p>
       <div className="itch-connection__actions">
         {game && <button type="button" className="hydra-custom-button" disabled={disabled} onClick={()=>void run(game.installed ? "play" : "install")}>{game.installed ? "Play" : "Install"}</button>}
-        <button type="button" className={"hydra-custom-button" + (game ? " hydra-custom-button--secondary" : "")} disabled={disabled} onClick={()=>void verify()}>{game ? "Refresh ownership" : "Check ownership"}</button>
+        <button type="button" className={"hydra-custom-button" + (game ? " hydra-custom-button--secondary" : "")} disabled={disabled} onClick={()=>void verify()}>{game ? "Refresh availability" : "Check availability"}</button>
       </div>
-      {game && <span className="itch-connection__tag is-installed">{game.installed ? "Installed" : "Owned"}</span>}
+      {game && <span className="itch-connection__tag is-installed">{game.installed ? "Installed" : game.owned ? "Owned" : "Free download"}</span>}
       {message && <p role="status">{message}</p>}
       {operation.busy && working && <>
         <p>{operation.phase}</p>
@@ -66,6 +66,6 @@ export function CatalogueOwnership({ profileId, profileName, title, url, account
         {operation.cancellable && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>void window.electron.cancelItchOperation().then(result=>setMessage(result.message)).catch(()=>setMessage("Could not cancel."))}>Cancel installation</button>}
       </>}
     </>}
-    <p>Games must be owned by the selected account. Purchase or claim unowned games on their official listing.</p>
+    <p>Free public downloads do not require ownership. Paid or restricted games must be purchased or claimed on their official listing.</p>
   </section>;
 }

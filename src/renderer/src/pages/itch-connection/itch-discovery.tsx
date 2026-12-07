@@ -6,11 +6,10 @@ import { canonicalGameUrl, genres } from "./discovery-metadata";
 import { loadSavedCatalogue, mergeSaved, persistSavedCatalogue } from "./discovery-cache";
 import { parseFeed, type Entry } from "./discovery-feed";
 
-type Tag = { slug: string; label: string };
+import { bundledTags } from "./bundled-tags";
+import { type Tag, slugify, validTag, normalizeTag, mergeTags, readCustomTags, saveCustomTags, parseTagFile, serializeTags, MAX_TAG_FILE_BYTES, MAX_CUSTOM_TAGS } from "./custom-tags";
+
 const TAG_CACHE = "hydra-itch-tags-v1";
-const slugify = (value: string) => value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const validTag = (slug: string) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) && slug.length <= 80;
-const starterTags = ["2D","3D","Horror","Singleplayer","Multiplayer","Visual Novel","Pixel Art","Adventure","Retro","Fantasy","Atmospheric","Romance","Simulation","Psychological Horror","Action","Cute","Puzzle","Story Rich","Platformer","First-Person","Anime","Survival","No AI"].map(label => ({slug:slugify(label),label}));
 function readTagDirectory(): { tags: Tag[]; complete: boolean; time: number } {
   try {
     const value = JSON.parse(localStorage.getItem(TAG_CACHE) ?? "null");
@@ -65,6 +64,50 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   const [tags,setTags] = useState<string[]>(initial.current?.tags ?? []);
   const [directory,setDirectory] = useState(readTagDirectory);
   const [tagSearch,setTagSearch] = useState("");
+  const [customTags,setCustomTags] = useState(readCustomTags);
+  const [manageTags,setManageTags] = useState(false);
+  const [customLabel,setCustomLabel] = useState("");
+  const [customSlug,setCustomSlug] = useState("");
+  const [customMessage,setCustomMessage] = useState("");
+  const importInput = useRef<HTMLInputElement>(null);
+  function updateCustom(next: Tag[]) {
+    setCustomTags(next);
+    return saveCustomTags(next);
+  }
+  function addCustom(label: string, explicitSlug?: string, select = false) {
+    const tag = normalizeTag({label,slug:explicitSlug?.trim() || slugify(label)});
+    if (!tag) { setCustomMessage("Enter a valid tag name and slug."); return; }
+    if (customTags.some(old=>old.slug===tag.slug)) { setCustomMessage("This custom tag is already saved."); return; }
+    if (customTags.length >= MAX_CUSTOM_TAGS) { setCustomMessage("Custom tag limit reached."); return; }
+    const saved = updateCustom(mergeTags(customTags,[tag]));
+    setCustomMessage(saved ? "Saved custom tag: " + tag.label : "Tag added for this session; local storage unavailable. Export to keep it.");
+    setCustomLabel(""); setCustomSlug(""); setTagSearch("");
+    if (select) setTags(old=>old.includes(tag.slug) || old.length>=5 ? old : [...old,tag.slug]);
+  }
+  async function importCustom(file?: File) {
+    if (!file) return;
+    try {
+      if (file.size > MAX_TAG_FILE_BYTES) throw new Error("Tag file too large.");
+      const imported = parseTagFile(await file.text());
+      const next = mergeTags(customTags,imported);
+      const persisted = updateCustom(next);
+      setCustomMessage("Added " + (next.length-customTags.length) + " custom tags; duplicates skipped." + (persisted ? "" : " Local storage unavailable; export to keep them."));
+    } catch { setCustomMessage("Invalid tag file. Use a Hydra tag export (JSON, version 1, maximum 2 MB). Existing tags are unchanged."); }
+  }
+  function exportCustom() {
+    const json = serializeTags(customTags);
+    if (new TextEncoder().encode(json).length > MAX_TAG_FILE_BYTES) { setCustomMessage("Export exceeds 2 MB. Remove some tags first."); return; }
+    const url = URL.createObjectURL(new Blob([json],{type:"application/json"}));
+    const anchor = document.createElement("a");
+    anchor.href=url; anchor.download="hydra-itch-custom-tags.json";
+    document.body.appendChild(anchor); anchor.click(); anchor.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+    setCustomMessage("JSON export requested. If no file appears, use Copy JSON.");
+  }
+  async function copyCustom() {
+    try { await navigator.clipboard.writeText(serializeTags(customTags)); setCustomMessage("Tag JSON copied. Paste it into chat or save as a .json file."); }
+    catch { setCustomMessage("Clipboard unavailable. Use Export tags."); }
+  }
   const [tagsBusy,setTagsBusy] = useState(false);
   const [tagMessage,setTagMessage] = useState("");
   const tagSync = useRef(false);
@@ -189,12 +232,13 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   const owned = useMemo(() => new Map(verifiedGames.map(game => [canonicalGameUrl(game.url), game.installed]).filter(([url]) => Boolean(url)) as [string, boolean][]), [verifiedGames]);
   const source = savedMode ? saved : entries;
   const tagOptions = useMemo(() => {
-    const map = new Map(starterTags.map(tag=>[tag.slug,tag]));
+    const map = new Map(bundledTags.map(tag=>[tag.slug,tag]));
     for (const entry of [...saved,...entries]) for (const label of entry.tags) { const slug=slugify(label); if (validTag(slug)) map.set(slug,{slug,label}); }
     for (const tag of directory.tags) map.set(tag.slug,tag);
+    for (const tag of customTags) map.set(tag.slug,tag);
     for (const slug of tags) if (!map.has(slug)) map.set(slug,{slug,label:slug});
     return [...map.values()].sort((a,b)=>a.label.localeCompare(b.label));
-  },[directory.tags,saved,entries,tags]);
+  },[directory.tags,customTags,saved,entries,tags]);
   const tagMatches = tagOptions.filter(tag=>tag.label.toLowerCase().includes(tagSearch.trim().toLowerCase()) || (!!slugify(tagSearch) && tag.slug.includes(slugify(tagSearch))));
   const visible = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
@@ -311,7 +355,8 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
         <div className="itch-discovery__tag-menu">
           <input type="search" aria-label="Search tags" placeholder="Select a tag…" value={tagSearch} onChange={event=>setTagSearch(event.target.value)}/>
           <div className="itch-discovery__tag-list">{tagMatches.map(tag=><button type="button" key={tag.slug} className={"hydra-custom-button" + (tags.includes(tag.slug) ? "" : " hydra-custom-button--secondary")} disabled={tags.length>=5 && !tags.includes(tag.slug)} aria-pressed={tags.includes(tag.slug)} onClick={()=>toggleTag(tag.slug)}>{tag.label}</button>)}</div>
-          {validTag(slugify(tagSearch)) && !tagOptions.some(tag=>tag.slug===slugify(tagSearch)) && <button type="button" disabled={tags.length>=5} className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>{toggleTag(slugify(tagSearch));setTagSearch("");}}>Use custom tag: {slugify(tagSearch)}</button>}
+          {validTag(slugify(tagSearch)) && !tagOptions.some(tag=>tag.slug===slugify(tagSearch)) && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>addCustom(tagSearch,undefined,true)}>Add custom tag: {tagSearch.trim()}</button>}
+          <button type="button" className="hydra-custom-button hydra-custom-button--secondary" aria-expanded={manageTags} onClick={event=>{setManageTags(old=>!old);const details=event.currentTarget.closest("details");if(details) details.open=false;}}>{manageTags?"Hide custom tags":"Manage custom tags"} ({customTags.length})</button>
           <p role="status">{tagMessage || (directory.complete ? directory.tags.length + " public directory tags imported" : tagOptions.length + " known tags · public directory not fully imported")}</p>
           <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={tagsBusy} onClick={()=>void syncTags()}>{tagsBusy?"Importing tags…":"Refresh public tags"}</button>
         </div>
@@ -321,6 +366,24 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
         {choices("Genre",genre,setGenre,[{value:"all",label:"All genres"},...genres.map(value => ({value,label:value}))])}
         <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={clearFilters}>Clear filters</button>
       </div>
+      {manageTags && <section className="itch-discovery__custom-manager" aria-label="Manage custom tags">
+        <div className="itch-connection__row"><h2>Manage custom tags</h2><button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>setManageTags(false)}>Close</button></div>
+        <p>Custom tags are stored locally. Export only the tag names and slugs to share with the repository.</p>
+        <div className="itch-connection__filters">
+          <input aria-label="Custom tag name" placeholder="Tag name" value={customLabel} maxLength={100} onChange={event=>setCustomLabel(event.target.value)}/>
+          <input aria-label="Optional exact itch.io tag slug" placeholder="Exact slug (optional)" value={customSlug} maxLength={80} onChange={event=>setCustomSlug(event.target.value)}/>
+          <button type="button" className="hydra-custom-button" disabled={!customLabel.trim()} onClick={()=>addCustom(customLabel,customSlug)}>Add custom tag</button>
+        </div>
+        <div className="itch-connection__actions">
+          <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>importInput.current?.click()}>Import tags</button>
+          <input ref={importInput} type="file" accept=".json,application/json" hidden onChange={event=>{const file=event.target.files?.[0];event.target.value="";void importCustom(file);}}/>
+          <button type="button" className="hydra-custom-button" disabled={!customTags.length} onClick={exportCustom}>Export custom tags</button>
+          <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={!customTags.length} onClick={()=>void copyCustom()}>Copy JSON</button>
+        </div>
+        {customMessage && <p role="status">{customMessage}</p>}
+        <div className="itch-discovery__custom-list">{customTags.map(tag=><div className="itch-connection__row" key={tag.slug}><span>{tag.label} · {tag.slug}</span><button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>{const persisted=updateCustom(customTags.filter(old=>old.slug!==tag.slug));setTags(old=>old.filter(slug=>slug!==tag.slug));setCustomMessage(persisted?"Removed custom tag.":"Removed for this session; local storage unavailable.");}}>Remove</button></div>)}</div>
+      </section>}
+      {!manageTags && customMessage && <p role="status">{customMessage}</p>}
       {tags.length>0 && <div className="itch-connection__actions" aria-label="Selected tags">{tags.map(slug=><button type="button" key={slug} className="hydra-custom-button" onClick={()=>toggleTag(slug)}>{tagOptions.find(tag=>tag.slug===slug)?.label ?? slug} ×</button>)}</div>}
     <div className="itch-discovery__layout">
       <div className="itch-discovery__results">

@@ -1,6 +1,9 @@
 // Only recognise known suffix metadata; preserve brackets in actual game titles.
 const PLATFORM_NAMES = ["Windows", "macOS", "Linux", "Android", "iOS", "HTML5", "Web"] as const;
-const GENRES = ["Action", "Adventure", "Card Game", "Educational", "Fighting", "Interactive Fiction", "Platformer", "Puzzle", "Racing", "Rhythm", "Role Playing", "Simulation", "Sports", "Strategy", "Survival", "Visual Novel", "Other"] as const;
+export const genres = ["Action", "Adventure", "Card Game", "Educational", "Fighting", "Interactive Fiction", "Platformer", "Puzzle", "Racing", "Rhythm", "Role Playing", "Simulation", "Sports", "Strategy", "Survival", "Visual Novel", "Other"] as const;
+export function normalizePrice(value: string) {
+  return /^(?:free|\$0+(?:\.0+)?)$/i.test(value) ? "Free" : value;
+}
 export function splitFeedTitle(raw: string) {
   let title = raw.trim();
   let price = "";
@@ -12,9 +15,9 @@ export function splitFeedTitle(raw: string) {
     if (!match) break;
     const value = match[1].trim();
     const platform = PLATFORM_NAMES.find(p => p.toLowerCase() === value.toLowerCase());
-    const knownGenre = GENRES.find(g => g.toLowerCase() === value.toLowerCase());
+    const knownGenre = genres.find(g => g.toLowerCase() === value.toLowerCase());
     if (platform) { if (!platforms.includes(platform)) platforms.unshift(platform); }
-    else if (/^(?:Free|\$\d+(?:\.\d{1,2})?)$/i.test(value) && !price) price = /^free$/i.test(value) ? "Free" : value;
+    else if (/^(?:Free|\$\d+(?:\.\d{1,2})?)$/i.test(value) && !price) price = normalizePrice(value);
     else if (/^\d{1,3}% Off$/i.test(value) && !discount) discount = value;
     else if (knownGenre && !genre) genre = knownGenre;
     else break;

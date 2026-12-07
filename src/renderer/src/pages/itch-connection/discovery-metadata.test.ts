@@ -15,3 +15,8 @@ test("only canonical itch game URLs may match ownership", () => {
   assert.equal(canonicalGameUrl("https://creator.itch.io.evil.test/game"), "");
   assert.equal(canonicalGameUrl("https://creator.itch.io/game?secret=x"), "");
 });
+
+test("a zero-dollar listing is free", () => {
+  assert.equal(splitFeedTitle("Example [$0.00]").price, "Free");
+  assert.equal(splitFeedTitle("Example [$0.99]").price, "$0.99");
+});

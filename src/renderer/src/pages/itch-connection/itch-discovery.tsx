@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { splitFeedTitle, canonicalGameUrl } from "./discovery-metadata";
 
@@ -51,19 +51,51 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   const [selected, setSelected] = useState<Entry | null>(null);
   const [sort, setSort] = useState<"feed" | "az" | "za">("feed");
   const [count, setCount] = useState(24);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const generation = useRef(0);
+  const moreBusy = useRef(false);
   useEffect(() => setCount(24), [query, genre, platform, price, feed, sort]);
+  const filters = [platform === "all" ? "" : "platform-" + ({ macOS: "osx", HTML5: "web", Web: "web" }[platform] ?? platform.toLowerCase()), price === "all" || price === "unknown" ? "" : "price-" + price, genre === "all" ? "" : "genre-" + genre.toLowerCase().replace(/ /g, "-")].filter(Boolean);
+  const request = feed === "featured" && !filters.length ? "featured" : ["browse", feed === "featured" ? "popular" : feed, ...filters].join("/");
   useEffect(() => {
     let active = true;
+    generation.current++;
+    moreBusy.current = false;
+    setLoadingMore(false); setHasMore(false); setPage(1);
     setLoading(true); setEntries([]); setMessage(""); setSelected(null);
-    const filters = [platform === "all" ? "" : "platform-" + ({ macOS: "osx", HTML5: "web", Web: "web" }[platform] ?? platform.toLowerCase()), price === "all" || price === "unknown" ? "" : "price-" + price, genre === "all" ? "" : "genre-" + genre.toLowerCase().replace(/ /g, "-")].filter(Boolean);
-    const request = feed === "featured" && !filters.length ? "featured" : ["browse", feed === "featured" ? "popular" : feed, ...filters].join("/");
     void window.electron.getItchDiscovery(request).then(result => {
       if (!active) return;
-      if (result.ok) setEntries(parseFeed(result.xml));
+      if (result.ok) {
+        const batch = parseFeed(result.xml);
+        setEntries(batch); setHasMore(request !== "featured" && batch.length >= 30);
+      }
       setMessage(result.message);
     }).catch(() => { if (active) setMessage("Could not read the official RSS feed."); }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [feed, retry, platform, price, genre]);
+    return () => { active = false; generation.current++; };
+  }, [request, retry]);
+
+  async function loadNextPage() {
+    if (loading || moreBusy.current || !hasMore || page >= 100) return;
+    const current = generation.current;
+    moreBusy.current = true; setLoadingMore(true); setMessage("");
+    try {
+      const result = await window.electron.getItchDiscovery(request + "?" + (page + 1));
+      if (current !== generation.current) return;
+      if (!result.ok) { setMessage(result.message); return; }
+      const batch = parseFeed(result.xml);
+      const known = new Set(entries.map(entry => canonicalGameUrl(entry.url)));
+      const fresh = batch.filter(entry => { const key = canonicalGameUrl(entry.url); if (!key || known.has(key)) return false; known.add(key); return true; });
+      setEntries(previous => [...previous, ...fresh]);
+      setCount(previous => previous + 30);
+      setPage(page + 1);
+      setHasMore(batch.length >= 30 && fresh.length > 0 && page + 1 < 100);
+      if (!fresh.length) setMessage("No additional unique listings were returned.");
+      else if (result.message) setMessage(result.message);
+    } catch { if (current === generation.current) setMessage("Could not load the next page. Try again."); }
+    finally { if (current === generation.current) { moreBusy.current = false; setLoadingMore(false); } }
+  }
   const genres = ["Action","Adventure","Card Game","Educational","Fighting","Interactive Fiction","Platformer","Puzzle","Racing","Rhythm","Role Playing","Simulation","Sports","Strategy","Survival","Visual Novel","Other"];
   const platforms = ["Windows","macOS","Linux","Android","iOS","Web"];
   const owned = useMemo(() => new Map(verifiedGames.map(game => [canonicalGameUrl(game.url), game.installed]).filter(([url]) => Boolean(url)) as [string, boolean][]), [verifiedGames]);
@@ -103,8 +135,8 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
       <div className="itch-discovery__results">
         {loading && <p role="status">Loading official feed…</p>}
         {message && <p role="status">{message}</p>}
-        {!loading && <p>{visible.length} of {entries.length} loaded listings · Filters request matching marketplace feeds; text search is limited to returned listings.</p>}
-        {!loading && visible.length === 0 && <p>No listings match. Try another feed or clear your filters.</p>}
+        {!loading && <p>{visible.length} of {entries.length} loaded listings · Page {page} · Search covers loaded listings; load more to expand results.</p>}
+        {!loading && visible.length === 0 && <p>No loaded listings match. Load another marketplace page if available, or change filters.</p>}
         <div className="itch-connection__grid itch-discovery__grid">{visible.slice(0,count).map(entry => {
           const installed = owned.get(canonicalGameUrl(entry.url));
           return <article key={entry.url} className="itch-connection__game">
@@ -122,7 +154,8 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
               <button type="button" className="hydra-custom-button" onClick={() => setSelected(entry)}>View game</button>
             </div></article>;
         })}</div>
-        {count < visible.length && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={() => setCount(n => n + 24)}>Load more ({Math.min(count,visible.length)} of {visible.length})</button>}
+        {count < visible.length && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={() => setCount(n => n + 24)}>Show more loaded games ({Math.min(count,visible.length)} of {visible.length})</button>}
+        {!loading && hasMore && <button type="button" className="hydra-custom-button" disabled={loadingMore} onClick={() => void loadNextPage()}>{loadingMore ? "Fetching more games…" : "Load next marketplace page"}</button>}
       </div>
     </div>
   </section>;

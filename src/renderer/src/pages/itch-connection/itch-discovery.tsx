@@ -14,6 +14,7 @@ type CatalogueSession = {
 };
 // Public listing data only. Retain the last browsing session while Hydra is open.
 let catalogueSession: CatalogueSession | undefined;
+let lastSavedEntries: Entry[] = [];
 function Cover({ entry }: { entry: Entry }) {
   const [failed, setFailed] = useState(false);
   return <div className="itch-connection__game-art">{entry.cover && !failed ? <img src={entry.cover} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} /> : entry.title.slice(0, 2).toUpperCase()}</div>;
@@ -28,8 +29,10 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   const [platform, setPlatform] = useState(initial.current?.platform ?? "all");
   const [price, setPrice] = useState(initial.current?.price ?? "all");
   const [entries, setEntries] = useState<Entry[]>(initial.current?.entries ?? []);
-  const [saved, setSaved] = useState<Entry[]>([]);
+  const [saved, setSaved] = useState<Entry[]>(lastSavedEntries);
   const [savedReady, setSavedReady] = useState(false);
+  const [storageReadable, setStorageReadable] = useState(false);
+  useLayoutEffect(() => { lastSavedEntries = saved; }, [saved]);
   const [savedMode, setSavedMode] = useState(initial.current?.savedMode ?? false);
   const [autoLoad, setAutoLoad] = useState(initial.current?.autoLoad ?? true);
   const [autoFailed, setAutoFailed] = useState(false);
@@ -43,16 +46,17 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
       if (!active) return;
       setSaved(previous => mergeSaved(result.entries, previous));
       setStorageWarning(result.warning);
+      setStorageReadable(!result.warning);
       setSavedReady(true);
     });
     return () => { active = false; };
   }, []);
   useEffect(() => {
-    if (!savedReady) return;
+    if (!savedReady || !storageReadable) return;
     let active = true;
     void persistSavedCatalogue(saved).then(ok => { if (active) setStorageWarning(!ok); });
     return () => { active = false; };
-  }, [saved, savedReady]);
+  }, [saved, savedReady, storageReadable]);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(!initial.current);
   const [loadedRequest,setLoadedRequest] = useState(initial.current?.request ?? "");

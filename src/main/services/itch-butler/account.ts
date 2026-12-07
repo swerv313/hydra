@@ -138,7 +138,8 @@ async function resolvePublicGameId(identity: string) {
   try {
     const response = await fetch(identity, { redirect: "error", signal: controller.signal, headers: { Accept: "text/html" } });
     const limit = 2 * 1024 * 1024;
-    if (!response.ok || !response.body || Number(response.headers.get("content-length") ?? 0) > limit) throw new Error("Listing unavailable");
+    if (!response.ok) throw new Error("Listing HTTP " + response.status);
+    if (!response.body || Number(response.headers.get("content-length") ?? 0) > limit) throw new Error("Listing body unavailable or too large");
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let html = "";
@@ -153,7 +154,9 @@ async function resolvePublicGameId(identity: string) {
       }
       html += decoder.decode();
     } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
-    return parseCatalogueGameId(html);
+    const id = parseCatalogueGameId(html);
+    if (!id) throw new Error("Listing has no valid itch:path game ID");
+    return id;
   } finally { clearTimeout(timer); }
 }
 
@@ -166,11 +169,18 @@ export async function lookupCatalogueOwnership(profileId: number, title: unknown
     return { ...empty, ok: false, message: "Select a signed-in account and a valid game listing." };
   }
   let id: number | undefined;
-  try { id = await resolvePublicGameId(identity); } catch { /* owned-library fallback */ }
+  let stage = "connecting to Butler";
+  let listingFailure = "";
+  try { id = await resolvePublicGameId(identity); } catch (error) {
+    const detail = error instanceof Error ? error.message : "";
+    listingFailure = /^(Listing HTTP \d{3}|Listing body unavailable or too large|Listing has no valid itch:path game ID|Listing too large)$/.test(detail) ? detail : "Public listing request failed or timed out";
+  }
   try {
     return await withButlerSession(async session => {
+      stage = "validating your account";
       await validateProfile(session, profileId);
       if (!id) {
+        stage = "searching the owned library for an exact match";
         let offset: number | null = 0;
         let checked = 0;
         const seen = new Set<number>();
@@ -188,16 +198,22 @@ export async function lookupCatalogueOwnership(profileId: number, title: unknown
           offset = result.nextOffset;
         }
       }
-      if (!id) return { ...empty, ok: false, message: "Could not resolve the public game ID. Open the official listing or try again." };
+      if (!id) return { ...empty, ok: false, message: "Could not resolve the game ID: " + (listingFailure || "No matching game record") + ". Open the official listing or try again." };
+      stage = "fetching game metadata (ID " + id + ")";
       const details = await session.call("Fetch.Game", { gameId: id, fresh: true });
       if (!matchCatalogueOwnedGame(details, id, identity)) return { ...empty, ok: false, message: "Game identity could not be verified." };
-      const ownership = await session.call("Fetch.GameOwnership", { profileId, gameId: id });
-      const owned = ownership.owned === true;
-      if (!owned && !isPublicFreeGame(details, id, identity)) return { ...empty, ok: true, message: "Purchase or claim this game on itch.io before installing." };
-      const installed = parseOwnedPage(await session.call("Fetch.GameRecords", {
-        profileId, source: "installed", search: title.trim(), offset: 0, limit: LIBRARY_PAGE_SIZE, fresh: false,
-      }), 0, true).games.some(game => game.id === id);
+      const free = isPublicFreeGame(details, id, identity);
+      let owned = false;
+      if (!free) {
+        stage = "checking paid-game ownership (ID " + id + ")";
+        const ownership = await session.call("Fetch.GameOwnership", { profileId, gameId: id });
+        owned = ownership.owned === true;
+        if (!owned) return { ...empty, ok: true, message: "This listing is not verified as a free downloadable game and is not owned. Check the official listing." };
+      }
+      stage = "checking installed copies (ID " + id + ")";
+      const caves = await session.call("Fetch.Caves", { profileId, filters: { gameId: id }, limit: 40 });
+      const installed = Array.isArray(caves.items) && caves.items.some(item => item && typeof item === "object" && (item as {game?: {id?: unknown}}).game?.id === id && (item as {stats?: {installedAt?: unknown}}).stats?.installedAt);
       return { ok: true, message: "", game: { id, installed, owned } };
     });
-  } catch { return { ...empty, ok: false, message: "Could not verify availability. Check your connection or retry when Butler is idle." }; }
+  } catch { return { ...empty, ok: false, message: "Availability check failed while " + stage + (listingFailure ? ". " + listingFailure : "") + ". Check Butler and retry." }; }
 }

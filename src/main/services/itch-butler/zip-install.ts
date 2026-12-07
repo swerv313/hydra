@@ -1,5 +1,7 @@
 import { dialog } from "electron";
 import { recordZipInstallation } from "./zip-uninstall";
+import { scanZipExecutables, isGameExecutableCandidate } from "./zip-executable";
+import { readInstallParent, rememberInstallParent, validateInstallParent } from "./zip-install-preferences";
 import { spawn } from "node:child_process";
 import { lstat, mkdtemp, realpath, rm } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -84,20 +86,47 @@ export async function prepareItchZip(downloadedPath?: string) {
     }
     const info = await lstat(source);
     if (!info.isFile() || info.isSymbolicLink() || extname(source).toLowerCase() !== ".zip" || info.size <= 0 || info.size > 10 * 1024 ** 3) return { ok: false as const, message: "Choose a regular ZIP archive under 10 GiB." };
-    const choice = await dialog.showOpenDialog({ title: "Choose the parent folder for a new game installation", properties: ["openDirectory", "createDirectory"] });
-    if (choice.canceled || choice.filePaths.length !== 1) return { ok: false as const, message: "Installation cancelled." };
-    const parent = await realpath(choice.filePaths[0]);
-    const confirmation = await dialog.showMessageBox({ type: "question", title: "Install itch.io ZIP", message: "Extract this archive into a new game folder?", detail: basename(source) + "\nOnly install files from creators you trust. Hydra will not run any executable automatically.", buttons: ["Cancel", "Extract"], defaultId: 0, cancelId: 0, noLink: true });
-    if (confirmation.response !== 1) return { ok: false as const, message: "Installation cancelled." };
+    let parent = await readInstallParent();
+    const detail = basename(source) + "\nOnly install files from creators you trust. Hydra will not run any executable automatically.";
+    if (parent) {
+      const saved = await dialog.showMessageBox({ type:"question", title:"Install itch.io ZIP", message:"Extract to your saved installation location?", detail:parent + "\n\n" + detail, buttons:["Cancel","Extract here","Change folder"],defaultId:1,cancelId:0,noLink:true });
+      if (saved.response === 0) return {ok:false as const,message:"Installation cancelled."};
+      if (saved.response !== 1) parent = undefined;
+    }
+    if (!parent) {
+      const choice = await dialog.showOpenDialog({ title: "Choose the parent folder for a new game installation", properties: ["openDirectory", "createDirectory"] });
+      if (choice.canceled || choice.filePaths.length !== 1) return { ok: false as const, message: "Installation cancelled." };
+      parent = await realpath(choice.filePaths[0]);
+      const confirmation = await dialog.showMessageBox({ type: "question", title: "Install itch.io ZIP", message: "Extract this archive into a new game folder?", detail:parent + "\n\n" + detail, buttons: ["Cancel", "Extract"], defaultId: 0, cancelId: 0, noLink: true });
+      if (confirmation.response !== 1) return { ok: false as const, message: "Installation cancelled." };
+    }
+    const verifiedParent = await validateInstallParent(parent);
+    if (!verifiedParent) return {ok:false as const,message:"Installation folder is unavailable or changed. Choose a valid folder and retry."};
+    parent = verifiedParent;
     const slug = basename(source, extname(source)).replace(/[^a-z0-9-]+/gi, "-").slice(0, 50) || "game";
     destination = await mkdtemp(join(parent, "itch-" + slug + "-"));
     await extractZip(await realpath(source), destination);
-    const selected = await dialog.showOpenDialog({ title: "Select the extracted game's Windows executable", defaultPath: destination, properties: ["openFile"], filters: [{ name: "Windows executable", extensions: ["exe"] }] });
-    if (selected.canceled || selected.filePaths.length !== 1) {
-      keep = true;
-      return { ok: false as const, message: "Archive extracted. No executable selected; files were kept in the new installation folder." };
+    const detected = await scanZipExecutables(destination);
+    let selectedPath: string | undefined;
+    if (detected.suggested) {
+      const choice = await dialog.showMessageBox({ type:"question",title:"Game executable detected",message:"Use the detected game executable?",detail:detected.suggested + "\nHydra will register this file but will not launch it automatically.",buttons:["Cancel","Use detected executable","Browse manually"],defaultId:1,cancelId:0,noLink:true });
+      if (choice.response === 0) { keep = true; return {ok:false as const,message:"Archive extracted. Installation cancelled; files were kept."}; }
+      if (choice.response === 1) selectedPath = join(destination,detected.suggested);
+    } else if (detected.candidates.length > 1) {
+      const plausible = detected.candidates.filter(isGameExecutableCandidate);
+      const list = (plausible.length ? plausible : detected.candidates).slice(0,8).join("\n");
+      const choice = await dialog.showMessageBox({ type:"question",title:"Multiple executables found",message:"Choose the correct game executable manually.",detail:list + "\n\nHydra will not guess which executable should be launched.",buttons:["Cancel","Browse"],defaultId:1,cancelId:0,noLink:true });
+      if (choice.response !== 1) { keep = true; return {ok:false as const,message:"Archive extracted. Installation cancelled; files were kept."}; }
     }
-    const executable = await realpath(selected.filePaths[0]);
+    if (!selectedPath) {
+      const selected = await dialog.showOpenDialog({ title: "Select the extracted game's Windows executable", defaultPath: destination, properties: ["openFile"], filters: [{ name: "Windows executable", extensions: ["exe"] }] });
+      if (selected.canceled || selected.filePaths.length !== 1) {
+        keep = true;
+        return { ok: false as const, message: "Archive extracted. No executable selected; files were kept in the new installation folder." };
+      }
+      selectedPath = selected.filePaths[0];
+    }
+    const executable = await realpath(selectedPath);
     const root = await realpath(destination);
     const rel = relative(root, executable);
     const stat = await lstat(executable);
@@ -107,6 +136,7 @@ export async function prepareItchZip(downloadedPath?: string) {
     }
     keep = true;
     await recordZipInstallation(root, executable);
+    await rememberInstallParent(parent);
     return { ok: true as const, message: "Game extracted. Ready to register in Hydra.", executablePath: resolve(executable), title: basename(source, extname(source)).slice(0, 200) };
   } catch { return { ok: false as const, message: "Could not install this ZIP. Check available disk space, archive integrity and permissions." }; }
   finally { if (destination && !keep) await rm(destination, { recursive: true, force: true }).catch(() => {}); busy = false; }

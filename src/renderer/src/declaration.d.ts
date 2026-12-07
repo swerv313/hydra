@@ -187,6 +187,15 @@ declare global {
   };
 
   interface Electron {
+    browserOpen: (url: string) => Promise<void>;
+    browserNavigate: (url: string) => Promise<void>;
+    browserGoBack: () => Promise<void>;
+    browserGoForward: () => Promise<void>;
+    browserReload: () => Promise<void>;
+    browserClose: () => Promise<void>;
+    browserSetBounds: (bounds: { x: number; y: number; width: number; height: number }) => Promise<void>;
+    browserGetState: () => Promise<{ url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error?: string }>;
+    onBrowserState: (callback: (state: { url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error?: string }) => void) => () => void;
     onCloudSaveAutomaticSyncModeChanged: (
       callback: (event: CloudSaveAutomaticSyncModeChangedEvent) => void
     ) => () => void;
@@ -1401,7 +1410,11 @@ declare global {
     onAutoUpdaterEvent: (
       cb: (event: AppUpdaterEvent) => void
     ) => () => Electron.IpcRenderer;
-    checkForUpdates: () => Promise<boolean>;
+    onCustomUpdateStatus: (cb: (value: { percent?: number; bytesPerSecond?: number; error?: boolean }) => void) => () => void;
+    checkForUpdates: {
+      (manual?: false): Promise<boolean>;
+      (manual: true): Promise<string>;
+    };
     restartAndInstallUpdate: () => Promise<void>;
 
     /* Auth */

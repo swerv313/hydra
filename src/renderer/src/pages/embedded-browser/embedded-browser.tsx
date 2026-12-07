@@ -1,0 +1,83 @@
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import "./embedded-browser.scss";
+
+type BrowserState = {
+  url: string; title: string; loading: boolean;
+  canGoBack: boolean; canGoForward: boolean; error?: string;
+};
+
+export function EmbeddedBrowser() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const listingUrl = (location.state as { url?: unknown } | null)?.url;
+  const initialUrl = typeof listingUrl === "string" ? listingUrl : "https://itch.io";
+  const viewport = useRef<HTMLDivElement>(null);
+  const [address, setAddress] = useState(initialUrl);
+  const [state, setState] = useState<BrowserState>({
+    url: "", title: "", loading: false, canGoBack: false, canGoForward: false,
+  });
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    const requestedUrl = typeof listingUrl === "string" ? listingUrl : null;
+    let active = true;
+    const unsubscribe = window.electron.onBrowserState((next) => {
+      if (!active) return;
+      setState(next);
+      if (next.url) setAddress(next.url);
+    });
+    void window.electron.browserGetState().then((current) => {
+      if (!active) return;
+      setState(current);
+      if (requestedUrl) {
+        setAddress(requestedUrl);
+        void window.electron.browserOpen(requestedUrl).catch((error) => setMessage(String(error)));
+      } else if (current.url) {
+        setAddress(current.url);
+      } else {
+        void window.electron.browserOpen("https://itch.io").catch((error) => setMessage(String(error)));
+      }
+    });
+    const element = viewport.current;
+    if (!element) return () => { active = false; unsubscribe(); void window.electron.browserClose(); };
+    const updateBounds = () => {
+      const rect = element.getBoundingClientRect();
+      void window.electron.browserSetBounds({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
+    };
+    const observer = new ResizeObserver(updateBounds);
+    observer.observe(element);
+    window.addEventListener("resize", updateBounds);
+    updateBounds();
+    return () => {
+      active = false;
+      observer.disconnect();
+      window.removeEventListener("resize", updateBounds);
+      unsubscribe();
+      void window.electron.browserClose();
+    };
+  }, [listingUrl]);
+
+  const go = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setMessage("");
+    void window.electron.browserNavigate(address).catch((error) => setMessage(String(error)));
+  };
+
+  return (
+    <div className="embedded-browser">
+      <div className="embedded-browser__toolbar">
+        <button type="button" title="Back" disabled={!state.canGoBack} onClick={() => void window.electron.browserGoBack()}>←</button>
+        <button type="button" title="Forward" disabled={!state.canGoForward} onClick={() => void window.electron.browserGoForward()}>→</button>
+        <button type="button" title="Reload" onClick={() => void window.electron.browserReload()}>↻</button>
+        <form className="embedded-browser__address-form" onSubmit={go}>
+          <input aria-label="Website address" value={address} onChange={(event) => setAddress(event.target.value)} spellCheck={false} placeholder="Enter a URL" />
+          <button type="submit">Go</button>
+        </form>
+        <button type="button" title="Close browser" onClick={() => navigate("/external-games")}>Close</button>
+      </div>
+      {(message || state.error) && <div className="embedded-browser__error" role="alert">{message || state.error}</div>}
+      <div className="embedded-browser__viewport" ref={viewport} aria-label={state.title || "Embedded web page"} />
+    </div>
+  );
+}

@@ -71,9 +71,8 @@ crashReporter.start({
 const { autoUpdater } = updater;
 
 autoUpdater.setFeedURL({
-  provider: "github",
-  owner: "hydralauncher",
-  repo: "hydra",
+  provider: "generic",
+  url: "https://github.com/swerv313/hydra/releases/latest/download",
 });
 
 autoUpdater.logger = logger;
@@ -97,7 +96,7 @@ i18n.init({
   },
 });
 
-const PROTOCOL = "hydralauncher";
+const PROTOCOL = "hydracustom";
 
 // Register the custom schemes as privileged so the renderer can fetch them
 // (supportFetchAPI) and use the results on a canvas without tainting it
@@ -125,7 +124,7 @@ if (process.defaultApp) {
 
 const initializeApp = async () => {
   refreshPortableShortcutLauncher();
-  electronApp.setAppUserModelId("gg.hydralauncher.hydra");
+  electronApp.setAppUserModelId("com.swerv313.hydracustom");
 
   logger.info("Crash dumps directory", app.getPath("crashDumps"));
 
@@ -232,7 +231,7 @@ const initializeApp = async () => {
 
   // Check if starting from a "run" deep link - don't show main window in that case
   const deepLinkArg = process.argv.find((arg) =>
-    arg.startsWith("hydralauncher://")
+    arg.startsWith("hydracustom://")
   );
   const forceBigPicture = process.argv.includes("--big-picture");
 
@@ -414,7 +413,7 @@ const handleDeepLinkPath = (uri?: string) => {
 
 app.on("second-instance", (_event, commandLine) => {
   const deepLink = commandLine.find((arg) =>
-    arg.startsWith("hydralauncher://")
+    arg.startsWith("hydracustom://")
   );
   const forceBigPicture = commandLine.includes("--big-picture");
 

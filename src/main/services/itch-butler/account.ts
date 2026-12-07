@@ -1,6 +1,6 @@
 import { shell } from "electron";
 import { accountRequest, isButlerSelected, ownedGamesRequest, withButlerSession, validateProfile, getButlerConnectionState } from "./connection";
-import { LIBRARY_PAGE_SIZE, validLibraryRequest, parseOwnedPage, parseOwnedDetails } from "./library";
+import { LIBRARY_PAGE_SIZE, validLibraryRequest, parseOwnedPage, parseOwnedDetails, catalogueGameIdentity, matchCatalogueOwnedGame } from "./library";
 import { CLIENT_ID, createLogin, validateCallback, type PendingLogin } from "./oauth";
 let pending: PendingLogin | undefined;
 let exchanging = false;
@@ -124,4 +124,40 @@ export async function listInstalledItchLibrary(preferredProfile: unknown) {
         message: partial ? "Some library records may be cached or omitted." : "" };
     });
   } catch { return { ...empty, ok: false, message: "Unable to refresh installed itch.io games. Try again." }; }
+}
+
+
+/** Find an owned catalogue entry without relying on an untrusted title match. */
+export async function lookupCatalogueOwnership(profileId: number, title: unknown, url: unknown) {
+  const empty = { game: null };
+  const identity = catalogueGameIdentity(url);
+  if (!validLibraryRequest(profileId, 0) || typeof title !== "string" || !title.trim() ||
+      title.length > 300 || !identity || exchanging || !isButlerSelected()) {
+    return { ...empty, ok: false, message: "Select a signed-in account and a valid game listing." };
+  }
+  try {
+    return await withButlerSession(async session => {
+      await validateProfile(session, profileId);
+      let offset: number | null = 0;
+      let checked = 0;
+      const seen = new Set<number>();
+      for (let page = 0; page < 4 && offset !== null; page++) {
+        const result: ReturnType<typeof parseOwnedPage> = parseOwnedPage(await session.call("Fetch.GameRecords", {
+          profileId, source: "owned", search: title.trim(), offset, limit: LIBRARY_PAGE_SIZE, fresh: page === 0,
+        }), offset);
+        for (const record of result.games) {
+          if (seen.has(record.id)) continue;
+          seen.add(record.id);
+          if (++checked > 40) return { ...empty, ok: false, message: "Too many possible matches. Open your owned library to install this game." };
+          const details = await session.call("Fetch.Game", { gameId: record.id, fresh: false });
+          if (!matchCatalogueOwnedGame(details, record.id, identity)) continue;
+          const ownership = await session.call("Fetch.GameOwnership", { profileId, gameId: record.id });
+          if (ownership.owned !== true) return { ...empty, ok: false, message: "Ownership could not be confirmed." };
+          return { ok: true, message: "", game: { id: record.id, installed: record.installed } };
+        }
+        offset = result.nextOffset;
+      }
+      return { ...empty, ok: true, message: "No matching owned listing found. Claim or purchase it on itch.io first, or check your owned library." };
+    });
+  } catch { return { ...empty, ok: false, message: "Could not verify ownership. Check your connection or retry when Butler is idle." }; }
 }

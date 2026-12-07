@@ -1,5 +1,6 @@
 import { appVersion, defaultDownloadsPath, isStaging } from "@main/constants";
 import { ipcMain } from "electron";
+import { hasManagedItchZip, uninstallItchZip } from "@main/services/itch-butler/zip-uninstall";
 import { prepareItchZip } from "@main/services/itch-butler/zip-install";
 import { getItchDiscovery } from "@main/services/itch-butler/discovery";
 import { checkButlerConnection, getButlerConnectionState } from "@main/services/itch-butler/connection";
@@ -52,6 +53,8 @@ const browserHandler = (action: (...args: any[]) => unknown) =>
     if (!trustedBrowserSender(event)) throw new Error("Untrusted browser IPC");
     return action(...args);
   };
+ipcMain.handle("itch:has-managed-zip", (event, objectId: unknown) => { assertItchSender(event); return hasManagedItchZip(objectId); });
+ipcMain.handle("itch:uninstall-zip", (event, objectId: unknown) => { assertItchSender(event); return uninstallItchZip(objectId); });
 ipcMain.handle("itch:prepare-downloaded-zip", event => { assertItchSender(event); return WindowManager.prepareDownloadedItchZip(); });
 ipcMain.handle("itch:import-zip", event => { assertItchSender(event); return prepareItchZip(); });
 ipcMain.handle("itch:enable-browser-download", event => { assertItchSender(event); return WindowManager.enableEmbeddedItchDownload(); });

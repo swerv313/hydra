@@ -1,4 +1,5 @@
 import { dialog } from "electron";
+import { recordZipInstallation } from "./zip-uninstall";
 import { spawn } from "node:child_process";
 import { lstat, mkdtemp, realpath, rm } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -105,6 +106,7 @@ export async function prepareItchZip(downloadedPath?: string) {
       return { ok: false as const, message: "Choose an EXE inside the extracted game folder. Extracted files were kept." };
     }
     keep = true;
+    await recordZipInstallation(root, executable);
     return { ok: true as const, message: "Game extracted. Ready to register in Hydra.", executablePath: resolve(executable), title: basename(source, extname(source)).slice(0, 200) };
   } catch { return { ok: false as const, message: "Could not install this ZIP. Check available disk space, archive integrity and permissions." }; }
   finally { if (destination && !keep) await rm(destination, { recursive: true, force: true }).catch(() => {}); busy = false; }

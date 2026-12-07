@@ -3,7 +3,7 @@ import { ipcMain } from "electron";
 import { getItchDiscovery } from "@main/services/itch-butler/discovery";
 import { checkButlerConnection, getButlerConnectionState } from "@main/services/itch-butler/connection";
 import { runItchOperation, getItchOperationState, cancelItchOperation } from "@main/services/itch-butler/operations";
-import { beginItchLogin, listItchAccounts, forgetItchAccount, listOwnedItchGames, getOwnedItchDetails, listInstalledItchLibrary, lookupCatalogueOwnership } from "@main/services/itch-butler/account";
+import { beginItchLogin, listItchAccounts, forgetItchAccount, listOwnedItchGames, getOwnedItchDetails, listInstalledItchLibrary, lookupCatalogueOwnership, rememberCatalogueGameId } from "@main/services/itch-butler/account";
 import { ScreenshotService } from "@main/services/screenshot";
 import {
   cleanupAchievementSouvenirSync,
@@ -70,6 +70,11 @@ ipcMain.handle("itch:check-butler", (event) => {
 function assertItchSender(event: Electron.IpcMainInvokeEvent) {
   if (!trustedBrowserSender(event) || event.senderFrame !== event.sender.mainFrame) throw new Error("Untrusted itch IPC");
 }
+ipcMain.handle("itch:remember-browser-listing", async event => {
+  assertItchSender(event);
+  const listing = await WindowManager.readEmbeddedItchGameResource();
+  return listing && rememberCatalogueGameId(listing.url, listing.id) ? { ok: true, url: listing.url } : { ok: false, message: "No public game ID found on this page. Open the actual itch.io game listing first." };
+});
 ipcMain.handle("itch:catalogue-ownership", (event, profileId: number, title: unknown, url: unknown) => { assertItchSender(event); return lookupCatalogueOwnership(profileId, title, url); });
 ipcMain.handle("itch:discovery", (event, feed: unknown) => { assertItchSender(event); return getItchDiscovery(feed); });
 ipcMain.handle("itch:connection-state", event => { assertItchSender(event); return getButlerConnectionState(); });

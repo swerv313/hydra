@@ -187,6 +187,7 @@ declare global {
   };
 
   interface Electron {
+    lookupCatalogueOwnership: (profileId: number, title: string, url: string) => Promise<{ ok: boolean; message: string; game: { id: number; installed: boolean } | null }>;
     getItchDiscovery: (feed: string) => Promise<{ ok: boolean; message: string; xml: string }>;
     getItchConnectionState: () => Promise<{ connected: boolean; busy: boolean; message: string }>;
     checkItchButlerConnection: () => Promise<{ ok: boolean; message: string }>;

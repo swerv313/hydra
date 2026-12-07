@@ -72,3 +72,24 @@ test("Free respects access restrictions", async (t) => {
   );
   assert.equal(mock.mock.callCount(), 1);
 });
+
+
+test("tag filters combine with price, platform, genre and pagination", () => {
+  assert.equal(resolveDiscoveryUrl("browse/top-rated/platform-linux/genre-puzzle/price-free/tag-2d/tag-pixel-art?2"),
+    "https://itch.io/games/top-rated/genre-puzzle/price-free/tag-2d/tag-pixel-art/platform-linux.xml?page=2");
+  for (const selector of ["browse/popular/tag-../search","browse/popular/tag-%2fsearch","browse/popular/tag-horror/tag-horror","browse/popular/tag-a/tag-b/tag-c/tag-d/tag-e/tag-f","tags?51","tags?1&x=2","https://other.example/tags"]) {
+    assert.equal(resolveDiscoveryUrl(selector),undefined);
+  }
+  assert.equal(resolveDiscoveryUrl("tags"),"https://itch.io/tags");
+  assert.equal(resolveDiscoveryUrl("tags?21"),"https://itch.io/tags?page=21");
+});
+
+test("directory reads are public HTML only and do not retry restricted responses", async (t) => {
+  const mock = t.mock.method(globalThis,"fetch",async (url: URL, options: RequestInit) => {
+    assert.equal(url.href,"https://itch.io/tags?page=20");
+    assert.equal(options.redirect,"error");
+    return new Response(null,{status:403});
+  });
+  assert.equal((await getItchDiscovery("tags?20")).ok,false);
+  assert.equal(mock.mock.callCount(),1);
+});

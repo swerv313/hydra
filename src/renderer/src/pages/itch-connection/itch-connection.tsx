@@ -12,7 +12,9 @@ function GameCover({ title, cover }: { title: string; cover?: string }) {
 }
 export function ItchConnection() {
   const navigate = useNavigate();
-  const cataloguePage = useLocation().pathname === "/itch-catalogue";
+  const location = useLocation();
+  const cataloguePage = location.pathname === "/itch-catalogue";
+  const reopenListing = (location.state as { reopenListing?: unknown } | null)?.reopenListing;
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "installed" | "not-installed">("all");
   const [sort, setSort] = useState<"recent" | "az" | "za">("recent");
@@ -189,7 +191,7 @@ export function ItchConnection() {
 
   if (cataloguePage) return (
     <div className="itch-connection itch-connection--catalogue">
-      <ItchDiscovery profileId={selected} profileName={profiles.find(profile => profile.id === selected)?.name ?? ""} accountBusy={busy} operation={operation} openConnection={() => navigate("/itch-connection")} verifiedGames={games.flatMap(game => verifiedUrls[game.id] ? [{ url: verifiedUrls[game.id], installed: game.installed }] : [])} openPage={url => navigate("/browser", { state: { url, returnTo: "/itch-catalogue" } })} />
+      <ItchDiscovery reopenListing={typeof reopenListing === "string" ? reopenListing : undefined} profileId={selected} profileName={profiles.find(profile => profile.id === selected)?.name ?? ""} accountBusy={busy} operation={operation} openConnection={() => navigate("/itch-connection")} verifiedGames={games.flatMap(game => verifiedUrls[game.id] ? [{ url: verifiedUrls[game.id], installed: game.installed }] : [])} openPage={url => navigate("/browser", { state: { url, returnTo: "/itch-catalogue" } })} />
     </div>
   );
 

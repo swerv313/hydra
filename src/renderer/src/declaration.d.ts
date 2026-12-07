@@ -187,6 +187,8 @@ declare global {
   };
 
   interface Electron {
+    enableItchBrowserDownload: () => Promise<{ ok: boolean; message: string }>;
+    cancelItchBrowserDownload: () => Promise<void>;
     rememberItchBrowserListing: () => Promise<{ ok: true; url: string } | { ok: false; message: string }>;
     lookupCatalogueOwnership: (profileId: number, title: string, url: string) => Promise<{ ok: boolean; message: string; game: { id: number; installed: boolean; owned: boolean } | null }>;
     getItchDiscovery: (feed: string) => Promise<{ ok: boolean; message: string; xml: string }>;

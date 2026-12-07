@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { splitFeedTitle, canonicalGameUrl } from "./discovery-metadata";
 
-type Entry = ReturnType<typeof splitFeedTitle> & { url: string; description: string; cover?: string };
+type Entry = ReturnType<typeof splitFeedTitle> & { url: string; description: string; cover?: string; creator: string };
 type VerifiedGame = { url: string; installed: boolean };
 function safeUrl(raw: string, image = false) {
   try {
@@ -30,7 +30,7 @@ function parseFeed(xml: string): Entry[] {
     const thumbnail = Array.from(item.getElementsByTagNameNS("*", "thumbnail"))[0]?.getAttribute("url");
     const embedded = raw.match(/<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/i)?.[1];
     const cover = safeUrl(thumbnail ?? embedded ?? "", true);
-    entries.push({ ...splitFeedTitle(title), url, description, cover });
+    entries.push({ ...splitFeedTitle(title), url, description, cover, creator: new URL(url).hostname.replace(/\.itch\.io$/, "") });
   }
   return entries;
 }
@@ -48,9 +48,13 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
+  const [selected, setSelected] = useState<Entry | null>(null);
+  const [sort, setSort] = useState<"feed" | "az" | "za">("feed");
+  const [count, setCount] = useState(24);
+  useEffect(() => setCount(24), [query, genre, platform, price, feed, sort]);
   useEffect(() => {
     let active = true;
-    setLoading(true); setEntries([]); setMessage("");
+    setLoading(true); setEntries([]); setMessage(""); setSelected(null);
     setGenre("all"); setPlatform("all"); setPrice("all");
     void window.electron.getItchDiscovery(feed).then(result => {
       if (!active) return;
@@ -63,39 +67,64 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   const platforms = Array.from(new Set(entries.flatMap(entry => entry.platforms))).sort();
   const owned = useMemo(() => new Map(verifiedGames.map(game => [canonicalGameUrl(game.url), game.installed]).filter(([url]) => Boolean(url)) as [string, boolean][]), [verifiedGames]);
   const visible = useMemo(() => entries.filter(entry =>
-    (entry.title + " " + entry.description).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) &&
+    (entry.title + " " + entry.description + " " + entry.creator + " " + entry.genre).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) &&
     (genre === "all" || entry.genre === genre) &&
     (platform === "all" || entry.platforms.includes(platform)) &&
     (price === "all" || (price === "free" ? entry.price === "Free" : price === "paid" ? entry.price.startsWith("$") : !entry.price))
-  ), [entries, query, genre, platform, price]);
-  return <section className="itch-connection__library">
-    <div className="itch-connection__row"><div><h2>Discover games</h2><p>Recent entries from official itch.io feeds, not a complete marketplace index.</p></div><button className="itch-connection__secondary" onClick={() => openPage("https://itch.io/games")}>Full marketplace</button></div>
-    <div className="itch-connection__filters">
-      <select aria-label="Discovery feed" value={feed} onChange={e => setFeed(e.target.value as typeof feed)}><option value="featured">Featured</option><option value="free">Free games</option><option value="new">New releases</option></select>
-      <input type="search" aria-label="Search feed entries" placeholder="Search this feed…" value={query} onChange={e => setQuery(e.target.value)} />
-      <select aria-label="Genre" value={genre} onChange={e => setGenre(e.target.value)}><option value="all">All genres</option>{genres.map(value => <option key={value} value={value}>{value}</option>)}</select>
-      <select aria-label="Platform" value={platform} onChange={e => setPlatform(e.target.value)}><option value="all">All platforms</option>{platforms.map(value => <option key={value} value={value}>{value}</option>)}</select>
-      <select aria-label="Price" value={price} onChange={e => setPrice(e.target.value)}><option value="all">All prices</option><option value="free">Free</option><option value="paid">Paid</option><option value="unknown">Price not provided</option></select>
-      <button className="itch-connection__secondary" disabled={loading} onClick={() => setRetry(n => n + 1)}>Refresh</button>
+  ).sort((a,b) => sort === "feed" ? 0 : (sort === "az" ? 1 : -1) * a.title.localeCompare(b.title)), [entries, query, genre, platform, price, sort]);
+  const clearFilters = () => { setQuery(""); setGenre("all"); setPlatform("all"); setPrice("all"); setSort("feed"); };
+  const choices = (label: string, value: string, onChange: (value: string) => void, options: { value: string; label: string }[]) =>
+    <fieldset className="itch-discovery__filter-group"><legend>{label}</legend>{options.map(option => <button key={option.value} type="button" className={"hydra-custom-button" + (value === option.value ? "" : " hydra-custom-button--secondary")} aria-pressed={value === option.value} onClick={() => onChange(option.value)}>{option.label}</button>)}</fieldset>;
+  if (selected) {
+    const installed = owned.get(canonicalGameUrl(selected.url));
+    return <section className="itch-connection__library">
+      <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={() => setSelected(null)}>Back to catalogue</button>
+      <article className="itch-connection__panel">
+        <div className="itch-connection__detail-layout"><Cover key={selected.url} entry={selected}/><div className="itch-connection__detail-info">
+          <h1>{selected.title}</h1><p>itch.io creator: {selected.creator}</p>
+          <div className="itch-connection__actions">{[selected.price, selected.discount, selected.genre, ...selected.platforms].filter(Boolean).map((value,index) => <span key={index} className="itch-connection__tag">{value}</span>)}{installed !== undefined && <span className="itch-connection__tag is-installed">{installed ? "Installed" : "Owned"}</span>}</div>
+          <h2>About this game</h2><p>{selected.description || "No description supplied in this feed."}</p>
+          <p>For purchase or claiming, use the official listing. Owned games can be installed from My library.</p>
+          <button type="button" className="hydra-custom-button" onClick={() => openPage(selected.url)}>Open official game page</button>
+        </div></div>
+      </article>
+    </section>;
+  }
+  return <section className="itch-connection__library" aria-label="Native itch.io catalogue">
+    <div className="itch-connection__row"><div><h2>itch.io Catalogue</h2><p>Browse official itch.io feeds directly in Hydra.</p></div><button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={loading} onClick={() => setRetry(n => n + 1)}>Refresh</button></div>
+    <div className="itch-connection__filters"><input type="search" aria-label="Search loaded catalogue entries" placeholder="Search loaded games, creators or genres…" value={query} onChange={e => setQuery(e.target.value)} /><select aria-label="Sort catalogue" value={sort} onChange={e => setSort(e.target.value as typeof sort)}><option value="feed">Feed order</option><option value="az">Title A–Z</option><option value="za">Title Z–A</option></select></div>
+    <nav className="itch-connection__actions" aria-label="Catalogue feeds">{([{id:"featured",label:"Featured"},{id:"free",label:"Free games"},{id:"new",label:"New releases"}] as const).map(item => <button key={item.id} type="button" className={"hydra-custom-button" + (feed === item.id ? "" : " hydra-custom-button--secondary")} aria-pressed={feed === item.id} onClick={() => setFeed(item.id)}>{item.label}</button>)}</nav>
+    <div className="itch-discovery__layout">
+      <aside className="itch-discovery__filters" aria-label="Catalogue filters"><h2>Filters</h2>
+        {choices("Platform",platform,setPlatform,[{value:"all",label:"All platforms"},...platforms.map(value => ({value,label:value}))])}
+        {choices("Price",price,setPrice,[{value:"all",label:"All prices"},{value:"free",label:"Free"},{value:"paid",label:"Paid"},{value:"unknown",label:"Not provided"}])}
+        {choices("Genre",genre,setGenre,[{value:"all",label:"All genres"},...genres.map(value => ({value,label:value}))])}
+        <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={clearFilters}>Clear filters</button>
+      </aside>
+      <div className="itch-discovery__results">
+        {loading && <p role="status">Loading official feed…</p>}
+        {message && <p role="status">{message}</p>}
+        {!loading && <p>{visible.length} of {entries.length} loaded listings · Search and filters apply to this feed, not the entire marketplace.</p>}
+        {!loading && visible.length === 0 && <p>No listings match. Try another feed or clear your filters.</p>}
+        <div className="itch-connection__grid itch-discovery__grid">{visible.slice(0,count).map(entry => {
+          const installed = owned.get(canonicalGameUrl(entry.url));
+          return <article key={entry.url} className="itch-connection__game">
+            <button type="button" className="itch-discovery__cover-button" aria-label={"View " + entry.title} onClick={() => setSelected(entry)}><Cover entry={entry} /></button>
+            <div className="itch-connection__game-content">
+              <h3 title={entry.title}>{entry.title}</h3><p className="itch-discovery__creator">{entry.creator}</p>
+              <div className="itch-connection__actions">
+                {entry.price && <span className="itch-connection__tag">{entry.price}</span>}
+                {entry.discount && <span className="itch-connection__tag">{entry.discount}</span>}
+                {installed !== undefined && <span className="itch-connection__tag is-installed">{installed ? "Installed" : "Owned"}</span>}
+                {entry.genre && <span className="itch-connection__tag">{entry.genre}</span>}
+              </div>
+              <div className="itch-connection__actions">{entry.platforms.map(value => <span key={value} className="itch-connection__tag">{value}</span>)}</div>
+              {entry.description && <p className="itch-discovery__description">{entry.description}</p>}
+              <button type="button" className="hydra-custom-button" onClick={() => setSelected(entry)}>View game</button>
+            </div></article>;
+        })}</div>
+        {count < visible.length && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={() => setCount(n => n + 24)}>Load more ({Math.min(count,visible.length)} of {visible.length})</button>}
+      </div>
     </div>
-    {loading && <p role="status">Loading official feed…</p>}
-    {message && <p role="status">{message}</p>}
-    {!loading && <p>{visible.length} of {entries.length} feed entries. Ownership badges appear only for matching verified owned-game details from this session.</p>}
-    {!loading && entries.length > 0 && visible.length === 0 && <p>No feed entries match these filters.</p>}
-    <div className="itch-connection__grid itch-discovery__grid">{visible.map(entry => {
-      const installed = owned.get(canonicalGameUrl(entry.url));
-      return <article key={entry.url} className="itch-connection__game"><Cover entry={entry} /><div className="itch-connection__game-content">
-        <h3>{entry.title}</h3>
-        <div className="itch-connection__actions">
-          {entry.price && <span className="itch-connection__tag">{entry.price}</span>}
-          {entry.discount && <span className="itch-connection__tag">{entry.discount}</span>}
-          {installed !== undefined && <span className="itch-connection__tag is-installed">{installed ? "Installed" : "Owned"}</span>}
-          {entry.genre && <span className="itch-connection__tag">{entry.genre}</span>}
-        </div>
-        <div className="itch-connection__actions">{entry.platforms.map(value => <span key={value} className="itch-connection__tag">{value}</span>)}</div>
-        {entry.description && <p className="itch-discovery__description">{entry.description}</p>}
-        <button onClick={() => openPage(entry.url)}>View on itch.io</button>
-      </div></article>;
-    })}</div>
   </section>;
 }

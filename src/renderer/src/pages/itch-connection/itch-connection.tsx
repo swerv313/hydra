@@ -10,9 +10,11 @@ function GameCover({ title, cover }: { title: string; cover?: string }) {
   useEffect(() => setFailed(false), [cover]);
   return <div className="itch-connection__game-art">{cover && !failed ? <img src={cover} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} /> : <span aria-hidden="true">{title.slice(0, 2).toUpperCase()}</span>}</div>;
 }
+let lastItchTab: "library" | "discover" = "library";
 export function ItchConnection() {
   const navigate = useNavigate();
-  const [tab, setTab] = useState<"library" | "discover">("library");
+  const [tab, setTab] = useState<"library" | "discover">(lastItchTab);
+  useEffect(() => { lastItchTab = tab; }, [tab]);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "installed" | "not-installed">("all");
   const [sort, setSort] = useState<"recent" | "az" | "za">("recent");
@@ -188,7 +190,7 @@ export function ItchConnection() {
   }
 
   return (
-    <div className="itch-connection">
+    <div className={"itch-connection" + (tab === "discover" ? " itch-connection--catalogue" : "")}>
       <header className="itch-connection__header">
         <div>
           <span className="itch-connection__eyebrow">ITCH.IO INTEGRATION</span>

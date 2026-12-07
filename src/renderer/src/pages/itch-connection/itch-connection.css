@@ -118,3 +118,14 @@
 .itch-discovery__tag-list button { width:100%; text-align:left; justify-content:flex-start; white-space:normal; overflow-wrap:anywhere; }
 .itch-discovery__tag-menu p { font-size:12px; }
 @media (max-height:650px) { .itch-discovery__tag-menu { max-height:36vh; } }
+
+
+/* Custom tag manager overlays the catalogue rather than shrinking its grid. */
+.itch-discovery__catalogue { position:relative; }
+.itch-discovery__custom-manager { position:absolute; z-index:20; top:12px; left:12px; right:12px; width:min(680px,calc(100% - 24px)); max-height:calc(100% - 24px); overflow-y:auto; overscroll-behavior:contain; padding:16px; display:flex; flex-direction:column; gap:12px; background:#211d28; border:1px solid #554767; border-radius:12px; box-shadow:0 16px 40px #000a; }
+.itch-discovery__custom-manager .itch-connection__filters { align-items:center; }
+.itch-discovery__custom-list { display:flex; flex-direction:column; gap:4px; }
+.itch-discovery__custom-list .itch-connection__row { border-top:1px solid #40364c; padding:6px 0; }
+.itch-discovery__custom-list span { min-width:0; overflow-wrap:anywhere; }
+.itch-discovery__tag-menu .itch-discovery__tag-list { flex:1 1 160px; }
+.itch-discovery__tag-menu { max-height:min(440px,50vh); }

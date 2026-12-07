@@ -55,7 +55,7 @@ export function parseOwnedDetails(value: unknown, gameId: number) {
   };
 }
 /** Only return explicitly allowed owned-library metadata. */
-export function parseOwnedPage(value: unknown, offset: number) {
+export function parseOwnedPage(value: unknown, offset: number, installedOnly = false) {
   if (!value || typeof value !== "object") throw new Error("Invalid library response");
   const response = value as { records?: unknown; stale?: unknown };
   if (response.records === null) return { games: [], nextOffset: null, stale: response.stale === true };
@@ -64,11 +64,12 @@ export function parseOwnedPage(value: unknown, offset: number) {
   const games = response.records.flatMap(record => {
     if (!record || typeof record !== "object") return [];
     const r = record as { id?: unknown; title?: unknown; owned?: unknown; installedAt?: unknown; cover?: unknown };
-    if (r.owned !== true || typeof r.id !== "number" || !Number.isSafeInteger(r.id) || r.id <= 0 ||
+    const installed = typeof r.installedAt === "string" && Boolean(r.installedAt) && r.installedAt !== "0001-01-01T00:00:00Z";
+    if ((installedOnly ? !installed : r.owned !== true) || typeof r.id !== "number" || !Number.isSafeInteger(r.id) || r.id <= 0 ||
         typeof r.title !== "string" || !r.title.trim() || seen.has(r.id)) return [];
     seen.add(r.id);
     const cover = safeItchUrl(r.cover, true);
-    return [{ id: r.id, title: r.title.slice(0, 300), ...(cover ? { cover } : {}), installed: typeof r.installedAt === "string" && Boolean(r.installedAt) && r.installedAt !== "0001-01-01T00:00:00Z" }];
+    return [{ id: r.id, title: r.title.slice(0, 300), ...(cover ? { cover } : {}), installed }];
   });
   return { games, nextOffset: response.records.length === LIBRARY_PAGE_SIZE ? offset + response.records.length : null, stale: response.stale === true };
 }
@@ -87,4 +88,31 @@ export function matchCatalogueOwnedGame(value: unknown, gameId: number, expected
   if (!identity) return false;
   try { return catalogueGameIdentity(parseOwnedDetails(value, gameId).url) === identity; }
   catch { return false; }
+}
+
+
+/** itch.io's official client reads this public game-page metadata to locate a game. */
+export function parseCatalogueGameId(html: string): number | undefined {
+  const ids = new Set<number>();
+  // The ID is only a hint: Butler must confirm the canonical URL and ID.
+  for (const match of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const tag = match[0];
+    if (!/\bname\s*=\s*(?:"itch:path"|'itch:path'|itch:path(?=\s|>))/i.test(tag)) continue;
+    const value = /\bcontent\s*=\s*(?:"games\/(\d+)"|'games\/(\d+)'|games\/(\d+)(?=\s|>))/i.exec(tag);
+    const id = Number(value?.[1] ?? value?.[2] ?? value?.[3]);
+    if (Number.isSafeInteger(id) && id > 0) ids.add(id);
+  }
+  return ids.size === 1 ? Array.from(ids)[0] : undefined;
+}
+
+/** Fresh Butler Game metadata uses omitempty for a zero minimum price. */
+export function isPublicFreeGame(value: unknown, gameId: number, expectedUrl?: string): boolean {
+  if (!value || typeof value !== "object") return false;
+  const result = value as { stale?: unknown; game?: Record<string, unknown> };
+  const game = result.game;
+  if (result.stale === true || !game || game.id !== gameId ||
+      typeof game.title !== "string" || !game.title.trim() || !catalogueGameIdentity(game.url) ||
+      game.classification !== "game" || game.type !== "default") return false;
+  if (expectedUrl && catalogueGameIdentity(game.url) !== catalogueGameIdentity(expectedUrl)) return false;
+  return game.minPrice === undefined || game.minPrice === 0;
 }

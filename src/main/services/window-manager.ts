@@ -99,6 +99,28 @@ export class WindowManager {
   private static embeddedBrowserBounds = { x: 0, y: 0, width: 0, height: 0 };
   private static embeddedBrowserError = "";
   private static embeddedBrowserLoading = false;
+  private static itchDownloadUntil = 0;
+  private static itchDownload: Electron.DownloadItem | null = null;
+  private static itchDownloadMessage = "";
+
+  private static isItchDownloadPage(input: string) {
+    try { const url = new URL(input); return url.protocol === "https:" && !url.username && !url.password && !url.port && (url.hostname === "itch.io" || url.hostname.endsWith(".itch.io")); }
+    catch { return false; }
+  }
+
+  public static enableEmbeddedItchDownload() {
+    const contents = this.embeddedBrowserView?.webContents;
+    if (!contents || contents.isDestroyed() || !this.isItchDownloadPage(contents.getURL()) || this.itchDownload) return { ok: false, message: "Open the official itch.io download page first." };
+    this.itchDownloadUntil = Date.now() + 5 * 60 * 1000;
+    this.itchDownloadMessage = "One download enabled for 5 minutes. Click the file download on itch.io, then choose where to save it.";
+    this.notifyEmbeddedBrowserState();
+    return { ok: true, message: this.itchDownloadMessage };
+  }
+  public static cancelEmbeddedItchDownload() {
+    this.itchDownloadUntil = 0;
+    if (this.itchDownload) this.itchDownload.cancel();
+    else { this.itchDownloadMessage = "Download permission cancelled."; this.notifyEmbeddedBrowserState(); }
+  }
 
   private static normalizeEmbeddedBrowserUrl(input: string) {
     if (typeof input !== "string" || input.length > 4096) throw new Error("Invalid website address");
@@ -120,6 +142,9 @@ export class WindowManager {
       canGoBack: c?.navigationHistory.canGoBack() ?? false,
       canGoForward: c?.navigationHistory.canGoForward() ?? false,
       error: this.embeddedBrowserError || undefined,
+      downloadArmed: this.itchDownloadUntil > Date.now(),
+      downloadActive: Boolean(this.itchDownload),
+      downloadMessage: this.itchDownloadMessage || undefined,
     };
   }
 
@@ -145,7 +170,39 @@ export class WindowManager {
       const c = view.webContents;
       c.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
       c.session.setPermissionCheckHandler(() => false);
-      c.session.on("will-download", (event) => event.preventDefault());
+      const browserSession = c.session;
+      const onDownload = (event: Electron.Event, item: Electron.DownloadItem, source: Electron.WebContents) => {
+        const chain = item.getURLChain();
+        const safeChain = chain.length > 0 && chain.every(raw => {
+          try { const u = new URL(raw); return u.protocol === "https:" && !u.username && !u.password && !u.port; } catch { return false; }
+        });
+        if (source !== c || c.isDestroyed() || !this.isItchDownloadPage(c.getURL()) ||
+            Date.now() >= this.itchDownloadUntil || this.itchDownload || !safeChain) {
+          event.preventDefault();
+          return;
+        }
+        this.itchDownloadUntil = 0;
+        this.itchDownload = item;
+        item.setSaveDialogOptions({ title: "Save itch.io game download" });
+        this.itchDownloadMessage = "Choose a destination for the game file. Keep this browser open until the download finishes.";
+        this.notifyEmbeddedBrowserState();
+        item.on("updated", (_event, state) => {
+          if (this.itchDownload !== item) return;
+          const total = item.getTotalBytes();
+          this.itchDownloadMessage = state === "interrupted" ? "Download interrupted." :
+            "Downloading " + (item.getReceivedBytes() / 1048576).toFixed(1) + " MiB" +
+            (total > 0 ? " / " + (total / 1048576).toFixed(1) + " MiB" : "") + "…";
+          this.notifyEmbeddedBrowserState();
+        });
+        item.once("done", (_event, state) => {
+          if (this.itchDownload !== item) return;
+          this.itchDownload = null;
+          this.itchDownloadMessage = state === "completed" ? "Game file downloaded successfully. Extraction and library import are not yet connected." : "Download " + state + ".";
+          this.notifyEmbeddedBrowserState();
+        });
+      };
+      browserSession.on("will-download", onDownload);
+      c.once("destroyed", () => browserSession.removeListener("will-download", onDownload));
       c.setWindowOpenHandler(() => ({ action: "deny" }));
       c.on("did-start-loading", () => {
         this.embeddedBrowserLoading = true;
@@ -225,6 +282,9 @@ export class WindowManager {
   public static closeEmbeddedBrowser() {
     const main = this.mainWindow;
     const view = this.embeddedBrowserView;
+    this.itchDownloadUntil = 0;
+    if (this.itchDownload) { this.itchDownload.cancel(); this.itchDownload = null; }
+    this.itchDownloadMessage = "";
     if (view) {
       if (main && !main.isDestroyed()) main.contentView.removeChildView(view);
       view.webContents.close();

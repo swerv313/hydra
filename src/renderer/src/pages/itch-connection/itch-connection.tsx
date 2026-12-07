@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import "./itch-connection.css";
 import { ItchDiscovery } from "./itch-discovery";
 
@@ -10,11 +10,9 @@ function GameCover({ title, cover }: { title: string; cover?: string }) {
   useEffect(() => setFailed(false), [cover]);
   return <div className="itch-connection__game-art">{cover && !failed ? <img src={cover} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} /> : <span aria-hidden="true">{title.slice(0, 2).toUpperCase()}</span>}</div>;
 }
-let lastItchTab: "library" | "discover" = "library";
 export function ItchConnection() {
   const navigate = useNavigate();
-  const [tab, setTab] = useState<"library" | "discover">(lastItchTab);
-  useEffect(() => { lastItchTab = tab; }, [tab]);
+  const cataloguePage = useLocation().pathname === "/itch-catalogue";
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "installed" | "not-installed">("all");
   const [sort, setSort] = useState<"recent" | "az" | "za">("recent");
@@ -189,22 +187,23 @@ export function ItchConnection() {
     }
   }
 
+  if (cataloguePage) return (
+    <div className="itch-connection itch-connection--catalogue">
+      <ItchDiscovery verifiedGames={games.flatMap(game => verifiedUrls[game.id] ? [{ url: verifiedUrls[game.id], installed: game.installed }] : [])} openPage={url => navigate("/browser", { state: { url, returnTo: "/itch-catalogue" } })} />
+    </div>
+  );
+
   return (
-    <div className={"itch-connection" + (tab === "discover" ? " itch-connection--catalogue" : "")}>
+    <div className="itch-connection">
       <header className="itch-connection__header">
         <div>
           <span className="itch-connection__eyebrow">ITCH.IO INTEGRATION</span>
           <h1>itch.io</h1>
-          <p>Discover games on itch.io and manage your own library in Hydra.</p>
+          <p>Connect your itch.io account and manage your owned games in Hydra.</p>
         </div>
-        <button type="button" className="hydra-custom-button" onClick={() => setTab("discover")}>Browse catalogue</button>
+        <button type="button" className="hydra-custom-button" onClick={() => navigate("/itch-catalogue")}>Browse catalogue</button>
       </header>
-      <nav className="itch-connection__actions" aria-label="itch.io sections">
-        <button aria-pressed={tab === "library"} className={tab === "library" ? "" : "itch-connection__secondary"} onClick={() => setTab("library")}>My library</button>
-        <button aria-pressed={tab === "discover"} className={tab === "discover" ? "" : "itch-connection__secondary"} onClick={() => setTab("discover")}>Catalogue</button>
-      </nav>
-      {tab === "discover" && <ItchDiscovery verifiedGames={games.flatMap(game => verifiedUrls[game.id] ? [{ url: verifiedUrls[game.id], installed: game.installed }] : [])} openPage={url => navigate("/browser", { state: { url, returnTo: "/itch-connection" } })} />}
-      <div hidden={tab !== "library"} className="itch-connection__library">
+      <div className="itch-connection__library">
       <section className="itch-connection__panel" aria-label="Account and connection">
         <div className="itch-connection__row">
           <div>

@@ -177,6 +177,7 @@ const invokeGameArtifactExport = async (
 };
 
 contextBridge.exposeInMainWorld("electron", {
+  rememberItchBrowserListing: () => ipcRenderer.invoke("itch:remember-browser-listing"),
   lookupCatalogueOwnership: (profileId: number, title: string, url: string) => ipcRenderer.invoke("itch:catalogue-ownership", profileId, title, url),
   getItchDiscovery: (feed: string) => ipcRenderer.invoke("itch:discovery", feed),
   getItchConnectionState: () => ipcRenderer.invoke("itch:connection-state"),

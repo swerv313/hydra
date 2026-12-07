@@ -39,7 +39,7 @@ function Cover({ entry }: { entry: Entry }) {
   return <div className="itch-connection__game-art">{entry.cover && !failed ? <img src={entry.cover} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} /> : entry.title.slice(0, 2).toUpperCase()}</div>;
 }
 export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: string) => void; verifiedGames: VerifiedGame[] }) {
-  const [feed, setFeed] = useState<"featured" | "free" | "new">("featured");
+  const [feed, setFeed] = useState("popular");
   const [query, setQuery] = useState("");
   const [genre, setGenre] = useState("all");
   const [platform, setPlatform] = useState("all");
@@ -55,23 +55,22 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   useEffect(() => {
     let active = true;
     setLoading(true); setEntries([]); setMessage(""); setSelected(null);
-    setGenre("all"); setPlatform("all"); setPrice("all");
-    void window.electron.getItchDiscovery(feed).then(result => {
+    const filters = [platform === "all" ? "" : "platform-" + ({ macOS: "osx", HTML5: "web", Web: "web" }[platform] ?? platform.toLowerCase()), price === "all" || price === "unknown" ? "" : "price-" + price, genre === "all" ? "" : "genre-" + genre.toLowerCase().replace(/ /g, "-")].filter(Boolean);
+    const request = feed === "featured" && !filters.length ? "featured" : ["browse", feed === "featured" ? "popular" : feed, ...filters].join("/");
+    void window.electron.getItchDiscovery(request).then(result => {
       if (!active) return;
       if (result.ok) setEntries(parseFeed(result.xml));
       setMessage(result.message);
     }).catch(() => { if (active) setMessage("Could not read the official RSS feed."); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [feed, retry]);
-  const genres = Array.from(new Set(entries.map(entry => entry.genre).filter(Boolean))).sort();
-  const platforms = Array.from(new Set(entries.flatMap(entry => entry.platforms))).sort();
+  }, [feed, retry, platform, price, genre]);
+  const genres = ["Action","Adventure","Card Game","Educational","Fighting","Interactive Fiction","Platformer","Puzzle","Racing","Rhythm","Role Playing","Simulation","Sports","Strategy","Survival","Visual Novel","Other"];
+  const platforms = ["Windows","macOS","Linux","Android","iOS","Web"];
   const owned = useMemo(() => new Map(verifiedGames.map(game => [canonicalGameUrl(game.url), game.installed]).filter(([url]) => Boolean(url)) as [string, boolean][]), [verifiedGames]);
   const visible = useMemo(() => entries.filter(entry =>
     (entry.title + " " + entry.description + " " + entry.creator + " " + entry.genre).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) &&
-    (genre === "all" || entry.genre === genre) &&
-    (platform === "all" || entry.platforms.includes(platform)) &&
-    (price === "all" || (price === "free" ? entry.price === "Free" : price === "paid" ? entry.price.startsWith("$") : !entry.price))
-  ).sort((a,b) => sort === "feed" ? 0 : (sort === "az" ? 1 : -1) * a.title.localeCompare(b.title)), [entries, query, genre, platform, price, sort]);
+    (price !== "unknown" || !entry.price)
+  ).sort((a,b) => sort === "feed" ? 0 : (sort === "az" ? 1 : -1) * a.title.localeCompare(b.title)), [entries, query, price, sort]);
   const clearFilters = () => { setQuery(""); setGenre("all"); setPlatform("all"); setPrice("all"); setSort("feed"); };
   const choices = (label: string, value: string, onChange: (value: string) => void, options: { value: string; label: string }[]) =>
     <fieldset className="itch-discovery__filter-group"><legend>{label}</legend>{options.map(option => <button key={option.value} type="button" className={"hydra-custom-button" + (value === option.value ? "" : " hydra-custom-button--secondary")} aria-pressed={value === option.value} onClick={() => onChange(option.value)}>{option.label}</button>)}</fieldset>;
@@ -93,18 +92,18 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   return <section className="itch-connection__library" aria-label="Native itch.io catalogue">
     <div className="itch-connection__row"><div><h2>itch.io Catalogue</h2><p>Browse official itch.io feeds directly in Hydra.</p></div><button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={loading} onClick={() => setRetry(n => n + 1)}>Refresh</button></div>
     <div className="itch-connection__filters"><input type="search" aria-label="Search loaded catalogue entries" placeholder="Search loaded games, creators or genres…" value={query} onChange={e => setQuery(e.target.value)} /><select aria-label="Sort catalogue" value={sort} onChange={e => setSort(e.target.value as typeof sort)}><option value="feed">Feed order</option><option value="az">Title A–Z</option><option value="za">Title Z–A</option></select></div>
-    <nav className="itch-connection__actions" aria-label="Catalogue feeds">{([{id:"featured",label:"Featured"},{id:"free",label:"Free games"},{id:"new",label:"New releases"}] as const).map(item => <button key={item.id} type="button" className={"hydra-custom-button" + (feed === item.id ? "" : " hydra-custom-button--secondary")} aria-pressed={feed === item.id} onClick={() => setFeed(item.id)}>{item.label}</button>)}</nav>
+    <nav className="itch-connection__actions" aria-label="Catalogue feeds">{([{id:"popular",label:"Popular"},{id:"new-and-popular",label:"New & popular"},{id:"top-rated",label:"Top rated"},{id:"top-sellers",label:"Top sellers"},{id:"most-recent",label:"Most recent"},{id:"featured",label:"Featured"}] as const).map(item => <button key={item.id} type="button" className={"hydra-custom-button" + (feed === item.id ? "" : " hydra-custom-button--secondary")} aria-pressed={feed === item.id} onClick={() => { setFeed(item.id); if (item.id === "featured") { setPlatform("all"); setPrice("all"); setGenre("all"); } }}>{item.label}</button>)}</nav>
     <div className="itch-discovery__layout">
       <aside className="itch-discovery__filters" aria-label="Catalogue filters"><h2>Filters</h2>
         {choices("Platform",platform,setPlatform,[{value:"all",label:"All platforms"},...platforms.map(value => ({value,label:value}))])}
-        {choices("Price",price,setPrice,[{value:"all",label:"All prices"},{value:"free",label:"Free"},{value:"paid",label:"Paid"},{value:"unknown",label:"Not provided"}])}
+        {choices("Price",price,setPrice,[{value:"all",label:"All prices"},{value:"free",label:"Free"},{value:"paid",label:"Paid"},{value:"on-sale",label:"On sale"},{value:"unknown",label:"Not provided"}])}
         {choices("Genre",genre,setGenre,[{value:"all",label:"All genres"},...genres.map(value => ({value,label:value}))])}
         <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={clearFilters}>Clear filters</button>
       </aside>
       <div className="itch-discovery__results">
         {loading && <p role="status">Loading official feed…</p>}
         {message && <p role="status">{message}</p>}
-        {!loading && <p>{visible.length} of {entries.length} loaded listings · Search and filters apply to this feed, not the entire marketplace.</p>}
+        {!loading && <p>{visible.length} of {entries.length} loaded listings · Filters request matching marketplace feeds; text search is limited to returned listings.</p>}
         {!loading && visible.length === 0 && <p>No listings match. Try another feed or clear your filters.</p>}
         <div className="itch-connection__grid itch-discovery__grid">{visible.slice(0,count).map(entry => {
           const installed = owned.get(canonicalGameUrl(entry.url));

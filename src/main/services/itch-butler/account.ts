@@ -230,5 +230,9 @@ export async function lookupCatalogueOwnership(profileId: number, title: unknown
       const installed = Array.isArray(caves.items) && caves.items.some(item => item && typeof item === "object" && (item as {game?: {id?: unknown}}).game?.id === id && (item as {stats?: {installedAt?: unknown}}).stats?.installedAt);
       return { ok: true, message: "", game: { id, installed, owned } };
     });
-  } catch { return { ...empty, ok: false, message: "Availability check failed while " + stage + (listingFailure ? ". " + listingFailure : "") + ". Check Butler and retry." }; }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "";
+    const safe = /^Butler request failed(?: \(RPC -?\d+\))?(?:: (?:access denied|authentication rejected|not found))?$/.test(detail) || detail === "Butler connection interrupted" ? detail : "";
+    return { ...empty, ok: false, message: "Availability check failed while " + stage + (safe ? ". " + safe : "") + (listingFailure ? ". " + listingFailure : "") + ". Check Butler and retry." };
+  }
 }

@@ -99,7 +99,9 @@ export function parseFeed(xml: string, request: string): Entry[] {
           categories.some((tag) => tag.toLowerCase() === genre.toLowerCase()) ||
           parts.includes("genre-" + genre.toLowerCase().replace(/ /g, "-"))
       ) ?? "";
-    const tags = [...new Set(categories)]
+    // The official filtered browse response also identifies the selected tags.
+    const scopedTags = parts.filter(part => /^tag-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(part)).map(part => part.slice(4));
+    const tags = [...new Set([...scopedTags, ...categories])]
       .filter((tag) => tag.toLowerCase() !== metadata.genre.toLowerCase())
       .slice(0, 20);
     entries.push({

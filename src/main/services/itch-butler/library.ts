@@ -25,11 +25,29 @@ export function parseOwnedDetails(value: unknown, gameId: number) {
   if (game.id !== gameId) throw new Error("Game identity mismatch");
   const user = game.user as Record<string, unknown> | undefined;
   const platforms = game.platforms as Record<string, unknown> | undefined;
+  const url = safeItchUrl(game.url);
+  const creator = url ? new URL(url).hostname.match(/^([a-z0-9-]+)\.itch\.io$/i)?.[1] : undefined;
+  const listText = (value: unknown) => Array.isArray(value) ? [...new Set(value.slice(0, 40).map(item => cleanText(item, 100)).filter(Boolean))] : [];
+  const screenshots = Array.isArray(game.screenshots) ? [...new Set(game.screenshots.slice(0, 20).flatMap(item => {
+    const candidate = typeof item === "object" && item !== null ? (item as Record<string, unknown>).url : item;
+    const image = safeItchUrl(candidate, true);
+    return image ? [image] : [];
+  }))] : [];
+  const summary = cleanText(game.shortText, 2000);
+  const fullDescription = cleanText(game.description, 16000);
+  const published = cleanText(game.publishedAt, 64);
   return {
     id: gameId,
     title: cleanText(game.title, 300),
-    description: cleanText(game.shortText, 2000),
+    description: fullDescription || summary,
     developer: cleanText(user?.displayName, 200) || cleanText(user?.username, 200),
+    creatorHandle: creator || "",
+    screenshots,
+    tags: listText(game.tags),
+    genre: cleanText(game.genre, 100),
+    publishedAt: published && Number.isFinite(Date.parse(published)) && !published.startsWith("0001-") ? published : "",
+    version: cleanText(game.version, 100),
+    banner: safeItchUrl(game.bannerUrl, true),
     cover: safeItchUrl(game.stillCoverUrl, true) ?? safeItchUrl(game.coverUrl, true),
     url: safeItchUrl(game.url),
     platforms: ["windows", "linux", "osx"].filter(p => typeof platforms?.[p] === "string" && ["all", "386", "amd64"].includes(platforms[p] as string)),

@@ -68,3 +68,65 @@ test("legacy cache entries survive enrichment and sparser feed refreshes", async
     window.close();
   }
 });
+
+
+test("catalogue migration keeps the old cache until the database transaction commits", async () => {
+  const { loadSavedCatalogue, persistSavedCatalogue, CACHE_KEY } = await import("./discovery-cache.ts");
+  const { window } = new JSDOM("", { url: "https://hydra.test" });
+  global.localStorage = window.localStorage;
+  let snapshot;
+  let failWrite = true;
+  let failRead = false;
+  global.indexedDB = {
+    open() {
+      const request = {};
+      request.result = {
+        close() {},
+        transaction(_store, mode) {
+          const tx = {
+            objectStore() {
+              return {
+                get() {
+                  const result = { result: snapshot };
+                  queueMicrotask(() => failRead ? tx.onabort() : tx.oncomplete());
+                  return result;
+                },
+                put(value) {
+                  queueMicrotask(() => {
+                    if (failWrite) tx.onabort();
+                    else { snapshot = structuredClone(value); tx.oncomplete(); }
+                  });
+                },
+              };
+            },
+          };
+          assert.ok(mode === "readonly" || mode === "readwrite");
+          return tx;
+        },
+      };
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    },
+  };
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify([{title:"Legacy",url:"https://artist.itch.io/game",price:"$0"}]));
+    const loaded = await loadSavedCatalogue();
+    assert.equal(loaded.entries.length,1);
+    assert.equal(loaded.entries[0].price,"Free");
+    assert.equal(await persistSavedCatalogue(loaded.entries),false);
+    assert.ok(localStorage.getItem(CACHE_KEY));
+    failWrite = false;
+    const enriched = {...loaded.entries[0], description:"x".repeat(3000), tags:["Puzzle"], screenshots:["https://img.itch.zone/scene.png"]};
+    assert.equal(await persistSavedCatalogue([enriched]),true);
+    assert.equal(localStorage.getItem(CACHE_KEY),null);
+    const restored = await loadSavedCatalogue();
+    assert.deepEqual(restored.entries,[enriched]);
+    failRead = true;
+    assert.equal((await loadSavedCatalogue()).warning,true);
+    assert.deepEqual(snapshot,[enriched]);
+  } finally {
+    delete global.indexedDB;
+    delete global.localStorage;
+    window.close();
+  }
+});

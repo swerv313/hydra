@@ -34,6 +34,24 @@ function parseFeed(xml: string): Entry[] {
   }
   return entries;
 }
+const CACHE_KEY = "hydra-itch-discovery-v2";
+const MAX_SAVED = 5000;
+function readSaved(): Entry[] {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(CACHE_KEY) || "[]");
+    if (!Array.isArray(raw)) return [];
+    return raw.slice(0, MAX_SAVED).flatMap((item): Entry[] => {
+      if (!item || typeof item !== "object" || typeof item.url !== "string" || typeof item.title !== "string") return [];
+      const url = safeUrl(item.url);
+      if (!url || !item.title.trim()) return [];
+      const str = (value: unknown, max: number) => typeof value === "string" ? value.slice(0, max) : "";
+      return [{ url, title: str(item.title,300), description: str(item.description,500), creator: new URL(url).hostname.replace(/\.itch\.io$/, ""), cover: typeof item.cover === "string" ? safeUrl(item.cover,true) : undefined, price: str(item.price,40), discount: str(item.discount,40), genre: str(item.genre,80), platforms: Array.isArray(item.platforms) ? item.platforms.filter((p: unknown): p is string => typeof p === "string").slice(0,10).map((p: string) => p.slice(0,40)) : [] }];
+    });
+  } catch { return []; }
+}
+function mergeSaved(previous: Entry[], batch: Entry[]) {
+  return Array.from(new Map([...batch, ...previous.filter(old => !batch.some(entry => canonicalGameUrl(entry.url) === canonicalGameUrl(old.url)))].map(entry => [canonicalGameUrl(entry.url),entry])).values()).slice(0,MAX_SAVED);
+}
 function Cover({ entry }: { entry: Entry }) {
   const [failed, setFailed] = useState(false);
   return <div className="itch-connection__game-art">{entry.cover && !failed ? <img src={entry.cover} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} /> : entry.title.slice(0, 2).toUpperCase()}</div>;
@@ -45,6 +63,13 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   const [platform, setPlatform] = useState("all");
   const [price, setPrice] = useState("all");
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [saved, setSaved] = useState<Entry[]>(readSaved);
+  const [savedMode, setSavedMode] = useState(false);
+  const [autoLoad, setAutoLoad] = useState(true);
+  const [autoFailed, setAutoFailed] = useState(false);
+  const sentinel = useRef<HTMLDivElement>(null);
+  const [storageWarning, setStorageWarning] = useState(false);
+  useEffect(() => { try { localStorage.setItem(CACHE_KEY, JSON.stringify(saved)); setStorageWarning(false); } catch { setStorageWarning(true); } }, [saved]);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
@@ -63,13 +88,13 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
     let active = true;
     generation.current++;
     moreBusy.current = false;
-    setLoadingMore(false); setHasMore(false); setPage(1);
+    setLoadingMore(false); setHasMore(false); setPage(1); setAutoFailed(false);
     setLoading(true); setEntries([]); setMessage(""); setSelected(null);
     void window.electron.getItchDiscovery(request).then(result => {
       if (!active) return;
       if (result.ok) {
         const batch = parseFeed(result.xml);
-        setEntries(batch); setHasMore(request !== "featured" && batch.length >= 30);
+        setEntries(batch); setSaved(previous => mergeSaved(previous,batch)); setHasMore(request !== "featured" && batch.length >= 30);
       }
       setMessage(result.message);
     }).catch(() => { if (active) setMessage("Could not read the official RSS feed."); }).finally(() => { if (active) setLoading(false); });
@@ -79,30 +104,48 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   async function loadNextPage() {
     if (loading || moreBusy.current || !hasMore || page >= 100) return;
     const current = generation.current;
-    moreBusy.current = true; setLoadingMore(true); setMessage("");
+    moreBusy.current = true; setLoadingMore(true); setMessage(""); setAutoFailed(false);
     try {
       const result = await window.electron.getItchDiscovery(request + "?" + (page + 1));
       if (current !== generation.current) return;
-      if (!result.ok) { setMessage(result.message); return; }
+      if (!result.ok) { setMessage(result.message); setAutoFailed(true); return; }
       const batch = parseFeed(result.xml);
       const known = new Set(entries.map(entry => canonicalGameUrl(entry.url)));
       const fresh = batch.filter(entry => { const key = canonicalGameUrl(entry.url); if (!key || known.has(key)) return false; known.add(key); return true; });
       setEntries(previous => [...previous, ...fresh]);
+      setSaved(previous => mergeSaved(previous,batch));
       setCount(previous => previous + 30);
       setPage(page + 1);
       setHasMore(batch.length >= 30 && fresh.length > 0 && page + 1 < 100);
       if (!fresh.length) setMessage("No additional unique listings were returned.");
       else if (result.message) setMessage(result.message);
-    } catch { if (current === generation.current) setMessage("Could not load the next page. Try again."); }
+    } catch { if (current === generation.current) { setMessage("Could not load the next page. Try again."); setAutoFailed(true); } }
     finally { if (current === generation.current) { moreBusy.current = false; setLoadingMore(false); } }
   }
   const genres = ["Action","Adventure","Card Game","Educational","Fighting","Interactive Fiction","Platformer","Puzzle","Racing","Rhythm","Role Playing","Simulation","Sports","Strategy","Survival","Visual Novel","Other"];
   const platforms = ["Windows","macOS","Linux","Android","iOS","Web"];
   const owned = useMemo(() => new Map(verifiedGames.map(game => [canonicalGameUrl(game.url), game.installed]).filter(([url]) => Boolean(url)) as [string, boolean][]), [verifiedGames]);
-  const visible = useMemo(() => entries.filter(entry =>
+  const source = savedMode ? saved : entries;
+  const visible = useMemo(() => source.filter(entry =>
     (entry.title + " " + entry.description + " " + entry.creator + " " + entry.genre).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) &&
-    (price !== "unknown" || !entry.price)
-  ).sort((a,b) => sort === "feed" ? 0 : (sort === "az" ? 1 : -1) * a.title.localeCompare(b.title)), [entries, query, price, sort]);
+    (savedMode ? ((genre === "all" || entry.genre === genre) && (platform === "all" || entry.platforms.includes(platform) || (platform === "Web" && entry.platforms.includes("HTML5"))) && (price === "all" || (price === "free" ? entry.price === "Free" : price === "paid" ? entry.price.startsWith("$") : price === "on-sale" ? Boolean(entry.discount) : !entry.price))) : (price !== "unknown" || !entry.price))
+  ).sort((a,b) => sort === "feed" ? 0 : (sort === "az" ? 1 : -1) * a.title.localeCompare(b.title)), [source, query, price, sort, savedMode, genre, platform]);
+  useEffect(() => {
+    if (!autoLoad || autoFailed || loading || loadingMore || selected || !sentinel.current || query.trim()) return;
+    const target = sentinel.current;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) { clearTimeout(timer); return; }
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (count < visible.length) setCount(n => n + 24);
+        else if (!savedMode && hasMore) void loadNextPage();
+      }, 650);
+    }, {rootMargin:"0px 0px 180px 0px"});
+    observer.observe(target);
+    return () => { clearTimeout(timer); observer.disconnect(); };
+  }, [autoLoad, autoFailed, loading, loadingMore, selected, query, count, visible.length, savedMode, hasMore, page, request]);
+  useEffect(() => setCount(24), [savedMode]);
   const clearFilters = () => { setQuery(""); setGenre("all"); setPlatform("all"); setPrice("all"); setSort("feed"); };
   const choices = (label: string, value: string, onChange: (value: string) => void, options: { value: string; label: string }[]) =>
     <fieldset className="itch-discovery__filter-group"><legend>{label}</legend>{options.map(option => <button key={option.value} type="button" className={"hydra-custom-button" + (value === option.value ? "" : " hydra-custom-button--secondary")} aria-pressed={value === option.value} onClick={() => onChange(option.value)}>{option.label}</button>)}</fieldset>;
@@ -123,8 +166,10 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   }
   return <section className="itch-connection__library" aria-label="Native itch.io catalogue">
     <div className="itch-connection__row"><div><h2>itch.io Catalogue</h2><p>Browse official itch.io feeds directly in Hydra.</p></div><button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={loading} onClick={() => setRetry(n => n + 1)}>Refresh</button></div>
-    <div className="itch-connection__filters"><input type="search" aria-label="Search loaded catalogue entries" placeholder="Search loaded games, creators or genres…" value={query} onChange={e => setQuery(e.target.value)} /><select aria-label="Sort catalogue" value={sort} onChange={e => setSort(e.target.value as typeof sort)}><option value="feed">Feed order</option><option value="az">Title A–Z</option><option value="za">Title Z–A</option></select></div>
-    <nav className="itch-connection__actions" aria-label="Catalogue feeds">{([{id:"popular",label:"Popular"},{id:"new-and-popular",label:"New & popular"},{id:"top-rated",label:"Top rated"},{id:"top-sellers",label:"Top sellers"},{id:"most-recent",label:"Most recent"},{id:"featured",label:"Featured"}] as const).map(item => <button key={item.id} type="button" className={"hydra-custom-button" + (feed === item.id ? "" : " hydra-custom-button--secondary")} aria-pressed={feed === item.id} onClick={() => { setFeed(item.id); if (item.id === "featured") { setPlatform("all"); setPrice("all"); setGenre("all"); } }}>{item.label}</button>)}</nav>
+    <div className="itch-connection__filters"><input type="search" aria-label="Search loaded catalogue entries" placeholder="Search games, creators or genres…" value={query} onChange={e => setQuery(e.target.value)} /><select aria-label="Sort catalogue" value={sort} onChange={e => setSort(e.target.value as typeof sort)}><option value="feed">Feed order</option><option value="az">Title A–Z</option><option value="za">Title Z–A</option></select></div>
+    <div className="itch-connection__actions"><button type="button" className={"hydra-custom-button" + (!savedMode ? "" : " hydra-custom-button--secondary")} onClick={() => setSavedMode(false)}>Marketplace</button><button type="button" className={"hydra-custom-button" + (savedMode ? "" : " hydra-custom-button--secondary")} onClick={() => setSavedMode(true)}>Saved catalogue ({saved.length})</button><label><input type="checkbox" checked={autoLoad} onChange={e => setAutoLoad(e.target.checked)}/> Automatically load more</label></div>
+    {storageWarning && <p role="status">Saved catalogue storage is full or unavailable. Current session results are still searchable.</p>}
+    {!savedMode && <nav className="itch-connection__actions" aria-label="Catalogue feeds">{([{id:"popular",label:"Popular"},{id:"new-and-popular",label:"New & popular"},{id:"top-rated",label:"Top rated"},{id:"top-sellers",label:"Top sellers"},{id:"most-recent",label:"Most recent"},{id:"featured",label:"Featured"}] as const).map(item => <button key={item.id} type="button" className={"hydra-custom-button" + (feed === item.id ? "" : " hydra-custom-button--secondary")} aria-pressed={feed === item.id} onClick={() => { setFeed(item.id); if (item.id === "featured") { setPlatform("all"); setPrice("all"); setGenre("all"); } }}>{item.label}</button>)}</nav>}
     <div className="itch-discovery__layout">
       <aside className="itch-discovery__filters" aria-label="Catalogue filters"><h2>Filters</h2>
         {choices("Platform",platform,setPlatform,[{value:"all",label:"All platforms"},...platforms.map(value => ({value,label:value}))])}
@@ -135,7 +180,7 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
       <div className="itch-discovery__results">
         {loading && <p role="status">Loading official feed…</p>}
         {message && <p role="status">{message}</p>}
-        {!loading && <p>{visible.length} of {entries.length} loaded listings · Page {page} · Search covers loaded listings; load more to expand results.</p>}
+        {(!loading || savedMode) && <p>{visible.length} of {source.length} {savedMode ? "saved listings · Search covers previously retrieved games, not all of itch.io." : "loaded listings · Page " + page + " · Search covers loaded listings."}</p>}
         {!loading && visible.length === 0 && <p>No loaded listings match. Load another marketplace page if available, or change filters.</p>}
         <div className="itch-connection__grid itch-discovery__grid">{visible.slice(0,count).map(entry => {
           const installed = owned.get(canonicalGameUrl(entry.url));
@@ -155,7 +200,8 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
             </div></article>;
         })}</div>
         {count < visible.length && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={() => setCount(n => n + 24)}>Show more loaded games ({Math.min(count,visible.length)} of {visible.length})</button>}
-        {!loading && hasMore && <button type="button" className="hydra-custom-button" disabled={loadingMore} onClick={() => void loadNextPage()}>{loadingMore ? "Fetching more games…" : "Load next marketplace page"}</button>}
+        {!savedMode && !loading && hasMore && <button type="button" className="hydra-custom-button" disabled={loadingMore} onClick={() => void loadNextPage()}>{loadingMore ? "Fetching more games…" : "Load next marketplace page"}</button>}
+        <div ref={sentinel} aria-hidden="true" style={{height:1}} />
       </div>
     </div>
   </section>;

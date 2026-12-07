@@ -3,7 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { canonicalGameUrl, genres } from "./discovery-metadata";
 
-import { CACHE_KEY, mergeSaved, readSaved } from "./discovery-cache";
+import { loadSavedCatalogue, mergeSaved, persistSavedCatalogue } from "./discovery-cache";
 import { parseFeed, type Entry } from "./discovery-feed";
 
 type VerifiedGame = { url: string; installed: boolean };
@@ -28,7 +28,8 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   const [platform, setPlatform] = useState(initial.current?.platform ?? "all");
   const [price, setPrice] = useState(initial.current?.price ?? "all");
   const [entries, setEntries] = useState<Entry[]>(initial.current?.entries ?? []);
-  const [saved, setSaved] = useState<Entry[]>(readSaved);
+  const [saved, setSaved] = useState<Entry[]>([]);
+  const [savedReady, setSavedReady] = useState(false);
   const [savedMode, setSavedMode] = useState(initial.current?.savedMode ?? false);
   const [autoLoad, setAutoLoad] = useState(initial.current?.autoLoad ?? true);
   const [autoFailed, setAutoFailed] = useState(false);
@@ -36,7 +37,22 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   const gridRef = useRef<HTMLDivElement>(null);
   const [gridWidth,setGridWidth] = useState(initial.current?.gridWidth ?? 0);
   const [storageWarning, setStorageWarning] = useState(false);
-  useEffect(() => { try { localStorage.setItem(CACHE_KEY, JSON.stringify(saved)); setStorageWarning(false); } catch { setStorageWarning(true); } }, [saved]);
+  useEffect(() => {
+    let active = true;
+    void loadSavedCatalogue().then(result => {
+      if (!active) return;
+      setSaved(previous => mergeSaved(result.entries, previous));
+      setStorageWarning(result.warning);
+      setSavedReady(true);
+    });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    if (!savedReady) return;
+    let active = true;
+    void persistSavedCatalogue(saved).then(ok => { if (active) setStorageWarning(!ok); });
+    return () => { active = false; };
+  }, [saved, savedReady]);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(!initial.current);
   const [loadedRequest,setLoadedRequest] = useState(initial.current?.request ?? "");
@@ -201,9 +217,9 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   }
   return <section className="itch-connection__library itch-discovery__catalogue" aria-label="Native itch.io catalogue">
     <div className="itch-connection__row"><div><h2>itch.io Catalogue</h2><p>Browse official itch.io feeds directly in Hydra.</p></div><button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={loading} onClick={() => setRetry(n => n + 1)}>Refresh</button></div>
-    <div className="itch-connection__filters"><input type="search" aria-label="Search loaded catalogue entries" placeholder="Search games, creators or genres…" value={query} onChange={e => setQuery(e.target.value)} /><button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={!query.trim()} onClick={() => openPage("https://itch.io/search?" + new URLSearchParams({ q: query.trim() }))}>Search all of itch.io</button><select aria-label="Sort catalogue" value={sort} onChange={e => setSort(e.target.value as typeof sort)}><option value="feed">Feed order</option><option value="az">Title A–Z</option><option value="za">Title Z–A</option></select></div>
-    <div className="itch-connection__actions"><button type="button" className={"hydra-custom-button" + (!savedMode ? "" : " hydra-custom-button--secondary")} onClick={() => setSavedMode(false)}>Marketplace</button><button type="button" className={"hydra-custom-button" + (savedMode ? "" : " hydra-custom-button--secondary")} onClick={() => setSavedMode(true)}>Saved catalogue ({saved.length})</button><label><input type="checkbox" checked={autoLoad} onChange={e => { if (!e.target.checked) setCount(visible.length); setAutoLoad(e.target.checked); }}/> Automatically load more</label></div>
-    {storageWarning && <p role="status">Saved catalogue storage is full or unavailable. Current session results are still searchable.</p>}
+    <div className="itch-connection__filters"><input type="search" aria-label="Search loaded catalogue entries" placeholder="Search games, creators or genres…" value={query} onChange={e => setQuery(e.target.value)} /><button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={!query.trim()} onClick={() => openPage("https://itch.io/search?" + new URLSearchParams({ q: query.trim() }))}>Search itch.io in browser</button><select aria-label="Sort catalogue" value={sort} onChange={e => setSort(e.target.value as typeof sort)}><option value="feed">Feed order</option><option value="az">Title A–Z</option><option value="za">Title Z–A</option></select></div>
+    <div className="itch-connection__actions"><button type="button" className={"hydra-custom-button" + (!savedMode ? "" : " hydra-custom-button--secondary")} onClick={() => setSavedMode(false)}>Marketplace</button><button type="button" className={"hydra-custom-button" + (savedMode ? "" : " hydra-custom-button--secondary")} onClick={() => setSavedMode(true)}>Saved catalogue ({savedReady ? saved.length : "loading…"})</button><label><input type="checkbox" checked={autoLoad} onChange={e => { if (!e.target.checked) setCount(visible.length); setAutoLoad(e.target.checked); }}/> Automatically load more</label></div>
+    {storageWarning && <p role="status">Saved catalogue storage is unavailable. Current session results are searchable, but new entries may not survive a restart.</p>}
     {!savedMode && <nav className="itch-connection__actions" aria-label="Catalogue feeds">{([{id:"popular",label:"Popular"},{id:"new-and-popular",label:"New & popular"},{id:"top-rated",label:"Top rated"},{id:"top-sellers",label:"Top sellers"},{id:"most-recent",label:"Most recent"},{id:"new",label:"New uploads"},{id:"featured",label:"Featured"}] as const).map(item => <button key={item.id} type="button" className={"hydra-custom-button" + (feed === item.id ? "" : " hydra-custom-button--secondary")} aria-pressed={feed === item.id} onClick={() => { setFeed(item.id); if (item.id === "featured" || item.id === "new") { setPlatform("all"); setPrice("all"); setGenre("all"); } }}>{item.label}</button>)}</nav>}
     <div className="itch-discovery__layout">
       <aside className="itch-discovery__filters" aria-label="Catalogue filters"><h2>Filters</h2>
@@ -213,7 +229,8 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
         <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={clearFilters}>Clear filters</button>
       </aside>
       <div className="itch-discovery__results">
-        {loading && <p role="status">Loading official feed…</p>}
+        {savedMode && !savedReady && <p role="status">Restoring saved catalogue…</p>}
+        {loading && !savedMode && <p role="status">Loading official feed…</p>}
         {message && <p role="status">{message}</p>}
         {(!loading || savedMode) && <p>{visible.length} of {source.length} {savedMode ? "saved listings · Search covers previously retrieved games, not all of itch.io." : "loaded listings · Page " + page + " · Search covers loaded listings."}</p>}
         {!loading && visible.length === 0 && <p>No loaded listings match. Load another marketplace page if available, or change filters.</p>}

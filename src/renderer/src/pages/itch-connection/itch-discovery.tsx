@@ -53,7 +53,7 @@ function Cover({ entry }: { entry: Entry }) {
   const [failed, setFailed] = useState(false);
   return <div className="itch-connection__game-art">{entry.cover && !failed ? <img src={entry.cover} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} /> : entry.title.slice(0, 2).toUpperCase()}</div>;
 }
-export function ItchDiscovery({ openPage, verifiedGames, profileId, profileName, accountBusy, operation, openConnection }: { openPage: (url: string) => void; verifiedGames: VerifiedGame[]; profileId: number | null; profileName: string; accountBusy: boolean; operation: { busy: boolean; phase: string; progress: number; bps: number; eta: number; cancellable: boolean }; openConnection: () => void }) {
+export function ItchDiscovery({ openPage, verifiedGames, profileId, profileName, accountBusy, operation, openConnection, reopenListing }: { openPage: (url: string) => void; verifiedGames: VerifiedGame[]; profileId: number | null; profileName: string; accountBusy: boolean; operation: { busy: boolean; phase: string; progress: number; bps: number; eta: number; cancellable: boolean }; openConnection: () => void; reopenListing?: string }) {
   const initial = useRef(catalogueSession);
   const scrollTop = useRef(initial.current?.scrollTop ?? 0);
   const restoringScroll = useRef(true);
@@ -198,6 +198,14 @@ export function ItchDiscovery({ openPage, verifiedGames, profileId, profileName,
   const [loadedRequest,setLoadedRequest] = useState(initial.current?.request ?? "");
   const [retry, setRetry] = useState(0);
   const [selected, setSelected] = useState<Entry | null>(null);
+  const restoredListing = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!reopenListing || restoredListing.current === reopenListing || loading) return;
+    const identity = canonicalGameUrl(reopenListing);
+    if (!identity) return;
+    const entry = [...entries,...saved].find(item => canonicalGameUrl(item.url) === identity);
+    if (entry) { restoredListing.current = reopenListing; setSelected(entry); }
+  }, [reopenListing, entries, saved, loading]);
   const [sort, setSort] = useState<"feed" | "az" | "za">(initial.current?.sort ?? "feed");
   const [count, setCount] = useState(initial.current?.count ?? 24);
   const [page, setPage] = useState(initial.current?.page ?? 1);

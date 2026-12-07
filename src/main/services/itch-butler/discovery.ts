@@ -4,7 +4,29 @@ const FEEDS = {
   free: "https://itch.io/games/price-free.xml",
   new: "https://itch.io/feed/new.xml",
 } as const;
-type Feed = keyof typeof FEEDS;
+type Feed = string;
+const sorts = ["popular", "new-and-popular", "top-rated", "top-sellers", "most-recent"];
+const platforms = ["windows", "osx", "linux", "android", "ios", "web"];
+const genres = ["action","adventure","card-game","educational","fighting","interactive-fiction","platformer","puzzle","racing","rhythm","role-playing","simulation","sports","strategy","survival","visual-novel","other"];
+const prices = ["free", "paid", "on-sale"];
+export function resolveDiscoveryUrl(feed: unknown): string | undefined {
+  if (typeof feed === "string" && Object.prototype.hasOwnProperty.call(FEEDS, feed)) return FEEDS[feed as keyof typeof FEEDS];
+  if (typeof feed !== "string" || feed.length > 160) return;
+  const parts = feed.split("/");
+  if (parts.shift() !== "browse") return;
+  const sort = parts.shift();
+  if (!sort || !sorts.includes(sort)) return;
+  const seen = new Set<string>();
+  const filters: string[] = [];
+  for (const part of parts) {
+    const match = /^(platform|genre|price)-([a-z-]+)$/.exec(part);
+    if (!match || seen.has(match[1])) return;
+    const allowed = match[1] === "platform" ? platforms : match[1] === "genre" ? genres : prices;
+    if (!allowed.includes(match[2])) return;
+    seen.add(match[1]); filters.push(part);
+  }
+  return "https://itch.io/games" + [sort === "popular" ? "" : sort, ...filters].filter(Boolean).map(part => "/" + part).join("") + ".xml";
+}
 const cache = new Map<Feed, { xml: string; time: number }>();
 const pending = new Map<Feed, Promise<string>>();
 const LIMIT = 2 * 1024 * 1024;
@@ -13,7 +35,7 @@ async function fetchFeed(feed: Feed) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   try {
-    const response = await fetch(FEEDS[feed], { redirect: "error", signal: controller.signal, headers: { Accept: "application/rss+xml, application/xml, text/xml" } });
+    const response = await fetch(feed, { redirect: "error", signal: controller.signal, headers: { Accept: "application/rss+xml, application/xml, text/xml" } });
     if (!response.ok || !response.body) throw new Error("Feed unavailable");
     if (Number(response.headers.get("content-length") ?? 0) > LIMIT) throw new Error("Feed too large");
     const reader = response.body.getReader();
@@ -30,18 +52,20 @@ async function fetchFeed(feed: Feed) {
     } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
     const xml = Buffer.concat(chunks).toString("utf8");
     if (!/<rss(?:\s|>)/i.test(xml) || /<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error("Invalid RSS");
+    if (cache.size >= 64) cache.delete(cache.keys().next().value!);
     cache.set(feed, { xml, time: Date.now() });
     return xml;
   } finally { clearTimeout(timer); }
 }
 export async function getItchDiscovery(feed: unknown) {
-  if (typeof feed !== "string" || !Object.prototype.hasOwnProperty.call(FEEDS, feed)) return { ok: false, message: "Invalid discovery feed.", xml: "" };
-  const key = feed as Feed;
+  const key = resolveDiscoveryUrl(feed);
+  if (!key) return { ok: false, message: "Invalid discovery feed.", xml: "" };
   const cached = cache.get(key);
   if (cached && Date.now() - cached.time < 600000) return { ok: true, message: "", xml: cached.xml };
   try {
     let request = pending.get(key);
     if (!request) {
+      if (pending.size >= 3) return { ok: false, message: "Discovery is busy. Try again shortly.", xml: "" };
       request = fetchFeed(key).finally(() => pending.delete(key));
       pending.set(key, request);
     }

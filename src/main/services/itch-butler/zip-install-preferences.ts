@@ -1,9 +1,7 @@
-import { app } from "electron";
 import { randomUUID } from "node:crypto";
 import { lstat, readFile, realpath, writeFile, rename, unlink } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
+import { isAbsolute, relative } from "node:path";
 
-const preferencePath = () => join(app.getPath("userData"), "itch-zip-install-preference.json");
 export async function validateInstallParent(value: unknown): Promise<string | undefined> {
   if (typeof value !== "string" || !isAbsolute(value) || value.length > 4096) return undefined;
   try {
@@ -15,9 +13,8 @@ export async function validateInstallParent(value: unknown): Promise<string | un
   } catch { return undefined; }
 }
 
-export async function readInstallParent() {
+export async function readInstallParent(file: string) {
   try {
-    const file = preferencePath();
     const info = await lstat(file);
     if (!info.isFile() || info.isSymbolicLink() || info.size > 16384) return undefined;
     const data = JSON.parse(await readFile(file,"utf8")) as {version?:unknown;parent?:unknown};
@@ -26,8 +23,7 @@ export async function readInstallParent() {
   } catch { return undefined; }
 }
 
-export async function rememberInstallParent(parent: string) {
-  const file = preferencePath();
+export async function rememberInstallParent(file: string, parent: string) {
   const temp = file + "." + randomUUID() + ".tmp";
   try {
     const valid = await validateInstallParent(parent);

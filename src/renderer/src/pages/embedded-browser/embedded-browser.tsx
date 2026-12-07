@@ -12,7 +12,8 @@ export function EmbeddedBrowser() {
   const navigate = useNavigate();
   const location = useLocation();
   const listingUrl = (location.state as { url?: unknown } | null)?.url;
-  const returnTo = (location.state as { returnTo?: unknown } | null)?.returnTo === "/itch-connection" ? "/itch-connection" : "/external-games";
+  const requestedReturn = (location.state as { returnTo?: unknown } | null)?.returnTo;
+  const returnTo = requestedReturn === "/itch-connection" || requestedReturn === "/itch-catalogue" ? requestedReturn : "/external-games";
   const initialUrl = typeof listingUrl === "string" ? listingUrl : "https://itch.io";
   const viewport = useRef<HTMLDivElement>(null);
   const [address, setAddress] = useState(initialUrl);

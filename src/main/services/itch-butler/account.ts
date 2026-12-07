@@ -131,6 +131,17 @@ export async function listInstalledItchLibrary(preferredProfile: unknown) {
 }
 
 
+// A bounded, session-only hint cache. All IDs are verified against fresh Butler metadata.
+const listingIdHints = new Map<string, number>();
+export function rememberCatalogueGameId(url: unknown, id: unknown): boolean {
+  const identity = catalogueGameIdentity(url);
+  if (!identity || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) return false;
+  listingIdHints.delete(identity);
+  listingIdHints.set(identity, id);
+  if (listingIdHints.size > 128) listingIdHints.delete(listingIdHints.keys().next().value!);
+  return true;
+}
+
 /** Read only a user-selected, canonical public listing. No redirects or credentials. */
 async function resolvePublicGameId(identity: string) {
   const controller = new AbortController();
@@ -168,10 +179,10 @@ export async function lookupCatalogueOwnership(profileId: number, title: unknown
       title.length > 300 || !identity || exchanging || !isButlerSelected()) {
     return { ...empty, ok: false, message: "Select a signed-in account and a valid game listing." };
   }
-  let id: number | undefined;
+  let id = listingIdHints.get(identity);
   let stage = "connecting to Butler";
   let listingFailure = "";
-  try { id = await resolvePublicGameId(identity); } catch (error) {
+  try { if (!id) id = await resolvePublicGameId(identity); } catch (error) {
     const detail = error instanceof Error ? error.message : "";
     listingFailure = /^(Listing HTTP \d{3}|Listing body unavailable or too large|Listing has no valid itch:path game ID|Listing too large)$/.test(detail) ? detail : "Public listing request failed or timed out";
   }
@@ -201,7 +212,11 @@ export async function lookupCatalogueOwnership(profileId: number, title: unknown
       if (!id) return { ...empty, ok: false, message: "Could not resolve the game ID: " + (listingFailure || "No matching game record") + ". Open the official listing or try again." };
       stage = "fetching game metadata (ID " + id + ")";
       const details = await session.call("Fetch.Game", { gameId: id, fresh: true });
-      if (!matchCatalogueOwnedGame(details, id, identity)) return { ...empty, ok: false, message: "Game identity could not be verified." };
+      if (!matchCatalogueOwnedGame(details, id, identity)) {
+        listingIdHints.delete(identity);
+        return { ...empty, ok: false, message: "Butler could not verify the canonical game identity (ID " + id + ")." };
+      }
+      rememberCatalogueGameId(identity, id);
       const free = isPublicFreeGame(details, id, identity);
       let owned = false;
       if (!free) {

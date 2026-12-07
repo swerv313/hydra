@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { splitFeedTitle, canonicalGameUrl } from "./discovery-metadata";
 
@@ -50,7 +51,13 @@ function readSaved(): Entry[] {
   } catch { return []; }
 }
 function mergeSaved(previous: Entry[], batch: Entry[]) {
-  return Array.from(new Map([...batch, ...previous.filter(old => !batch.some(entry => canonicalGameUrl(entry.url) === canonicalGameUrl(old.url)))].map(entry => [canonicalGameUrl(entry.url),entry])).values()).slice(0,MAX_SAVED);
+  const unique = new Map<string, Entry>();
+  for (const entry of [...batch, ...previous]) {
+    const key = canonicalGameUrl(entry.url);
+    if (key && !unique.has(key)) unique.set(key,entry);
+    if (unique.size >= MAX_SAVED) break;
+  }
+  return Array.from(unique.values());
 }
 function Cover({ entry }: { entry: Entry }) {
   const [failed, setFailed] = useState(false);
@@ -68,6 +75,8 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
   const [autoLoad, setAutoLoad] = useState(true);
   const [autoFailed, setAutoFailed] = useState(false);
   const sentinel = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [gridWidth,setGridWidth] = useState(0);
   const [storageWarning, setStorageWarning] = useState(false);
   useEffect(() => { try { localStorage.setItem(CACHE_KEY, JSON.stringify(saved)); setStorageWarning(false); } catch { setStorageWarning(true); } }, [saved]);
   const [message, setMessage] = useState("");
@@ -141,11 +150,30 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
         if (count < visible.length) setCount(n => n + 24);
         else if (!savedMode && hasMore) void loadNextPage();
       }, 650);
-    }, {rootMargin:"0px 0px 180px 0px"});
+    }, {root:gridRef.current,rootMargin:"0px 0px 180px 0px"});
     observer.observe(target);
     return () => { clearTimeout(timer); observer.disconnect(); };
   }, [autoLoad, autoFailed, loading, loadingMore, selected, query, count, visible.length, savedMode, hasMore, page, request]);
   useEffect(() => setCount(24), [savedMode]);
+  const shown = Math.min(count,visible.length);
+  const columns = Math.max(1, Math.floor((gridWidth + 12) / 202));
+  const cardWidth = Math.max(190,(gridWidth - (columns-1)*12)/columns);
+  const rowHeight = Math.ceil(cardWidth*250/315)+230;
+  useEffect(() => {
+    const node = gridRef.current;
+    if (!node) return;
+    const observer = new ResizeObserver(() => setGridWidth(node.clientWidth));
+    observer.observe(node); setGridWidth(node.clientWidth);
+    return () => observer.disconnect();
+  }, [selected]);
+  const virtualizer = useVirtualizer({
+    count: Math.ceil(shown/columns),
+    getScrollElement: () => gridRef.current,
+    estimateSize: () => rowHeight,
+    overscan: 3,
+  });
+  useEffect(() => { virtualizer.measure(); }, [columns,rowHeight,virtualizer]);
+  useEffect(() => { gridRef.current?.scrollTo({top:0}); }, [request,query,sort,savedMode]);
   const clearFilters = () => { setQuery(""); setGenre("all"); setPlatform("all"); setPrice("all"); setSort("feed"); };
   const choices = (label: string, value: string, onChange: (value: string) => void, options: { value: string; label: string }[]) =>
     <fieldset className="itch-discovery__filter-group"><legend>{label}</legend>{options.map(option => <button key={option.value} type="button" className={"hydra-custom-button" + (value === option.value ? "" : " hydra-custom-button--secondary")} aria-pressed={value === option.value} onClick={() => onChange(option.value)}>{option.label}</button>)}</fieldset>;
@@ -182,7 +210,8 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
         {message && <p role="status">{message}</p>}
         {(!loading || savedMode) && <p>{visible.length} of {source.length} {savedMode ? "saved listings · Search covers previously retrieved games, not all of itch.io." : "loaded listings · Page " + page + " · Search covers loaded listings."}</p>}
         {!loading && visible.length === 0 && <p>No loaded listings match. Load another marketplace page if available, or change filters.</p>}
-        <div className="itch-connection__grid itch-discovery__grid">{visible.slice(0,count).map(entry => {
+        <div ref={gridRef} className="itch-discovery__virtual-scroll" aria-label="Game results">
+          <div style={{height:virtualizer.getTotalSize(),position:"relative"}}>{virtualizer.getVirtualItems().map(row => <div key={row.key} className="itch-discovery__virtual-row" data-index={row.index} ref={virtualizer.measureElement} style={{position:"absolute",top:0,left:0,width:"100%",transform:"translateY(" + row.start + "px)",gridTemplateColumns:"repeat(" + columns + ", minmax(0,1fr))"}}>{visible.slice(row.index*columns,Math.min(shown,(row.index+1)*columns)).map(entry => {
           const installed = owned.get(canonicalGameUrl(entry.url));
           return <article key={entry.url} className="itch-connection__game">
             <button type="button" className="itch-discovery__cover-button" aria-label={"View " + entry.title} onClick={() => setSelected(entry)}><Cover entry={entry} /></button>
@@ -198,10 +227,11 @@ export function ItchDiscovery({ openPage, verifiedGames }: { openPage: (url: str
               {entry.description && <p className="itch-discovery__description">{entry.description}</p>}
               <button type="button" className="hydra-custom-button" onClick={() => setSelected(entry)}>View game</button>
             </div></article>;
-        })}</div>
+        })}</div>)}</div>
+        <div ref={sentinel} aria-hidden="true" style={{height:1}} />
+        </div>
         {count < visible.length && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={() => setCount(n => n + 24)}>Show more loaded games ({Math.min(count,visible.length)} of {visible.length})</button>}
         {!savedMode && !loading && hasMore && <button type="button" className="hydra-custom-button" disabled={loadingMore} onClick={() => void loadNextPage()}>{loadingMore ? "Fetching more games…" : "Load next marketplace page"}</button>}
-        <div ref={sentinel} aria-hidden="true" style={{height:1}} />
       </div>
     </div>
   </section>;

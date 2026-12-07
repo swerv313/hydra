@@ -177,6 +177,8 @@ const invokeGameArtifactExport = async (
 };
 
 contextBridge.exposeInMainWorld("electron", {
+  prepareDownloadedItchZip: () => ipcRenderer.invoke("itch:prepare-downloaded-zip"),
+  importItchZip: () => ipcRenderer.invoke("itch:import-zip"),
   enableItchBrowserDownload: () => ipcRenderer.invoke("itch:enable-browser-download"),
   cancelItchBrowserDownload: () => ipcRenderer.invoke("itch:cancel-browser-download"),
   rememberItchBrowserListing: () => ipcRenderer.invoke("itch:remember-browser-listing"),

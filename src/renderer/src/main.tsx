@@ -147,6 +147,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
                   <Route path="/external-games" element={<ExternalGames />} />
                   <Route path="/browser" element={<EmbeddedBrowser />} />
                   <Route path="/itch-connection" element={<ItchConnection />} />
+                  <Route path="/itch-catalogue" element={<ItchConnection />} />
                   <Route path="/library" element={<Library />} />
                   <Route path="/downloads" element={<Downloads />} />
                   <Route

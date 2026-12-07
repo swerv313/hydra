@@ -48,6 +48,7 @@ import {
   addSteamGridDbCacheControl,
   isSteamGridDbArtworkRequest,
 } from "./steam-grid-db-cache";
+import { prepareItchZip } from "./itch-butler/zip-install";
 import { getRetroAchievementsConnectionWindowLayout } from "./retroachievements-connection-window-layout";
 import { resolveSocialWindowBounds } from "./social-window-bounds";
 import {
@@ -102,6 +103,14 @@ export class WindowManager {
   private static itchDownloadUntil = 0;
   private static itchDownload: Electron.DownloadItem | null = null;
   private static itchDownloadMessage = "";
+  private static completedItchZip: string | undefined;
+  public static async prepareDownloadedItchZip() {
+    if (this.itchDownload || !this.completedItchZip) return { ok: false as const, message: "Download a ZIP game first." };
+    const result = await prepareItchZip(this.completedItchZip);
+    if (result.ok) this.completedItchZip = undefined;
+    this.notifyEmbeddedBrowserState();
+    return result;
+  }
 
   private static isItchDownloadPage(input: string) {
     try { const url = new URL(input); return url.protocol === "https:" && !url.username && !url.password && !url.port && (url.hostname === "itch.io" || url.hostname.endsWith(".itch.io")); }
@@ -144,6 +153,7 @@ export class WindowManager {
       error: this.embeddedBrowserError || undefined,
       downloadArmed: this.itchDownloadUntil > Date.now(),
       downloadActive: Boolean(this.itchDownload),
+      downloadedZipReady: Boolean(this.completedItchZip),
       downloadMessage: this.itchDownloadMessage || undefined,
     };
   }
@@ -183,6 +193,7 @@ export class WindowManager {
         }
         this.itchDownloadUntil = 0;
         this.itchDownload = item;
+        this.completedItchZip = undefined;
         item.setSaveDialogOptions({ title: "Save itch.io game download" });
         this.itchDownloadMessage = "Choose a destination for the game file. Keep this browser open until the download finishes.";
         this.notifyEmbeddedBrowserState();
@@ -197,7 +208,9 @@ export class WindowManager {
         item.once("done", (_event, state) => {
           if (this.itchDownload !== item) return;
           this.itchDownload = null;
-          this.itchDownloadMessage = state === "completed" ? "Game file downloaded successfully. Extraction and library import are not yet connected." : "Download " + state + ".";
+          const saved = state === "completed" ? item.getSavePath() : "";
+          this.completedItchZip = saved && path.extname(saved).toLowerCase() === ".zip" ? saved : undefined;
+          this.itchDownloadMessage = state === "completed" ? (this.completedItchZip ? "ZIP downloaded. Click Install downloaded ZIP to extract and add it to your library." : "File downloaded. Automatic installation currently supports ZIP archives only.") : "Download " + state + ".";
           this.notifyEmbeddedBrowserState();
         });
       };

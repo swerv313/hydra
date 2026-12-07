@@ -1,6 +1,6 @@
 import { shell } from "electron";
 import { accountRequest, isButlerSelected, ownedGamesRequest, withButlerSession, validateProfile, getButlerConnectionState } from "./connection";
-import { LIBRARY_PAGE_SIZE, validLibraryRequest, parseOwnedPage, parseOwnedDetails, catalogueGameIdentity, matchCatalogueOwnedGame } from "./library";
+import { LIBRARY_PAGE_SIZE, validLibraryRequest, parseOwnedPage, parseOwnedDetails, catalogueGameIdentity, matchCatalogueOwnedGame, parseCatalogueGameId, isPublicFreeGame } from "./library";
 import { CLIENT_ID, createLogin, validateCallback, type PendingLogin } from "./oauth";
 let pending: PendingLogin | undefined;
 let exchanging = false;
@@ -113,8 +113,8 @@ export async function listInstalledItchLibrary(preferredProfile: unknown) {
       let partial = false;
       for (let page = 0; page < 20 && offset !== null; page++) {
         const result: ReturnType<typeof parseOwnedPage> = parseOwnedPage(await session.call("Fetch.GameRecords", {
-          profileId: chosen.id, source: "owned", offset, limit: LIBRARY_PAGE_SIZE, fresh: offset === 0,
-        }), offset);
+          profileId: chosen.id, source: "installed", offset, limit: LIBRARY_PAGE_SIZE, fresh: offset === 0,
+        }), offset, true);
         for (const game of result.games) if (game.installed) games.set(game.id, game);
         partial ||= result.stale;
         offset = result.nextOffset;
@@ -127,7 +127,33 @@ export async function listInstalledItchLibrary(preferredProfile: unknown) {
 }
 
 
-/** Find an owned catalogue entry without relying on an untrusted title match. */
+/** Read only a user-selected, canonical public listing. No redirects or credentials. */
+async function resolvePublicGameId(identity: string) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(identity, { redirect: "error", signal: controller.signal, headers: { Accept: "text/html" } });
+    const limit = 2 * 1024 * 1024;
+    if (!response.ok || !response.body || Number(response.headers.get("content-length") ?? 0) > limit) throw new Error("Listing unavailable");
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let html = "";
+    let bytes = 0;
+    try {
+      for (;;) {
+        const item = await reader.read();
+        if (item.done) break;
+        bytes += item.value.byteLength;
+        if (bytes > limit) throw new Error("Listing too large");
+        html += decoder.decode(item.value, { stream: true });
+      }
+      html += decoder.decode();
+    } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+    return parseCatalogueGameId(html);
+  } finally { clearTimeout(timer); }
+}
+
+/** Check owned or publicly free availability using the official Butler API. */
 export async function lookupCatalogueOwnership(profileId: number, title: unknown, url: unknown) {
   const empty = { game: null };
   const identity = catalogueGameIdentity(url);
@@ -135,29 +161,39 @@ export async function lookupCatalogueOwnership(profileId: number, title: unknown
       title.length > 300 || !identity || exchanging || !isButlerSelected()) {
     return { ...empty, ok: false, message: "Select a signed-in account and a valid game listing." };
   }
+  let id: number | undefined;
+  try { id = await resolvePublicGameId(identity); } catch { /* owned-library fallback */ }
   try {
     return await withButlerSession(async session => {
       await validateProfile(session, profileId);
-      let offset: number | null = 0;
-      let checked = 0;
-      const seen = new Set<number>();
-      for (let page = 0; page < 4 && offset !== null; page++) {
-        const result: ReturnType<typeof parseOwnedPage> = parseOwnedPage(await session.call("Fetch.GameRecords", {
-          profileId, source: "owned", search: title.trim(), offset, limit: LIBRARY_PAGE_SIZE, fresh: page === 0,
-        }), offset);
-        for (const record of result.games) {
-          if (seen.has(record.id)) continue;
-          seen.add(record.id);
-          if (++checked > 40) return { ...empty, ok: false, message: "Too many possible matches. Open your owned library to install this game." };
-          const details = await session.call("Fetch.Game", { gameId: record.id, fresh: false });
-          if (!matchCatalogueOwnedGame(details, record.id, identity)) continue;
-          const ownership = await session.call("Fetch.GameOwnership", { profileId, gameId: record.id });
-          if (ownership.owned !== true) return { ...empty, ok: false, message: "Ownership could not be confirmed." };
-          return { ok: true, message: "", game: { id: record.id, installed: record.installed } };
+      if (!id) {
+        let offset: number | null = 0;
+        let checked = 0;
+        const seen = new Set<number>();
+        for (let page = 0; page < 4 && offset !== null && !id; page++) {
+          const result: ReturnType<typeof parseOwnedPage> = parseOwnedPage(await session.call("Fetch.GameRecords", {
+            profileId, source: "owned", search: title.trim(), offset, limit: LIBRARY_PAGE_SIZE, fresh: page === 0,
+          }), offset);
+          for (const record of result.games) {
+            if (seen.has(record.id)) continue;
+            seen.add(record.id);
+            if (++checked > 40) break;
+            if (matchCatalogueOwnedGame(await session.call("Fetch.Game", { gameId: record.id, fresh: false }), record.id, identity)) { id = record.id; break; }
+          }
+          if (checked > 40) break;
+          offset = result.nextOffset;
         }
-        offset = result.nextOffset;
       }
-      return { ...empty, ok: true, message: "No matching owned listing found. Claim or purchase it on itch.io first, or check your owned library." };
+      if (!id) return { ...empty, ok: false, message: "Could not resolve the public game ID. Open the official listing or try again." };
+      const details = await session.call("Fetch.Game", { gameId: id, fresh: true });
+      if (!matchCatalogueOwnedGame(details, id, identity)) return { ...empty, ok: false, message: "Game identity could not be verified." };
+      const ownership = await session.call("Fetch.GameOwnership", { profileId, gameId: id });
+      const owned = ownership.owned === true;
+      if (!owned && !isPublicFreeGame(details, id, identity)) return { ...empty, ok: true, message: "Purchase or claim this game on itch.io before installing." };
+      const installed = parseOwnedPage(await session.call("Fetch.GameRecords", {
+        profileId, source: "installed", search: title.trim(), offset: 0, limit: LIBRARY_PAGE_SIZE, fresh: false,
+      }), 0, true).games.some(game => game.id === id);
+      return { ok: true, message: "", game: { id, installed, owned } };
     });
-  } catch { return { ...empty, ok: false, message: "Could not verify ownership. Check your connection or retry when Butler is idle." }; }
+  } catch { return { ...empty, ok: false, message: "Could not verify availability. Check your connection or retry when Butler is idle." }; }
 }

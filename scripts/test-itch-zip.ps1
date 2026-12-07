@@ -41,3 +41,6 @@ try {
   Remove-Item Env:HYDRA_ZIP_SOURCE,Env:HYDRA_ZIP_DEST -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $root -Recurse -Force
 }
+# Expected rejection cases leave the child process exit code at 1.
+# Return success only after every assertion and cleanup completed.
+exit 0

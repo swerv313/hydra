@@ -8,7 +8,7 @@ import {
 } from "react";
 import { PencilIcon } from "@primer/octicons-react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { HeroPanel } from "./hero";
 import { DescriptionHeader } from "./description-header/description-header";
@@ -39,6 +39,7 @@ import {
 } from "@renderer/pages/settings/emulation/emulator-icons";
 import "./game-details.scss";
 import "./hero.scss";
+import "../../components/hydra-custom-buttons.css";
 
 const processMediaElements = (document: Document) => {
   const $images = Array.from(document.querySelectorAll("img"));
@@ -92,7 +93,31 @@ export function GameDetailsContent() {
   } = useContext(gameDetailsContext);
 
   const { userDetails } = useUserDetails();
-  const { library } = useLibrary();
+  const { library, updateLibrary } = useLibrary();
+  const navigate = useNavigate();
+  const [managedZip, setManagedZip] = useState(false);
+  const [uninstallingZip, setUninstallingZip] = useState(false);
+  const [zipStatus, setZipStatus] = useState("");
+  const zipLock = useRef(false);
+  const runningGameId = useAppSelector(state => state.gameRunning.gameRunning?.id);
+  useEffect(() => {
+    let active = true;
+    setManagedZip(false); setZipStatus("");
+    if (game?.shop === "custom" && game.executablePath) {
+      void window.electron.hasManagedItchZip(game.objectId).then(value => { if (active) setManagedZip(value); }).catch(() => {});
+    }
+    return () => { active = false; };
+  }, [game?.shop, game?.objectId, game?.executablePath]);
+  async function uninstallZip() {
+    if (!game || !managedZip || zipLock.current) return;
+    zipLock.current = true; setUninstallingZip(true); setZipStatus("");
+    try {
+      const result = await window.electron.uninstallItchZip(game.objectId);
+      setZipStatus(result.message);
+      if (result.ok) { await updateLibrary(); navigate("/library"); }
+    } catch { setZipStatus("Uninstall failed. Check your installation folder."); }
+    finally { zipLock.current = false; setUninstallingZip(false); }
+  }
 
   const { getGameArtifacts } = useContext(cloudSyncContext);
   const cloudSaveVisibility = game
@@ -493,6 +518,7 @@ export function GameDetailsContent() {
 
             <div className="game-details__hero-panel">
               <HeroPanel />
+              {managedZip && <div style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",padding:"8px 16px"}}><button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={uninstallingZip || Boolean(runningGameId)} onClick={()=>void uninstallZip()}>{uninstallingZip ? "Uninstalling…" : "Uninstall itch.io game"}</button>{zipStatus && <span role="status">{zipStatus}</span>}</div>}
             </div>
           </div>
         </div>

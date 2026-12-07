@@ -35,11 +35,41 @@ const cache = new Map<Feed, { xml: string; time: number }>();
 const pending = new Map<Feed, Promise<string>>();
 const LIMIT = 2 * 1024 * 1024;
 
+// Browse routes may canonicalise filter order or the legacy price-free slug.
+function listingIdentity(url: URL) {
+  return url.pathname.replace(/\.xml$/, "")
+    .split("/").map(part => part === "price-free" ? "free" : part).sort().join("/") + url.search;
+}
+async function requestFeed(feed: string, signal: AbortSignal) {
+  const original = new URL(feed);
+  let current = original;
+  let triedFreeAlias = false;
+  for (let redirects = 0; redirects <= 3; redirects++) {
+    const response = await fetch(current, { redirect: "manual", signal, headers: { Accept: "application/rss+xml, application/xml, text/xml" } });
+    if (response.status === 404 && !triedFreeAlias && /\/price-free(?=\/|\.xml$)/.test(current.pathname)) {
+      await response.body?.cancel();
+      triedFreeAlias = true;
+      current = new URL(current);
+      current.pathname = current.pathname.replace(/\/price-free(?=\/|\.xml$)/, "/free");
+      continue;
+    }
+    if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+    await response.body?.cancel();
+    const location = response.headers.get("location");
+    if (!location) break;
+    const next = new URL(location, current);
+    if (next.origin !== original.origin || next.username || next.password || next.hash ||
+      !next.pathname.startsWith("/games/") || !next.pathname.endsWith(".xml") ||
+      listingIdentity(next) !== listingIdentity(original)) break;
+    current = next;
+  }
+  throw new Error("Invalid feed redirect");
+}
 async function fetchFeed(feed: Feed) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   try {
-    const response = await fetch(feed, { redirect: "error", signal: controller.signal, headers: { Accept: "application/rss+xml, application/xml, text/xml" } });
+    const response = await requestFeed(feed, controller.signal);
     if (!response.ok || !response.body) throw new Error("Feed unavailable");
     if (Number(response.headers.get("content-length") ?? 0) > LIMIT) throw new Error("Feed too large");
     const reader = response.body.getReader();

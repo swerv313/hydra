@@ -50,8 +50,10 @@ import {
 } from "./steam-grid-db-cache";
 import { prepareItchZip } from "./itch-butler/zip-install";
 import { BrowserZipAutoInstall } from "./itch-butler/browser-zip-auto-install";
-import { BrowserDownloadState, matchingDownloadListing } from "./itch-butler/browser-download-state";
-import { addCustomGameToLibrary } from "@main/events/library/add-custom-game-to-library";
+import { BrowserDownloadState } from "./itch-butler/browser-download-state";
+import { matchListingMetadata } from "./itch-butler/listing-metadata";
+import { registerListingZip } from "./itch-butler/install-listing-zip";
+import type { ItchListingMetadata } from "@types";
 import { getRetroAchievementsConnectionWindowLayout } from "./retroachievements-connection-window-layout";
 import { resolveSocialWindowBounds } from "./social-window-bounds";
 import {
@@ -110,7 +112,8 @@ export class WindowManager {
   private static readonly autoZipInstall = new BrowserZipAutoInstall();
   private static preparingItchZip = false;
   private static readonly itchDownloads = new BrowserDownloadState();
-  private static itchDownloadListing: unknown;
+  private static itchDownloadListing: ItchListingMetadata | undefined;
+  private static completedItchListing: ItchListingMetadata | undefined;
   private static browserHiddenForDownload = false;
   public static get itchBrowserDownloads() { return this.itchDownloads.snapshot; }
   public static dismissItchBrowserDownload(id: unknown) {
@@ -139,8 +142,9 @@ export class WindowManager {
         return result;
       }
       phase("registering");
-      const game = await addCustomGameToLibrary(task.title.replace(/\.zip$/i,"").trim() || result.title,result.executablePath,"","","");
+      const game = await registerListingZip(result.title,result.executablePath,this.completedItchListing);
       this.completedItchZip = undefined;
+      this.completedItchListing = undefined;
       this.itchDownloadMessage = "Game installed and ready to play.";
       this.itchDownloads.setPhase(task.id,"installed",this.itchDownloadMessage,{zipReady:false,title:game.title,objectId:game.objectId});
       return {ok:true as const,message:this.itchDownloadMessage,objectId:game.objectId,title:game.title};
@@ -163,7 +167,7 @@ export class WindowManager {
   public static enableEmbeddedItchDownload(autoInstall = false, listing?: unknown) {
     const contents = this.embeddedBrowserView?.webContents;
     if (!contents || contents.isDestroyed() || !this.isItchDownloadPage(contents.getURL()) || this.itchDownload || this.preparingItchZip) return { ok: false, message: "Open the official itch.io download page first, and finish any active installation." };
-    this.itchDownloadListing = matchingDownloadListing(listing,contents.getURL()) ? listing : undefined;
+    this.itchDownloadListing = matchListingMetadata(listing,contents.getURL());
     this.autoZipInstall.arm(autoInstall);
     this.itchDownloadUntil = Date.now() + 5 * 60 * 1000;
     this.itchDownloadMessage = autoInstall
@@ -256,7 +260,8 @@ export class WindowManager {
         this.autoZipInstall.begin();
         this.itchDownload = item;
         this.completedItchZip = undefined;
-        const metadata = matchingDownloadListing(this.itchDownloadListing,c.getURL());
+        const metadata = matchListingMetadata(this.itchDownloadListing,c.getURL());
+        this.completedItchListing = metadata;
         this.itchDownloadListing = undefined;
         const jobId = this.itchDownloads.begin(metadata?.title || item.getFilename(),item.getTotalBytes(),Date.now(),metadata?.cover);
         item.setSaveDialogOptions({ title: "Save itch.io game download" });
@@ -277,6 +282,7 @@ export class WindowManager {
           const saved = state === "completed" ? item.getSavePath() : "";
           this.completedItchZip = saved && path.extname(saved).toLowerCase() === ".zip" ? saved : undefined;
           this.itchDownloads.update(jobId,item.getReceivedBytes(),item.getTotalBytes());
+          if (!this.completedItchZip) this.completedItchListing = undefined;
           this.autoZipInstall.finish(Boolean(this.completedItchZip));
           this.itchDownloadMessage = state === "completed" ? (this.completedItchZip ? (this.autoZipInstall.pendingId ? "ZIP downloaded. Opening installation confirmation…" : "ZIP downloaded. Click Install downloaded ZIP to extract and add it to your library.") : "File downloaded. Automatic installation currently supports ZIP archives only.") : "Download " + state + ".";
           this.itchDownloads.setPhase(jobId,state === "completed" ? "downloaded" : state === "cancelled" ? "cancelled" : "failed",this.itchDownloadMessage,{zipReady:Boolean(this.completedItchZip)});

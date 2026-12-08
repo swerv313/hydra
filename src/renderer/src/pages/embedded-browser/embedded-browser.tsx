@@ -19,6 +19,7 @@ export function EmbeddedBrowser() {
   const location = useLocation();
   const listingUrl = (location.state as { url?: unknown } | null)?.url;
   const listing = (location.state as {listing?: import("@types").ItchListingMetadata} | null)?.listing;
+  const startInstall = (location.state as {startInstall?: unknown} | null)?.startInstall === true;
   const installedObjectId = (location.state as {installedObjectId?: unknown} | null)?.installedObjectId;
   const requestedReturn = (location.state as { returnTo?: unknown } | null)?.returnTo;
   const returnTo = requestedReturn === "/itch-connection" || requestedReturn === "/itch-catalogue" ? requestedReturn : "/external-games";
@@ -35,7 +36,9 @@ export function EmbeddedBrowser() {
   const observedJob = useRef<string | undefined>(undefined);
   const mounted = useRef(false);
   const [enabling, setEnabling] = useState(false);
-  const busy = installing || Boolean(state.preparingItchZip);
+  const [startingInstall,setStartingInstall] = useState(startInstall);
+  const enablingLock = useRef(false);
+  const busy = installing || startingInstall || Boolean(state.preparingItchZip);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const installZip = useCallback(async () => {
     if (installLock.current) return;
@@ -58,11 +61,12 @@ export function EmbeddedBrowser() {
     }).catch(()=>{});
   }, [state.itchDownloadJob, navigate, updateLibrary]);
   async function enableDownload(autoInstall: boolean) {
-    if (enabling || installLock.current) return;
+    if (enablingLock.current || installLock.current || startingInstall) return;
+    enablingLock.current = true;
     setEnabling(true); setMessage("");
-    try { const result = await window.electron.enableItchBrowserDownload(autoInstall,listing); if (!result.ok) setMessage(result.message); }
+    try { const result = await window.electron.enableItchBrowserDownload(autoInstall,listing,startInstall); if (!result.ok) setMessage(result.message); }
     catch { setMessage("Unable to enable download."); }
-    finally { if (mounted.current) setEnabling(false); }
+    finally { enablingLock.current = false; if (mounted.current) setEnabling(false); }
   }
   async function refreshScreenshots() {
     if (typeof installedObjectId !== "string" || readingListing || state.loading || busy) return;
@@ -99,7 +103,18 @@ export function EmbeddedBrowser() {
       setState(current);
       if (requestedUrl) {
         setAddress(requestedUrl);
-        void window.electron.browserOpen(requestedUrl).catch((error) => setMessage(String(error)));
+        void (async () => {
+          try {
+            await window.electron.browserOpen(requestedUrl);
+            if (!active || !startInstall || !listing) return;
+            const current = await window.electron.browserGetState();
+            if (!active) return;
+            if (current.error || current.downloadActive || current.preparingItchZip) { setMessage(current.error || "Another download or installation is running. Open Downloads."); return; }
+            const result = await window.electron.enableItchBrowserDownload(true,listing,true);
+            if (active && !result.ok) setMessage(result.message);
+          } catch { if (active) setMessage("Could not prepare the official download. Try again."); }
+          finally { if (active) setStartingInstall(false); }
+        })();
       } else if (current.url) {
         setAddress(current.url);
       } else {
@@ -123,7 +138,7 @@ export function EmbeddedBrowser() {
       unsubscribe();
       void window.electron.browserClose();
     };
-  }, [listingUrl]);
+  }, [listingUrl, startInstall, listing]);
 
   const go = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -142,7 +157,7 @@ export function EmbeddedBrowser() {
           <input aria-label="Website address" disabled={busy} value={address} onChange={(event) => setAddress(event.target.value)} spellCheck={false} placeholder="Enter a URL" />
           <button className="hydra-custom-button" type="submit" disabled={busy}>Go</button>
         </form>
-        <button className="hydra-custom-button hydra-custom-button--secondary" type="button" title="Close browser" disabled={busy} onClick={() => navigate(returnTo)}>Close</button>
+        <button className="hydra-custom-button hydra-custom-button--secondary" type="button" title="Close browser" disabled={busy} onClick={() => navigate(returnTo, startInstall && listing ? {state:{reopenListing:listing.url}} : undefined)}>Close</button>
       </div>
       {returnTo === "/itch-catalogue" && <div className="embedded-browser__download-actions">
         <button className="hydra-custom-button hydra-custom-button--secondary" type="button" disabled={state.loading || state.downloadActive || readingListing || busy} onClick={()=>void useListing()}>Use listing in Hydra</button>
@@ -153,6 +168,8 @@ export function EmbeddedBrowser() {
         <button className="hydra-custom-button hydra-custom-button--secondary" type="button" onClick={()=>navigate("/downloads")}>View downloads</button>
         {(state.downloadArmed || state.downloadActive) && <button className="hydra-custom-button hydra-custom-button--secondary" type="button" disabled={busy} onClick={()=>void window.electron.cancelItchBrowserDownload()}>Cancel download</button>}
       </div>}
+      {startingInstall && <div className="embedded-browser__status" role="status">Opening the official listing and preparing automatic installation…</div>}
+      {startInstall && state.downloadAutoInstallArmed && <div className="embedded-browser__status" role="status">Choose the Windows ZIP on the official itch.io page. Complete any required purchase or claim there. Hydra will install after the authorised download finishes.</div>}
       {state.downloadMessage && <div className="embedded-browser__status" role="status">{state.downloadMessage}</div>}
       {busy && message && <div className="embedded-browser__status" role="status">{message}</div>}
       {(!busy && message || state.error) && <div className="embedded-browser__error" role="alert">{(!busy && message) || state.error}</div>}

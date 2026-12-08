@@ -20,6 +20,10 @@ export function EmbeddedBrowser() {
   const listingUrl = (location.state as { url?: unknown } | null)?.url;
   const listing = (location.state as {listing?: import("@types").ItchListingMetadata} | null)?.listing;
   const startInstall = (location.state as {startInstall?: unknown} | null)?.startInstall === true;
+  const manualOnly = (location.state as {manualOnly?: unknown} | null)?.manualOnly === true;
+  const rawPlatform = (location.state as {downloadPlatform?: unknown} | null)?.downloadPlatform;
+  const downloadPlatform = rawPlatform === "android" || rawPlatform === "macos" || rawPlatform === "linux" ? rawPlatform : "windows";
+  const preferLatest = (location.state as {preferLatest?: unknown} | null)?.preferLatest === true;
   const installedObjectId = (location.state as {installedObjectId?: unknown} | null)?.installedObjectId;
   const requestedReturn = (location.state as { returnTo?: unknown } | null)?.returnTo;
   const returnTo = requestedReturn === "/itch-connection" || requestedReturn === "/itch-catalogue" ? requestedReturn : "/external-games";
@@ -64,7 +68,7 @@ export function EmbeddedBrowser() {
     if (enablingLock.current || installLock.current || startingInstall) return;
     enablingLock.current = true;
     setEnabling(true); setMessage("");
-    try { const result = await window.electron.enableItchBrowserDownload(autoInstall,listing,startInstall); if (!result.ok) setMessage(result.message); }
+    try { const result = await window.electron.enableItchBrowserDownload(autoInstall && downloadPlatform==="windows",listing,startInstall,false,downloadPlatform,preferLatest); if (!result.ok) setMessage(result.message); }
     catch { setMessage("Unable to enable download."); }
     finally { enablingLock.current = false; if (mounted.current) setEnabling(false); }
   }
@@ -110,7 +114,7 @@ export function EmbeddedBrowser() {
             const current = await window.electron.browserGetState();
             if (!active) return;
             if (current.error || current.downloadActive || current.preparingItchZip) { setMessage(current.error || "Another download or installation is running. Open Downloads."); return; }
-            const result = await window.electron.enableItchBrowserDownload(true,listing,true,true);
+            const result = await window.electron.enableItchBrowserDownload(downloadPlatform === "windows",listing,true,!manualOnly,downloadPlatform,preferLatest);
             if (active && !result.ok) setMessage(result.message);
           } catch { if (active) setMessage("Could not prepare the official download. Try again."); }
           finally { if (active) setStartingInstall(false); }
@@ -138,7 +142,7 @@ export function EmbeddedBrowser() {
       unsubscribe();
       void window.electron.browserClose();
     };
-  }, [listingUrl, startInstall, listing]);
+  }, [listingUrl, startInstall, listing, downloadPlatform, preferLatest, manualOnly]);
 
   const go = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -169,7 +173,7 @@ export function EmbeddedBrowser() {
         {(state.downloadArmed || state.downloadActive) && <button className="hydra-custom-button hydra-custom-button--secondary" type="button" disabled={busy} onClick={()=>void window.electron.cancelItchBrowserDownload()}>Cancel download</button>}
       </div>}
       {startingInstall && <div className="embedded-browser__status" role="status">Opening the official listing and preparing automatic installation…</div>}
-      {startInstall && state.downloadAutoInstallArmed && <div className="embedded-browser__status" role="status">Hydra tries to start a single available Windows ZIP automatically. If a file choice, payment, donation or claim is required, complete it on the official page.</div>}
+      {startInstall && state.downloadAutoInstallArmed && <div className="embedded-browser__status" role="status">Complete any required file selection, payment, donation or claim on the official page.</div>}
       {state.downloadMessage && <div className="embedded-browser__status" role="status">{state.downloadMessage}</div>}
       {busy && message && <div className="embedded-browser__status" role="status">{message}</div>}
       {(!busy && message || state.error) && <div className="embedded-browser__error" role="alert">{(!busy && message) || state.error}</div>}

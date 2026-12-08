@@ -54,6 +54,7 @@ const browserHandler = (action: (...args: any[]) => unknown) =>
     if (!trustedBrowserSender(event)) throw new Error("Untrusted browser IPC");
     return action(...args);
   };
+ipcMain.handle("itch:refresh-installed-screenshots", (event, objectId: unknown) => { assertItchSender(event); return WindowManager.refreshInstalledItchScreenshots(objectId); });
 ipcMain.handle("itch:has-managed-zip", (event, objectId: unknown) => { assertItchSender(event); return hasManagedItchZip(objectId); });
 ipcMain.handle("itch:uninstall-zip", (event, objectId: unknown) => { assertItchSender(event); return uninstallItchZip(objectId); });
 ipcMain.handle("itch:install-downloaded-zip", (event, id?: unknown) => { assertItchSender(event); return WindowManager.installDownloadedItchZip(id); });

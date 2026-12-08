@@ -192,8 +192,9 @@ declare global {
     installDownloadedItchZip: (id?: string) => Promise<{ ok: true; message: string; objectId: string; title: string } | { ok: false; message: string }>;
     getItchBrowserDownloads: () => Promise<Array<{ id: string; title: string; phase: "downloading" | "interrupted" | "downloaded" | "confirming" | "extracting" | "detecting" | "registering" | "installed" | "cancelled" | "failed"; message: string; received: number; total: number; bps: number; eta: number | null; zipReady: boolean; objectId?: string; cover?: string }>>;
     dismissItchBrowserDownload: (id: string) => Promise<boolean>;
+    importItchListingZip: (listing: import("@types").ItchListingMetadata) => Promise<{ok:true;message:string;objectId:string;title:string} | {ok:false;message:string}>;
     importItchZip: () => Promise<{ ok: true; message: string; executablePath: string; title: string } | { ok: false; message: string }>;
-    enableItchBrowserDownload: (autoInstall?: boolean, listing?: {url:string;title:string;cover?:string}) => Promise<{ ok: boolean; message: string }>;
+    enableItchBrowserDownload: (autoInstall?: boolean, listing?: import("@types").ItchListingMetadata) => Promise<{ ok: boolean; message: string }>;
     cancelItchBrowserDownload: (id?: string) => Promise<void>;
     rememberItchBrowserListing: () => Promise<{ ok: true; url: string } | { ok: false; message: string }>;
     lookupCatalogueOwnership: (profileId: number, title: string, url: string) => Promise<{ ok: boolean; message: string; game: { id: number; installed: boolean; owned: boolean } | null }>;

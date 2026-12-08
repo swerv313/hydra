@@ -179,9 +179,9 @@ const invokeGameArtifactExport = async (
 contextBridge.exposeInMainWorld("electron", {
   hasManagedItchZip: (objectId: string) => ipcRenderer.invoke("itch:has-managed-zip", objectId),
   uninstallItchZip: (objectId: string) => ipcRenderer.invoke("itch:uninstall-zip", objectId),
-  prepareDownloadedItchZip: () => ipcRenderer.invoke("itch:prepare-downloaded-zip"),
+  prepareDownloadedItchZip: (autoId?: string) => ipcRenderer.invoke("itch:prepare-downloaded-zip", autoId),
   importItchZip: () => ipcRenderer.invoke("itch:import-zip"),
-  enableItchBrowserDownload: () => ipcRenderer.invoke("itch:enable-browser-download"),
+  enableItchBrowserDownload: (autoInstall = false) => ipcRenderer.invoke("itch:enable-browser-download", autoInstall),
   cancelItchBrowserDownload: () => ipcRenderer.invoke("itch:cancel-browser-download"),
   rememberItchBrowserListing: () => ipcRenderer.invoke("itch:remember-browser-listing"),
   lookupCatalogueOwnership: (profileId: number, title: string, url: string) => ipcRenderer.invoke("itch:catalogue-ownership", profileId, title, url),
@@ -209,6 +209,8 @@ contextBridge.exposeInMainWorld("electron", {
   onBrowserState: (callback: (state: {
     url: string; title: string; loading: boolean; canGoBack: boolean;
     canGoForward: boolean; error?: string;
+    downloadArmed?: boolean; downloadActive?: boolean; downloadMessage?: string; downloadedZipReady?: boolean;
+    downloadAutoInstallArmed?: boolean; downloadAutoInstallActive?: boolean; autoInstallZipId?: string; preparingItchZip?: boolean;
   }) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, state: Parameters<typeof callback>[0]) => callback(state);
     ipcRenderer.on("browser:state", listener);

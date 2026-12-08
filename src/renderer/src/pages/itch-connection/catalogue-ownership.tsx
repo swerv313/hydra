@@ -2,6 +2,8 @@ import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useLibrary } from "@renderer/hooks";
 import { buildGameDetailsPath } from "@renderer/helpers";
+import { useItchBrowserDownloads } from "../downloads/itch-browser-downloads";
+import { catalogueInstallState } from "./catalogue-install-state";
 
 type Operation = { busy: boolean; phase: string; progress: number; bps: number; eta: number; cancellable: boolean };
 type Props = {
@@ -17,7 +19,9 @@ type Props = {
 
 export function CatalogueOwnership({ profileId, profileName, title, url, listing, accountBusy, operation, openConnection }: Props) {
   const navigate = useNavigate();
-  const { updateLibrary } = useLibrary();
+  const { library, updateLibrary } = useLibrary();
+  const downloads = useItchBrowserDownloads();
+  const installState = catalogueInstallState(library,downloads,url);
   const [importing, setImporting] = useState(false);
   async function importZip() {
     if (locked.current) return;
@@ -34,7 +38,27 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
   const [message, setMessage] = useState("");
   const [working, setWorking] = useState(false);
   const locked = useRef(false);
-  const disabled = working || importing || accountBusy || operation.busy;
+  const disabled = working || importing || accountBusy || operation.busy || installState.busy;
+  const primaryDisabled = working || importing || operation.busy || (installState.busy && installState.kind !== "downloading" && installState.kind !== "installing" && installState.kind !== "play");
+  const [advanced,setAdvanced] = useState(false);
+  const primaryLabel = installState.kind === "downloading" ? "Downloading…" : installState.kind === "installing" || importing ? "Installing…" : installState.kind === "ready" ? "Install downloaded ZIP" : installState.kind === "play" || game?.installed ? "Play" : "Install";
+  async function primaryAction() {
+    if (locked.current || primaryDisabled) return;
+    if (installState.kind === "downloading" || installState.kind === "installing" || installState.kind === "ready") { navigate("/downloads"); return; }
+    if (installState.kind === "play" && installState.game?.executablePath) {
+      locked.current = true; setWorking(true); setMessage("");
+      try {
+        const local = installState.game;
+        const running = await window.electron.getGamesRunning();
+        if (running.some(item=>item.id===local.id)) { setMessage("This game is already running."); return; }
+        await window.electron.openGame("custom",local.objectId,local.executablePath!,local.launchOptions);
+      } catch { setMessage("Could not launch this game. Check its executable in Game details."); }
+      finally { setWorking(false); locked.current = false; }
+      return;
+    }
+    if (game?.installed && profileId !== null) { await run("play"); return; }
+    navigate("/browser",{state:{url:listing.url,listing,startInstall:true,returnTo:"/itch-catalogue"}});
+  }
   async function verify() {
     if (profileId === null || disabled || locked.current) return;
     locked.current = true;
@@ -66,17 +90,26 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
   }
   return <section className="itch-connection__panel" aria-label="Catalogue installation">
     <h2>Install and play</h2>
+    <div className="itch-connection__actions">
+      <button type="button" className="hydra-custom-button" disabled={primaryDisabled} onClick={()=>void primaryAction()}>{primaryLabel}</button>
+      {installState.game && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>navigate(buildGameDetailsPath(installState.game!))}>Game details</button>}
+      <button type="button" className="hydra-custom-button hydra-custom-button--secondary" aria-expanded={advanced} onClick={()=>setAdvanced(value=>!value)}>{advanced ? "Hide installation options" : "Installation options"}</button>
+    </div>
+    {installState.job && <p role="status">{installState.job.message}</p>}
+    {installState.kind === "install" && !game?.installed && <p>Install opens the official listing with automatic ZIP installation enabled. Complete any required purchase or claim on itch.io, then select the Windows download.</p>}
+    {installState.kind === "ready" && <p>The archive is ready. Open Downloads to confirm installation.</p>}
+    {installState.kind === "play" && <span className="itch-connection__tag is-installed">Installed</span>}
+    {advanced && <>
     {profileId === null ? <>
       <p>{accountBusy ? "Restoring your account…" : "Select a signed-in itch.io account to install games."}</p>
       <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={openConnection}>Manage itch.io connection</button>
     </> : <>
       <p>Account: {profileName || "itch.io"}</p>
       <div className="itch-connection__actions">
-        {game && <button type="button" className="hydra-custom-button" disabled={disabled} onClick={()=>void run(game.installed ? "play" : "install")}>{game.installed ? "Play" : "Install"}</button>}
+        {game && <button type="button" className="hydra-custom-button" disabled={disabled} onClick={()=>void run(game.installed ? "play" : "install")}>{game.installed ? "Play with Butler" : "Install with Butler"}</button>}
         <button type="button" className={"hydra-custom-button" + (game ? " hydra-custom-button--secondary" : "")} disabled={disabled} onClick={()=>void verify()}>{game ? "Refresh availability" : "Check availability"}</button>
       </div>
       {game && <span className="itch-connection__tag is-installed">{game.installed ? "Installed" : game.owned ? "Owned" : "Free download"}</span>}
-      {message && <p role="status">{message}</p>}
       {operation.busy && working && <>
         <p>{operation.phase}</p>
         <progress max={1} value={operation.progress}/>
@@ -84,9 +117,10 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
         {operation.cancellable && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>void window.electron.cancelItchOperation().then(result=>setMessage(result.message)).catch(()=>setMessage("Could not cancel."))}>Cancel installation</button>}
       </>}
     </>}
-    <div className="itch-connection__actions"><button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={importing || working || operation.busy} onClick={()=>void importZip()}>{importing ? "Installing ZIP…" : "Install downloaded ZIP"}</button></div>
-    {profileId === null && message && <p role="status">{message}</p>}
+    <div className="itch-connection__actions"><button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={importing || working || operation.busy || installState.busy} onClick={()=>void importZip()}>{importing ? "Installing ZIP…" : "Install downloaded ZIP"}</button></div>
     <p>For files you have legitimately downloaded, the Windows ZIP installer can extract and register the game without Butler.</p>
     <p>Free public downloads do not require ownership. Paid or restricted games must be purchased or claimed on their official listing.</p>
+    </>}
+    {message && <p role="status">{message}</p>}
   </section>;
 }

@@ -10,6 +10,7 @@ type BrowserState = {
   canGoBack: boolean; canGoForward: boolean; error?: string;
   downloadArmed?: boolean; downloadActive?: boolean; downloadMessage?: string; downloadedZipReady?: boolean;
   downloadAutoInstallArmed?: boolean; downloadAutoInstallActive?: boolean; autoInstallZipId?: string; preparingItchZip?: boolean;
+  itchDownloadJob?: Awaited<ReturnType<typeof window.electron.getItchBrowserDownloads>>[number];
 };
 
 export function EmbeddedBrowser() {
@@ -29,30 +30,31 @@ export function EmbeddedBrowser() {
   const [readingListing, setReadingListing] = useState(false);
   const [installing, setInstalling] = useState(false);
   const installLock = useRef(false);
-  const attemptedAutoInstall = useRef<string | undefined>(undefined);
+  const observedJob = useRef<string | undefined>(undefined);
   const mounted = useRef(false);
   const [enabling, setEnabling] = useState(false);
   const busy = installing || Boolean(state.preparingItchZip);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const installZip = useCallback(async (autoId?: string) => {
+  const installZip = useCallback(async () => {
     if (installLock.current) return;
     installLock.current = true; setInstalling(true); setMessage("Preparing ZIP installation…");
     try {
-      const result = await window.electron.prepareDownloadedItchZip(autoId);
+      const result = await window.electron.installDownloadedItchZip(state.itchDownloadJob?.id);
       if (!result.ok) { if (mounted.current) setMessage(result.message); return; }
-      if (mounted.current) setMessage("Registering extracted game in Hydra…");
-      const game = await window.electron.addCustomGameToLibrary(result.title, result.executablePath, "", "", "");
       await updateLibrary();
-      if (mounted.current) navigate(buildGameDetailsPath({shop:"custom",objectId:game.objectId,title:game.title}));
-    } catch { if (mounted.current) setMessage("Could not register the game. Extracted files are preserved; use Add custom game to select the executable."); }
+    } catch { if (mounted.current) setMessage("Could not install the ZIP. Check Downloads for details."); }
     finally { installLock.current = false; if (mounted.current) setInstalling(false); }
-  }, [navigate, updateLibrary]);
+  }, [state.itchDownloadJob?.id, updateLibrary]);
   useEffect(() => {
-    const id = state.autoInstallZipId;
-    if (returnTo !== "/itch-catalogue" || !id || attemptedAutoInstall.current === id || !state.downloadedZipReady || state.downloadActive || state.preparingItchZip || installLock.current) return;
-    attemptedAutoInstall.current = id;
-    void installZip(id);
-  }, [state.autoInstallZipId, state.downloadedZipReady, state.downloadActive, state.preparingItchZip, returnTo, installZip]);
+    const job = state.itchDownloadJob;
+    if (!job) return;
+    if (job.phase !== "installed") { observedJob.current = job.id; return; }
+    if (observedJob.current !== job.id || !job.objectId) return;
+    observedJob.current = undefined;
+    void updateLibrary().then(() => {
+      if (mounted.current) navigate(buildGameDetailsPath({shop:"custom",objectId:job.objectId!,title:job.title}));
+    }).catch(()=>{});
+  }, [state.itchDownloadJob, navigate, updateLibrary]);
   async function enableDownload(autoInstall: boolean) {
     if (enabling || installLock.current) return;
     setEnabling(true); setMessage("");
@@ -127,13 +129,14 @@ export function EmbeddedBrowser() {
           <input aria-label="Website address" disabled={busy} value={address} onChange={(event) => setAddress(event.target.value)} spellCheck={false} placeholder="Enter a URL" />
           <button className="hydra-custom-button" type="submit" disabled={busy}>Go</button>
         </form>
-        <button className="hydra-custom-button hydra-custom-button--secondary" type="button" title="Close browser" disabled={state.downloadActive || busy} onClick={() => navigate(returnTo)}>Close</button>
+        <button className="hydra-custom-button hydra-custom-button--secondary" type="button" title="Close browser" disabled={busy} onClick={() => navigate(returnTo)}>Close</button>
       </div>
       {returnTo === "/itch-catalogue" && <div className="embedded-browser__download-actions">
         <button className="hydra-custom-button hydra-custom-button--secondary" type="button" disabled={state.loading || state.downloadActive || readingListing || busy} onClick={()=>void useListing()}>Use listing in Hydra</button>
         <button className="hydra-custom-button hydra-custom-button--secondary" type="button" disabled={state.loading || state.downloadActive || enabling || busy} onClick={()=>void enableDownload(false)}>{state.downloadArmed && !state.downloadAutoInstallArmed ? "Renew download permission" : "Enable game download"}</button>
         <button className="hydra-custom-button" type="button" disabled={state.loading || state.downloadActive || enabling || busy} onClick={()=>void enableDownload(true)}>{state.downloadAutoInstallArmed ? "Renew download & install" : "Enable download & install"}</button>
         {state.downloadedZipReady && <button className="hydra-custom-button" type="button" disabled={busy || state.downloadActive} onClick={()=>void installZip()}>{busy ? "Installing ZIP…" : "Install downloaded ZIP"}</button>}
+        <button className="hydra-custom-button hydra-custom-button--secondary" type="button" onClick={()=>navigate("/downloads")}>View downloads</button>
         {(state.downloadArmed || state.downloadActive) && <button className="hydra-custom-button hydra-custom-button--secondary" type="button" disabled={busy} onClick={()=>void window.electron.cancelItchBrowserDownload()}>Cancel download</button>}
       </div>}
       {state.downloadMessage && <div className="embedded-browser__status" role="status">{state.downloadMessage}</div>}

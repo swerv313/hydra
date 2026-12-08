@@ -33,7 +33,12 @@ export type DownloadPlatform = "windows" | "android" | "macos" | "linux";
 export function validDownloadPlatform(value: unknown): value is DownloadPlatform {
   return value === "windows" || value === "android" || value === "macos" || value === "linux";
 }
-export function directDownloadScript(expectedUrl: string, platform: DownloadPlatform = "windows", preferLatest = false) {
+const downloadLanguages = ["original","manual","english","chinese","spanish","french","german","russian","portuguese","japanese","korean","italian","polish","turkish"] as const;
+export type DownloadLanguage = typeof downloadLanguages[number];
+export function normalizeDownloadLanguage(value: unknown): DownloadLanguage {
+  return downloadLanguages.find(language=>language===value) ?? "original";
+}
+export function directDownloadScript(expectedUrl: string, platform: DownloadPlatform = "windows", preferLatest = false, language: DownloadLanguage = "original") {
   return `(() => {
     if (location.href.replace(/\\/$/,"") !== ${JSON.stringify(expectedUrl)}) return "unavailable";
     if (!/^games\\/\\d+$/.test(document.querySelector('meta[name="itch:path"]')?.getAttribute("content") || "")) return "unavailable";
@@ -46,7 +51,34 @@ export function directDownloadScript(expectedUrl: string, platform: DownloadPlat
     if ([...document.querySelectorAll("[role=dialog],dialog[open],.modal,.lightbox")].some(visible)) return "unavailable";
     const platform = ${JSON.stringify(platform)};
     const preferLatest = ${JSON.stringify(preferLatest)};
+    const language = ${JSON.stringify(language)};
     const eligible = [];
+    // Explicit labels, not inferred language from the game title or country.
+    const languageWords = {
+      english:["english"],chinese:["chinese","mandarin","simplified chinese","traditional chinese","中文","汉化","漢化"],
+      spanish:["spanish","español"],french:["french","français"],german:["german","deutsch"],
+      russian:["russian","русский","русификатор"],portuguese:["portuguese","português","brazilian portuguese"],
+      japanese:["japanese","日本語"],korean:["korean","한국어"],italian:["italian","italiano"],polish:["polish","polski"],turkish:["turkish","türkçe"]
+    };
+    function languageOf(name) {
+      const normalized = name.toLowerCase().replace(/[_-]+/g," ").replace(/\\s+/g," ").trim();
+      const translation = /(?:^|[^a-z])(?:translation|translated|localization|localisation|fan translation|language pack)(?:[^a-z]|$)/i.test(normalized);
+      const stem = normalized.replace(/\\.(?:zip|apk|dmg|tar\\.gz|tar\\.xz|tgz|appimage)$/i,"").trim();
+      const matches = [];
+      for (const [lang,words] of Object.entries(languageWords)) {
+        if (words.some(word=>{
+          const index = stem.lastIndexOf(word);
+          if(index<0)return false;
+          const before = stem.slice(0,index);
+          const after = stem.slice(index+word.length);
+          const left = !before || /[\\s([:]/.test(before.slice(-1));
+          const right = !after || /[\\s)\\]:]/.test(after[0]);
+          // Standalone suffix or bracketed language, or a language with an explicit translation marker.
+          return left && right && (translation || /^[\\s)\\]]*$/.test(after) || /[(\\[]\\s*$/.test(before));
+        })) matches.push(lang);
+      }
+      return {translated:translation||matches.length>0, languages:matches};
+    }
     for (const row of document.querySelectorAll(".upload_list_widget .upload")) {
       if (!visible(row)) continue;
       const buttons = [...row.querySelectorAll("a.download_btn,button.download_btn")].filter(button => visible(button) && !button.closest("form") && !button.hasAttribute("disabled") && button.getAttribute("aria-disabled") !== "true" && /^download$/i.test(button.textContent.trim()));
@@ -68,14 +100,27 @@ export function directDownloadScript(expectedUrl: string, platform: DownloadPlat
       if (button.tagName === "BUTTON" && button.getAttribute("type") !== "button") continue;
       const extensions = {windows:/\\.zip$/i,android:/\\.apk$/i,macos:/\\.(zip|dmg)$/i,linux:/\\.(zip|tar\\.gz|tar\\.xz|tgz|appimage)$/i};
       const supported = !/\\.[a-z0-9]{1,8}$/i.test(filename.trim()) || extensions[platform].test(filename.trim()) || /\\bv(?:ersion)?\\s*\\d+(?:\\.\\d+)+$/i.test(filename.trim());
-      eligible.push({button, supported, name: filename.trim()});
+      const label = [filename, name?.textContent || ""].filter(Boolean).join(" ");
+      const info = languageOf(filename.trim());
+      const displayInfo = languageOf(name?.textContent?.trim() || filename.trim());
+      const patch = /(?:^|[^a-z])(?:translation patch|language pack|translation only|localization patch|localisation patch)(?:[^a-z]|$)/i.test(label.replace(/[_-]+/g," "));
+      if (patch) continue;
+      eligible.push({button, supported, name: filename.trim(), translated:info.translated||displayInfo.translated, languages:[...new Set([...info.languages,...displayInfo.languages])]});
     }
     if (!eligible.length) return "unavailable";
-    let chosen = eligible[0];
-    if (eligible.length > 1) {
-      if (!preferLatest || eligible.some(row=>!row.supported)) return "choose";
+    let candidates = eligible;
+    if (language === "original") {
+      candidates = eligible.filter(row=>!row.translated);
+      if (!candidates.length) return "language";
+    } else if (language !== "manual") {
+      candidates = eligible.filter(row=>row.languages.length===1 && row.languages[0]===language);
+      if (!candidates.length) return "language";
+    } else if (eligible.length>1 && eligible.some(row=>row.translated)) return "choose";
+    let chosen = candidates[0];
+    if (candidates.length > 1) {
+      if (!preferLatest || candidates.some(row=>!row.supported)) return "choose";
       // Only compare explicit version labels in the same filename family.
-      const versioned = eligible.map(row=>{
+      const versioned = candidates.map(row=>{
         const match = /^(.*?)(?:^|[ _-])v(?:ersion)?\\s*(\\d{1,6}(?:\\.\\d{1,6}){0,3})(?!\\d|\\.\\d)([^\\d]*)$/i.exec(row.name);
         if (!match || /(?:^|[^a-z])(?:alpha|beta|rc|preview|test|experimental|legacy)(?:[^a-z]|$)/i.test(row.name)) return null;
         return {row,family:(match[1]+" "+match[3]).toLowerCase().replace(/[^a-z0-9]+/g," ").trim(),parts:match[2].split(".").map(Number)};

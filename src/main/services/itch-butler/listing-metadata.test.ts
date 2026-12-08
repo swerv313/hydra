@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { listingArtwork, matchListingMetadata, parseListingMetadata } from "./listing-metadata.ts";
+import { listingArtwork, matchListingMetadata, mergeListingScreenshots, parseListingMetadata } from "./listing-metadata.ts";
 
 const listing = {url:"https://creator.itch.io/game",title:"  Example game  ",creator:"Unverified name",description:"A puzzle game.",genre:"Puzzle",tags:["Puzzle","Casual","Puzzle"],platforms:["Windows"],cover:"https://img.itch.zone/cover.png",screenshots:["https://img.itch.zone/screen.png","https://img.itch.zone/cover.png","https://example.com/invalid.png"]};
 
@@ -38,4 +38,16 @@ test("bounds stored text and lists and discards unexpected fields",()=>{
   assert.equal(metadata.tags.length,20);
   assert.equal(metadata.platforms.length,8);
   assert.equal("downloadToken" in metadata,false);
+});
+
+test("screenshot refresh fills a missing gallery without changing other saved metadata",()=>{
+  const metadata = parseListingMetadata({...listing,screenshots:[]})!;
+  const url = "https://img.itch.zone/new-screen.png";
+  const refreshed = mergeListingScreenshots(metadata,listing.url,[url,url,listing.cover,"https://other.example/screen.png"]);
+  assert.deepEqual(refreshed,{...metadata,screenshots:[url]});
+  assert.equal(mergeListingScreenshots(refreshed,listing.url,[]),refreshed);
+  assert.equal(mergeListingScreenshots(metadata,"https://other.itch.io/game",[url]),metadata);
+  assert.equal(mergeListingScreenshots(metadata,listing.url+"/download",[url]),metadata);
+  assert.equal(mergeListingScreenshots(metadata,listing.url+"?private=x",[url]),metadata);
+  assert.equal(mergeListingScreenshots(metadata,listing.url,Array.from({length:10},(_,i)=>"https://img.itch.zone/"+i+".png")).screenshots.length,6);
 });

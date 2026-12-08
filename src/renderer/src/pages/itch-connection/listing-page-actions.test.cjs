@@ -93,3 +93,40 @@ test("platform selection is exclusive and actual file extensions are validated",
     finally {f.close();}
   }
 });
+
+test("original preference resolves same-version original and translated uploads", async () => {
+  const {directDownloadScript} = await import("../../../../main/services/itch-butler/listing-page-actions.ts");
+  for(const body of [row("Puzzle-v1.0.zip")+row("Puzzle-v1.0-Chinese-translation.zip"),row("Puzzle-v1.0-Russian.zip")+row("Puzzle-v1.0.zip"),row("Puzzle-v1.0.zip")+row("Puzzle-v1.0 (中文).zip")]){
+    const f=fixture(body);
+    let selected;
+    f.win.document.addEventListener("click",event=>{selected=event.target.closest(".upload")?.querySelector(".name").textContent;});
+    try {assert.equal(f.win.eval(directDownloadScript(url,"windows",true,"original")),"clicked");assert.equal(selected,"Puzzle-v1.0.zip");assert.equal(f.clicks(),1);}
+    finally {f.close();}
+  }
+});
+test("language preference selects only explicit matching language, never a translation patch", async () => {
+  const {directDownloadScript,normalizeDownloadLanguage} = await import("../../../../main/services/itch-butler/listing-page-actions.ts");
+  assert.equal(normalizeDownloadLanguage("invalid"),"original");
+  const body=row("Puzzle-v1.0.zip")+row("Puzzle-v1.0-Chinese-translation.zip")+row("Puzzle-v1.0-Chinese-translation-patch.zip");
+  for(const [language,outcome] of [["chinese","clicked"],["russian","language"],["manual","choose"]]){
+    const f=fixture(body);
+    let selected;
+    f.win.document.addEventListener("click",event=>{selected=event.target.closest(".upload")?.querySelector(".name").textContent;});
+    try {assert.equal(f.win.eval(directDownloadScript(url,"windows",true,language)),outcome);assert.equal(f.clicks(),outcome==="clicked"?1:0);if(outcome==="clicked")assert.equal(selected,"Puzzle-v1.0-Chinese-translation.zip");}
+    finally {f.close();}
+  }
+});
+test("original preference does not silently select a translation when original is missing", async () => {
+  const {directDownloadScript} = await import("../../../../main/services/itch-butler/listing-page-actions.ts");
+  const f=fixture(row("Puzzle-v1.0-Russian-translation.zip"));
+  try {assert.equal(f.win.eval(directDownloadScript(url,"windows",true,"original")),"language");assert.equal(f.clicks(),0);}
+  finally {f.close();}
+});
+test("language preference applies before stable version comparison, not instead of it", async () => {
+  const {directDownloadScript} = await import("../../../../main/services/itch-butler/listing-page-actions.ts");
+  const f=fixture(row("Puzzle-v1.9.zip")+row("Puzzle-v1.10.zip")+row("Puzzle-v2.0-Chinese-translation.zip"));
+  let selected;
+  f.win.document.addEventListener("click",event=>{selected=event.target.closest(".upload")?.querySelector(".name").textContent;});
+  try {assert.equal(f.win.eval(directDownloadScript(url,"windows",true,"original")),"clicked");assert.equal(selected,"Puzzle-v1.10.zip");}
+  finally {f.close();}
+});

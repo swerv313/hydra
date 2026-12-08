@@ -44,7 +44,18 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
   const primaryLabel = installState.kind === "downloading" ? "Downloading…" : installState.kind === "installing" || importing ? "Installing…" : installState.kind === "ready" ? "Install downloaded ZIP" : installState.kind === "play" || game?.installed ? "Play" : "Install";
   async function primaryAction() {
     if (locked.current || primaryDisabled) return;
-    if (installState.kind === "downloading" || installState.kind === "installing" || installState.kind === "ready") { navigate("/downloads"); return; }
+    if (installState.kind === "downloading" || installState.kind === "installing") { navigate("/downloads"); return; }
+    if (installState.kind === "ready" && installState.job) {
+      locked.current = true; setImporting(true); setMessage("");
+      try {
+        const result = await window.electron.installDownloadedItchZip(installState.job.id);
+        if (!result.ok) {setMessage(result.message);return;}
+        await updateLibrary();
+        navigate(buildGameDetailsPath({shop:"custom",objectId:result.objectId,title:result.title}));
+      } catch {setMessage("Could not install this ZIP. Check Downloads for details.");}
+      finally {setImporting(false);locked.current=false;}
+      return;
+    }
     if (installState.kind === "play" && installState.game?.executablePath) {
       locked.current = true; setWorking(true); setMessage("");
       try {
@@ -97,11 +108,11 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
     </div>
     {installState.job && <p role="status">{installState.job.message}</p>}
     {installState.kind === "install" && !game?.installed && <p>Install opens the official listing with automatic ZIP installation enabled. Complete any required purchase or claim on itch.io, then select the Windows download.</p>}
-    {installState.kind === "ready" && <p>The archive is ready. Open Downloads to confirm installation.</p>}
+    {installState.kind === "ready" && <p>The archive is ready. Confirm installation to continue.</p>}
     {installState.kind === "play" && <span className="itch-connection__tag is-installed">Installed</span>}
     {advanced && <>
     {profileId === null ? <>
-      <p>{accountBusy ? "Restoring your account…" : "Select a signed-in itch.io account to install games."}</p>
+      <p>{accountBusy ? "Restoring your account…" : "Sign in to use the optional Butler installation route."}</p>
       <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={openConnection}>Manage itch.io connection</button>
     </> : <>
       <p>Account: {profileName || "itch.io"}</p>

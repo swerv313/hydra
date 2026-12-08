@@ -50,6 +50,8 @@ import {
 } from "./steam-grid-db-cache";
 import { prepareItchZip } from "./itch-butler/zip-install";
 import { BrowserZipAutoInstall } from "./itch-butler/browser-zip-auto-install";
+import { BrowserDownloadState } from "./itch-butler/browser-download-state";
+import { addCustomGameToLibrary } from "@main/events/library/add-custom-game-to-library";
 import { getRetroAchievementsConnectionWindowLayout } from "./retroachievements-connection-window-layout";
 import { resolveSocialWindowBounds } from "./social-window-bounds";
 import {
@@ -107,24 +109,48 @@ export class WindowManager {
   private static completedItchZip: string | undefined;
   private static readonly autoZipInstall = new BrowserZipAutoInstall();
   private static preparingItchZip = false;
-  public static async prepareDownloadedItchZip(autoId?: unknown) {
-    if (this.itchDownload || !this.completedItchZip) return { ok: false as const, message: "Download a ZIP game first." };
+  private static readonly itchDownloads = new BrowserDownloadState();
+  private static browserHiddenForDownload = false;
+  public static get itchBrowserDownloads() { return this.itchDownloads.snapshot; }
+  public static dismissItchBrowserDownload(id: unknown) {
+    return typeof id === "string" && this.itchDownloads.dismiss(id);
+  }
+  public static async installDownloadedItchZip(id?: unknown, autoId?: unknown) {
+    const task = this.itchDownloads.current;
+    if (!task || (id !== undefined && id !== task.id) || this.itchDownload || !this.completedItchZip) return { ok: false as const, message: "Download a ZIP game first." };
     if (this.preparingItchZip) return { ok: false as const, message: "A ZIP installation is already in progress." };
-    if (autoId !== undefined && !this.embeddedBrowserView) return { ok: false as const, message: "Open the browser to install the downloaded ZIP." };
     if (!this.autoZipInstall.claim(autoId)) return { ok: false as const, message: "Automatic installation request expired. Use Install downloaded ZIP." };
     const source = this.completedItchZip;
     this.preparingItchZip = true;
     this.itchDownloadUntil = 0;
-    this.itchDownloadMessage = "Preparing ZIP installation. Confirm the installation folder and executable.";
-    this.notifyEmbeddedBrowserState();
+    const phaseMessages = {confirming:"Confirm installation folder.",extracting:"Extracting ZIP archive…",detecting:"Detecting and confirming game executable…",registering:"Preparing library registration…"};
+    const phase = (value: keyof typeof phaseMessages) => {
+      this.itchDownloadMessage = phaseMessages[value];
+      this.itchDownloads.setPhase(task.id,value,phaseMessages[value],{zipReady:false});
+      this.notifyEmbeddedBrowserState();
+    };
+    phase("confirming");
     try {
-      const result = await prepareItchZip(source);
-      if (result.ok && this.completedItchZip === source) this.completedItchZip = undefined;
-      this.itchDownloadMessage = result.ok ? "ZIP extracted. Registering game in Hydra…" : result.message + " You can retry with Install downloaded ZIP.";
-      return result;
+      const result = await prepareItchZip(source,phase);
+      if (!result.ok) {
+        this.itchDownloadMessage = result.message + " You can retry with Install downloaded ZIP.";
+        this.itchDownloads.setPhase(task.id,"downloaded",this.itchDownloadMessage,{zipReady:true});
+        return result;
+      }
+      phase("registering");
+      const game = await addCustomGameToLibrary(result.title,result.executablePath,"","","");
+      this.completedItchZip = undefined;
+      this.itchDownloadMessage = "Game installed and ready to play.";
+      this.itchDownloads.setPhase(task.id,"installed",this.itchDownloadMessage,{zipReady:false,title:game.title,objectId:game.objectId});
+      return {ok:true as const,message:this.itchDownloadMessage,objectId:game.objectId,title:game.title};
+    } catch {
+      this.itchDownloadMessage = "Installation could not be registered. Extracted files are preserved. Use Add custom game if needed.";
+      this.itchDownloads.setPhase(task.id,"failed",this.itchDownloadMessage,{zipReady:Boolean(this.completedItchZip)});
+      return {ok:false as const,message:this.itchDownloadMessage};
     } finally {
       this.preparingItchZip = false;
       this.notifyEmbeddedBrowserState();
+      if (this.browserHiddenForDownload && !this.itchDownload) this.closeEmbeddedBrowser();
     }
   }
 
@@ -174,6 +200,7 @@ export class WindowManager {
       downloadArmed: this.itchDownloadUntil > Date.now(),
       downloadActive: Boolean(this.itchDownload),
       downloadedZipReady: Boolean(this.completedItchZip),
+      itchDownloadJob: this.itchDownloads.current ? {...this.itchDownloads.current} : undefined,
       downloadAutoInstallArmed: this.itchDownloadUntil > Date.now() && this.autoZipInstall.armedForInstall,
       downloadAutoInstallActive: this.autoZipInstall.downloadingForInstall,
       autoInstallZipId: this.autoZipInstall.pendingId,
@@ -191,6 +218,13 @@ export class WindowManager {
     const main = this.mainWindow;
     if (!main || main.isDestroyed()) throw new Error("Main window unavailable");
     const url = this.normalizeEmbeddedBrowserUrl(input);
+    if (this.browserHiddenForDownload && this.embeddedBrowserView) {
+      this.browserHiddenForDownload = false;
+      this.embeddedBrowserView.setVisible(true);
+      this.setEmbeddedBrowserBounds(this.embeddedBrowserBounds);
+      this.notifyEmbeddedBrowserState();
+      return;
+    }
     if (!this.embeddedBrowserView) {
       const view = new WebContentsView({
         webPreferences: {
@@ -219,12 +253,14 @@ export class WindowManager {
         this.autoZipInstall.begin();
         this.itchDownload = item;
         this.completedItchZip = undefined;
+        const jobId = this.itchDownloads.begin(item.getFilename(),item.getTotalBytes());
         item.setSaveDialogOptions({ title: "Save itch.io game download" });
         this.itchDownloadMessage = "Choose a destination for the game file. Keep this browser open until the download finishes.";
         this.notifyEmbeddedBrowserState();
         item.on("updated", (_event, state) => {
           if (this.itchDownload !== item) return;
           const total = item.getTotalBytes();
+          this.itchDownloads.update(jobId,item.getReceivedBytes(),total,state === "interrupted");
           this.itchDownloadMessage = state === "interrupted" ? "Download interrupted." :
             "Downloading " + (item.getReceivedBytes() / 1048576).toFixed(1) + " MiB" +
             (total > 0 ? " / " + (total / 1048576).toFixed(1) + " MiB" : "") + "…";
@@ -235,9 +271,14 @@ export class WindowManager {
           this.itchDownload = null;
           const saved = state === "completed" ? item.getSavePath() : "";
           this.completedItchZip = saved && path.extname(saved).toLowerCase() === ".zip" ? saved : undefined;
+          this.itchDownloads.update(jobId,item.getReceivedBytes(),item.getTotalBytes());
           this.autoZipInstall.finish(Boolean(this.completedItchZip));
           this.itchDownloadMessage = state === "completed" ? (this.completedItchZip ? (this.autoZipInstall.pendingId ? "ZIP downloaded. Opening installation confirmation…" : "ZIP downloaded. Click Install downloaded ZIP to extract and add it to your library.") : "File downloaded. Automatic installation currently supports ZIP archives only.") : "Download " + state + ".";
+          this.itchDownloads.setPhase(jobId,state === "completed" ? "downloaded" : state === "cancelled" ? "cancelled" : "failed",this.itchDownloadMessage,{zipReady:Boolean(this.completedItchZip)});
           this.notifyEmbeddedBrowserState();
+          const autoId = this.autoZipInstall.pendingId;
+          if (autoId) void this.installDownloadedItchZip(jobId,autoId);
+          else if (this.browserHiddenForDownload) this.closeEmbeddedBrowser();
         });
       };
       browserSession.on("will-download", onDownload);
@@ -321,6 +362,13 @@ export class WindowManager {
   public static closeEmbeddedBrowser() {
     const main = this.mainWindow;
     const view = this.embeddedBrowserView;
+    if (view && (this.itchDownload || this.preparingItchZip) && !view.webContents.isDestroyed()) {
+      this.browserHiddenForDownload = true;
+      this.itchDownloadUntil = 0;
+      view.setVisible(false);
+      return;
+    }
+    this.browserHiddenForDownload = false;
     this.autoZipInstall.reset();
     this.itchDownloadUntil = 0;
     if (this.itchDownload) { this.itchDownload.cancel(); this.itchDownload = null; }

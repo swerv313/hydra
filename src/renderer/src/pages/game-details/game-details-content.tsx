@@ -528,7 +528,7 @@ export function GameDetailsContent() {
           <div className="game-details__description-content">
             <DescriptionHeader />
             {itchListing && <section className="game-details__itch-metadata" aria-label="itch.io game information">
-              <div className="game-details__itch-heading"><div><span className="game-details__itch-label">itch.io</span><h2>{game?.title || itchListing.title}</h2><p>Creator: {itchListing.creator}</p></div><button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>navigate("/browser",{state:{url:itchListing.url,listing:itchListing,returnTo:"/itch-catalogue"}})}>Open official game page</button></div>
+              <div className="game-details__itch-heading"><div><span className="game-details__itch-label">itch.io</span><h2>{game?.title || itchListing.title}</h2><p>Creator: {itchListing.creator}</p></div><button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>navigate("/browser",{state:{url:itchListing.url,listing:itchListing,installedObjectId:game?.objectId,returnTo:"/itch-catalogue"}})}>Open official game page</button></div>
               <div className="game-details__itch-tags">{[...new Set([itchListing.genre,...itchListing.platforms,...itchListing.tags].filter(Boolean))].map(tag=><span key={tag}>{tag}</span>)}</div>
             </section>}
 
@@ -541,6 +541,7 @@ export function GameDetailsContent() {
             )}
 
             <GallerySlider />
+            {itchListing && !itchListing.screenshots.length && <p className="game-details__itch-description">No screenshots were supplied by the catalogue feed. Open the official game page to refresh available screenshots.</p>}
             {itchListing?.description && <section className="game-details__itch-description"><h2>{t("about_this_game")}</h2><p>{itchListing.description}</p></section>}
 
             {shopDetails?.about_the_game && (

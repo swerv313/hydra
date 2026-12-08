@@ -18,6 +18,7 @@ function imageUrl(value: unknown) {
     const url = new URL(value);
     if (url.protocol === "https:" && url.hostname === "img.itch.zone" && !url.username && !url.password && !url.port) return url.href;
   } catch { /* Invalid artwork is optional. */ }
+  return undefined;
 }
 function list(value: unknown, limit: number) {
   return Array.isArray(value) ? [...new Set(value.slice(0,limit).map(item=>text(item,80)).filter(Boolean))] : [];
@@ -43,6 +44,7 @@ export function matchListingMetadata(value: unknown, page: string) {
     if (current.origin !== listing.origin || current.username || current.password) return;
     if (current.pathname === listing.pathname || current.pathname === listing.pathname+"/" || current.pathname === listing.pathname+"/download" || current.pathname.startsWith(listing.pathname+"/download/")) return metadata;
   } catch { /* Do not associate a listing with an unrelated download. */ }
+  return undefined;
 }
 
 export function listingArtwork(metadata: ItchListingMetadata) {

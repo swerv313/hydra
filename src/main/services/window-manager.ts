@@ -52,7 +52,7 @@ import { prepareItchZip } from "./itch-butler/zip-install";
 import { BrowserZipAutoInstall } from "./itch-butler/browser-zip-auto-install";
 import { BrowserDownloadState } from "./itch-butler/browser-download-state";
 import { listingUrl, matchListingMetadata, mergeListingScreenshots, parseListingMetadata } from "./itch-butler/listing-metadata";
-import { screenshotScript, directDownloadScript, automaticZipRejection } from "./itch-butler/listing-page-actions";
+import { screenshotScript, directDownloadScript, automaticZipRejection, preferredFileRejection, validDownloadPlatform, type DownloadPlatform } from "./itch-butler/listing-page-actions";
 import { updateGameRecord } from "./game-record-updater";
 import { registerListingZip } from "./itch-butler/install-listing-zip";
 import type { ItchListingMetadata } from "@types";
@@ -119,6 +119,8 @@ export class WindowManager {
   private static itchPermissionEpoch = 0;
   private static completedItchListing: ItchListingMetadata | undefined;
   private static browserHiddenForDownload = false;
+  private static backgroundPreparing = false;
+  private static preferredDownloadPlatform: DownloadPlatform | undefined;
   public static get itchBrowserDownloads() { return this.itchDownloads.snapshot; }
   public static dismissItchBrowserDownload(id: unknown) {
     return typeof id === "string" && this.itchDownloads.dismiss(id);
@@ -170,7 +172,7 @@ export class WindowManager {
     catch { return false; }
   }
 
-  public static async enableEmbeddedItchDownload(autoInstall = false, listing?: unknown, scoped = false, direct = false) {
+  public static async enableEmbeddedItchDownload(autoInstall = false, listing?: unknown, scoped = false, direct = false, platform: DownloadPlatform = "windows", preferLatest = false) {
     const contents = this.embeddedBrowserView?.webContents;
     if (!contents || contents.isDestroyed() || !this.isItchDownloadPage(contents.getURL()) || this.itchDownload || this.preparingItchZip) return { ok: false, message: "Open the official itch.io download page first, and finish any active installation." };
     const epoch = ++this.itchPermissionEpoch;
@@ -183,17 +185,18 @@ export class WindowManager {
     if (epoch !== this.itchPermissionEpoch || contents.isDestroyed() || this.embeddedBrowserView?.webContents !== contents || contents.getURL() !== originalPage || this.browserHiddenForDownload || this.itchDownload || this.preparingItchZip) return {ok:false,message:"The browser page changed. Enable the download again."};
     this.itchDownloadListing = enriched || metadata;
     this.scopedItchPermission = scoped;
-    this.autoZipInstall.arm(autoInstall);
+    this.preferredDownloadPlatform = direct && scoped ? platform : undefined;
+    this.autoZipInstall.arm(autoInstall && platform === "windows");
     this.itchDownloadUntil = Date.now() + 5 * 60 * 1000;
     this.itchDownloadMessage = autoInstall
       ? "Download and install enabled for one file (5 minutes). Click the itch.io download, save the ZIP, then confirm installation when it finishes."
       : "One download enabled for 5 minutes. Click the file download on itch.io, then choose where to save it.";
     this.notifyEmbeddedBrowserState();
-    if (direct && scoped && autoInstall && metadata && listingUrl(originalPage) === metadata.url) {
+    if (direct && scoped && metadata && listingUrl(originalPage) === metadata.url) {
       try {
-        const outcome: unknown = await contents.executeJavaScriptInIsolatedWorld(999,[{code:directDownloadScript(metadata.url)}]);
+        const outcome: unknown = await contents.executeJavaScriptInIsolatedWorld(999,[{code:directDownloadScript(metadata.url,platform,preferLatest)}]);
         if (epoch === this.itchPermissionEpoch && !contents.isDestroyed() && contents.getURL() === originalPage && !this.itchDownload && this.itchDownloadUntil > Date.now()) {
-          this.itchDownloadMessage = outcome === "clicked" ? "Requested the available Windows ZIP through itch.io. If no download starts, select the file on the page." : outcome === "choose" ? "Multiple Windows downloads are available. Choose the one you want on itch.io." : outcome === "unsupported" ? "The visible file is not a ZIP. Choose a supported archive or use manual download." : "Choose the download on itch.io. Payment, claim, donation or other required steps must be completed on the official page.";
+          this.itchDownloadMessage = outcome === "clicked" ? "Requested the selected platform download through itch.io. If no download starts, select the file on the page." : outcome === "choose" ? "Multiple compatible downloads are available. Choose the file on itch.io." : outcome === "unsupported" ? "The visible file is not in a supported format. Choose a file manually." : "Choose the download on itch.io. Payment, claim, donation or other required steps must be completed on the official page.";
           this.notifyEmbeddedBrowserState();
         }
       } catch { /* Normal authorised download controls remain available. */ }
@@ -203,6 +206,7 @@ export class WindowManager {
   public static cancelEmbeddedItchDownload() {
     ++this.itchPermissionEpoch;
     this.scopedItchPermission = false;
+    this.preferredDownloadPlatform = undefined;
     this.itchDownloadListing = undefined;
     this.autoZipInstall.reset();
     this.itchDownloadUntil = 0;
@@ -247,7 +251,43 @@ export class WindowManager {
     if (main && !main.isDestroyed()) main.webContents.send("browser:state", this.embeddedBrowserState);
   }
 
-  public static async openEmbeddedBrowser(input: string) {
+  public static async startBackgroundItchDownload(listing: unknown, platform: unknown, preferLatest: unknown) {
+    const metadata = parseListingMetadata(listing);
+    if (!metadata || !validDownloadPlatform(platform)) return {ok:false, fallback:false,message:"Invalid listing or download preference."};
+    if (this.backgroundPreparing || this.embeddedBrowserView || this.itchDownload || this.preparingItchZip) return {ok:false,fallback:false,message:"Close the existing browser or finish the current download first."};
+    this.backgroundPreparing = true;
+    const previous = this.itchDownloads.current?.id;
+    let view: WebContentsView | null = null;
+    let loadingTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const loading = this.openEmbeddedBrowser(metadata.url,true);
+      view = this.embeddedBrowserView;
+      await Promise.race([loading,new Promise<never>((_,reject)=>{loadingTimer=setTimeout(()=>reject(new Error("Listing load timed out")),20000);})]);
+      clearTimeout(loadingTimer);
+      if (!view || this.embeddedBrowserView !== view || view.webContents.isDestroyed() || this.embeddedBrowserError) return {ok:false,fallback:true,message:"Open the official listing to continue."};
+      const result = await this.enableEmbeddedItchDownload(platform==="windows",metadata,true,true,platform,preferLatest===true);
+      if (!result.ok) return {ok:false,fallback:true,message:result.message};
+      // Wait for the real Electron download event, not merely a synthetic click.
+      for(let attempt=0;attempt<40;attempt++) {
+        const current = this.itchDownloads.current;
+        if (current && current.id !== previous && current.listingUrl === metadata.url) return {ok:true,fallback:false,message:"Download started. See Downloads for progress."};
+        if (this.embeddedBrowserView !== view || this.itchDownloadUntil === 0 || !this.itchDownloadMessage.startsWith("Requested")) break;
+        await new Promise(resolve=>setTimeout(resolve,250));
+      }
+      return {ok:false,fallback:true,message:this.itchDownloadMessage || "Choose the authorised download on itch.io."};
+    } catch {return {ok:false,fallback:true,message:"Background download could not start. Open the official listing."};}
+    finally {
+      clearTimeout(loadingTimer);
+      this.backgroundPreparing = false;
+      if (view && this.embeddedBrowserView === view) {
+        if (this.itchDownload || this.preparingItchZip) this.browserHiddenForDownload = true;
+        else this.closeEmbeddedBrowser();
+      }
+    }
+  }
+
+  public static async openEmbeddedBrowser(input: string, background = false) {
+    if (this.backgroundPreparing && !background) throw new Error("A background download is being prepared.");
     const main = this.mainWindow;
     if (!main || main.isDestroyed()) throw new Error("Main window unavailable");
     const url = this.normalizeEmbeddedBrowserUrl(input);
@@ -267,6 +307,7 @@ export class WindowManager {
         },
       });
       this.embeddedBrowserView = view;
+      if (background) view.setVisible(false);
       view.setBackgroundColor("#ffffff");
       const c = view.webContents;
       c.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
@@ -288,7 +329,8 @@ export class WindowManager {
           this.cancelEmbeddedItchDownload();
           return;
         }
-        const rejection = this.autoZipInstall.armedForInstall ? automaticZipRejection(item.getFilename(),item.getTotalBytes()) : undefined;
+        const platform = this.preferredDownloadPlatform;
+        const rejection = platform ? preferredFileRejection(platform,item.getFilename(),item.getTotalBytes()) : this.autoZipInstall.armedForInstall ? automaticZipRejection(item.getFilename(),item.getTotalBytes()) : undefined;
         if (rejection) {
           event.preventDefault();
           this.cancelEmbeddedItchDownload();
@@ -297,7 +339,9 @@ export class WindowManager {
           return;
         }
         this.scopedItchPermission = false;
+        this.preferredDownloadPlatform = undefined;
         this.itchDownloadUntil = 0;
+        if (this.backgroundPreparing) this.browserHiddenForDownload = true;
         this.autoZipInstall.begin();
         this.itchDownload = item;
         this.completedItchZip = undefined;
@@ -320,11 +364,11 @@ export class WindowManager {
           if (this.itchDownload !== item) return;
           this.itchDownload = null;
           const saved = state === "completed" ? item.getSavePath() : "";
-          this.completedItchZip = saved && path.extname(saved).toLowerCase() === ".zip" ? saved : undefined;
+          this.completedItchZip = saved && (!platform || platform === "windows") && path.extname(saved).toLowerCase() === ".zip" ? saved : undefined;
           this.itchDownloads.update(jobId,item.getReceivedBytes(),item.getTotalBytes());
           if (!this.completedItchZip) this.completedItchListing = undefined;
           this.autoZipInstall.finish(Boolean(this.completedItchZip));
-          this.itchDownloadMessage = state === "completed" ? (this.completedItchZip ? (this.autoZipInstall.pendingId ? "ZIP downloaded. Opening installation confirmation…" : "ZIP downloaded. Click Install downloaded ZIP to extract and add it to your library.") : "File downloaded. Automatic installation currently supports ZIP archives only.") : "Download " + state + ".";
+          this.itchDownloadMessage = state === "completed" ? (this.completedItchZip ? (this.autoZipInstall.pendingId ? "ZIP downloaded. Opening installation confirmation…" : "ZIP downloaded. Click Install downloaded ZIP to extract and add it to your library.") : (platform && platform !== "windows" ? "File saved. Install or use it on the selected platform; Hydra does not run it on Windows." : "File downloaded. Automatic installation currently supports ZIP archives only.")) : "Download " + state + ".";
           this.itchDownloads.setPhase(jobId,state === "completed" ? "downloaded" : state === "cancelled" ? "cancelled" : "failed",this.itchDownloadMessage,{zipReady:Boolean(this.completedItchZip)});
           this.notifyEmbeddedBrowserState();
           const autoId = this.autoZipInstall.pendingId;
@@ -355,7 +399,8 @@ export class WindowManager {
       });
       main.contentView.addChildView(view);
     }
-    this.setEmbeddedBrowserBounds(this.embeddedBrowserBounds);
+    if (background) this.embeddedBrowserView.setBounds({x:0,y:0,width:1200,height:800});
+    else this.setEmbeddedBrowserBounds(this.embeddedBrowserBounds);
     try {
       await this.embeddedBrowserView.webContents.loadURL(url);
     } catch (error) {
@@ -464,6 +509,7 @@ export class WindowManager {
     }
     this.browserHiddenForDownload = false;
     this.scopedItchPermission = false;
+    this.preferredDownloadPlatform = undefined;
     this.itchDownloadListing = undefined;
     this.autoZipInstall.reset();
     this.itchDownloadUntil = 0;

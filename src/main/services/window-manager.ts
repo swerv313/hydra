@@ -120,6 +120,7 @@ export class WindowManager {
   private static completedItchListing: ItchListingMetadata | undefined;
   private static browserHiddenForDownload = false;
   private static backgroundPreparing = false;
+  private static backgroundOutcome: "idle" | "requested" | "manual" | "rejected" = "idle";
   private static preferredDownloadPlatform: DownloadPlatform | undefined;
   public static get itchBrowserDownloads() { return this.itchDownloads.snapshot; }
   public static dismissItchBrowserDownload(id: unknown) {
@@ -195,11 +196,17 @@ export class WindowManager {
     if (direct && scoped && metadata && listingUrl(originalPage) === metadata.url) {
       try {
         const outcome: unknown = await contents.executeJavaScriptInIsolatedWorld(999,[{code:directDownloadScript(metadata.url,platform,preferLatest)}]);
+        if (this.backgroundPreparing && epoch === this.itchPermissionEpoch) this.backgroundOutcome = outcome === "clicked" ? "requested" : "manual";
         if (epoch === this.itchPermissionEpoch && !contents.isDestroyed() && contents.getURL() === originalPage && !this.itchDownload && this.itchDownloadUntil > Date.now()) {
           this.itchDownloadMessage = outcome === "clicked" ? "Requested the selected platform download through itch.io. If no download starts, select the file on the page." : outcome === "choose" ? "Multiple compatible downloads are available. Choose the file on itch.io." : outcome === "unsupported" ? "The visible file is not in a supported format. Choose a file manually." : "Choose the download on itch.io. Payment, claim, donation or other required steps must be completed on the official page.";
           this.notifyEmbeddedBrowserState();
         }
-      } catch { /* Normal authorised download controls remain available. */ }
+      } catch {
+        if (this.backgroundPreparing && epoch === this.itchPermissionEpoch) {
+          this.backgroundOutcome = "manual";
+          this.itchDownloadMessage = "Could not activate the official download control. Continue on the official listing.";
+        }
+      }
     }
     return { ok: true, message: this.itchDownloadMessage };
   }
@@ -251,6 +258,10 @@ export class WindowManager {
     if (main && !main.isDestroyed()) main.webContents.send("browser:state", this.embeddedBrowserState);
   }
 
+  private static hasPendingBackgroundDownload() {
+    return this.backgroundOutcome === "requested";
+  }
+
   private static getEmbeddedBrowserView(): WebContentsView | null {
     return this.embeddedBrowserView;
   }
@@ -260,30 +271,38 @@ export class WindowManager {
     if (!metadata || !validDownloadPlatform(platform)) return {ok:false, fallback:false,message:"Invalid listing or download preference."};
     if (this.backgroundPreparing || this.getEmbeddedBrowserView() || this.itchDownload || this.preparingItchZip) return {ok:false,fallback:false,message:"Close the existing browser or finish the current download first."};
     this.backgroundPreparing = true;
+    this.backgroundOutcome = "idle";
     const previous = this.itchDownloads.current?.id;
     let view: WebContentsView | null = null;
     let loadingTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       const loading = this.openEmbeddedBrowser(metadata.url,true);
       view = this.getEmbeddedBrowserView();
-      await Promise.race([loading,new Promise<never>((_,reject)=>{loadingTimer=setTimeout(()=>reject(new Error("Listing load timed out")),20000);})]);
+      await Promise.race([loading,new Promise<never>((_,reject)=>{loadingTimer=setTimeout(()=>reject(new Error("Listing load timed out")),60000);})]);
       clearTimeout(loadingTimer);
       if (!view || this.getEmbeddedBrowserView() !== view || view.webContents.isDestroyed() || this.embeddedBrowserError) return {ok:false,fallback:true,message:"Open the official listing to continue."};
-      const result = await Promise.race([this.enableEmbeddedItchDownload(platform==="windows",metadata,true,true,platform,preferLatest===true),new Promise<never>((_,reject)=>{loadingTimer=setTimeout(()=>reject(new Error("Download preparation timed out")),15000);})]);
+      const result = await Promise.race([this.enableEmbeddedItchDownload(platform==="windows",metadata,true,true,platform,preferLatest===true),new Promise<never>((_,reject)=>{loadingTimer=setTimeout(()=>reject(new Error("Download preparation timed out")),30000);})]);
       clearTimeout(loadingTimer);
       if (!result.ok) return {ok:false,fallback:true,message:result.message};
       // Wait for the real Electron download event, not merely a synthetic click.
-      for(let attempt=0;attempt<40;attempt++) {
+      const deadline = Date.now() + 60000;
+      while (Date.now() < deadline) {
         const current = this.itchDownloads.current;
         if (current && current.id !== previous && current.listingUrl === metadata.url) return {ok:true,fallback:false,message:"Download started. See Downloads for progress."};
-        if (this.getEmbeddedBrowserView() !== view || this.itchDownloadUntil === 0 || !this.itchDownloadMessage.startsWith("Requested")) break;
+        if (this.getEmbeddedBrowserView() !== view || this.itchDownloadUntil === 0 || !this.hasPendingBackgroundDownload()) break;
         await new Promise(resolve=>setTimeout(resolve,250));
       }
-      return {ok:false,fallback:true,message:this.itchDownloadMessage || "Choose the authorised download on itch.io."};
-    } catch {return {ok:false,fallback:true,message:"Background download could not start. Open the official listing."};}
+      return {ok:false,fallback:true,message:this.hasPendingBackgroundDownload() ? "The official download did not respond within 60 seconds. Continue on the official listing." : this.itchDownloadMessage || "Choose the authorised download on itch.io."};
+    } catch (error) {
+      const current = this.itchDownloads.current;
+      if (current && current.id !== previous && current.listingUrl === metadata.url) return {ok:true,fallback:false,message:"Download request received. See Downloads for its status."};
+      const reason = error instanceof Error && error.message === "Listing load timed out" ? "The official listing took too long to load." : error instanceof Error && error.message === "Download preparation timed out" ? "Preparing the official download took too long." : "Background download could not start.";
+      return {ok:false,fallback:true,message:reason+" Continue on the official listing."};
+    }
     finally {
       clearTimeout(loadingTimer);
       this.backgroundPreparing = false;
+      this.backgroundOutcome = "idle";
       if (view && this.getEmbeddedBrowserView() === view) {
         if (this.itchDownload || this.preparingItchZip) this.browserHiddenForDownload = true;
         else this.closeEmbeddedBrowser();
@@ -309,6 +328,8 @@ export class WindowManager {
           partition: "persist:hydra-custom-browser",
           sandbox: true, contextIsolation: true, nodeIntegration: false,
           webSecurity: true, webviewTag: false,
+          // Hidden Chromium pages must not throttle the official download request.
+          backgroundThrottling: !background,
         },
       });
       this.embeddedBrowserView = view;
@@ -339,6 +360,7 @@ export class WindowManager {
         if (rejection) {
           event.preventDefault();
           this.cancelEmbeddedItchDownload();
+          if (this.backgroundPreparing) this.backgroundOutcome = "rejected";
           this.itchDownloadMessage = rejection;
           this.notifyEmbeddedBrowserState();
           return;
@@ -354,7 +376,7 @@ export class WindowManager {
         this.itchDownloadListing = undefined;
         const jobId = this.itchDownloads.begin(metadata?.title || item.getFilename(),item.getTotalBytes(),Date.now(),metadata?.cover,metadata?.url);
         item.setSaveDialogOptions({ title: "Save itch.io game download" });
-        this.itchDownloadMessage = "Choose a destination for the game file. Keep this browser open until the download finishes.";
+        this.itchDownloadMessage = "Choose a destination for the game file. Keep Hydra running until the download finishes.";
         this.notifyEmbeddedBrowserState();
         item.on("updated", (_event, state) => {
           if (this.itchDownload !== item) return;
@@ -503,6 +525,8 @@ export class WindowManager {
     this.embeddedBrowserView?.setBounds(this.embeddedBrowserBounds);
   }
   public static closeEmbeddedBrowser(force = false) {
+    // A stale renderer cleanup must not destroy a newly preparing hidden view.
+    if (!force && this.backgroundPreparing && !this.itchDownload && !this.preparingItchZip) return;
     ++this.itchPermissionEpoch;
     const main = this.mainWindow;
     const view = this.embeddedBrowserView;

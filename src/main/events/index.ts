@@ -55,10 +55,12 @@ const browserHandler = (action: (...args: any[]) => unknown) =>
   };
 ipcMain.handle("itch:has-managed-zip", (event, objectId: unknown) => { assertItchSender(event); return hasManagedItchZip(objectId); });
 ipcMain.handle("itch:uninstall-zip", (event, objectId: unknown) => { assertItchSender(event); return uninstallItchZip(objectId); });
-ipcMain.handle("itch:prepare-downloaded-zip", (event, autoId?: unknown) => { assertItchSender(event); return WindowManager.prepareDownloadedItchZip(autoId); });
+ipcMain.handle("itch:install-downloaded-zip", (event, id?: unknown) => { assertItchSender(event); return WindowManager.installDownloadedItchZip(id); });
+ipcMain.handle("itch:browser-downloads", event => { assertItchSender(event); return WindowManager.itchBrowserDownloads; });
+ipcMain.handle("itch:dismiss-browser-download", (event, id: unknown) => { assertItchSender(event); return WindowManager.dismissItchBrowserDownload(id); });
 ipcMain.handle("itch:import-zip", event => { assertItchSender(event); return prepareItchZip(); });
 ipcMain.handle("itch:enable-browser-download", (event, autoInstall?: unknown) => { assertItchSender(event); return WindowManager.enableEmbeddedItchDownload(autoInstall === true); });
-ipcMain.handle("itch:cancel-browser-download", event => { assertItchSender(event); return WindowManager.cancelEmbeddedItchDownload(); });
+ipcMain.handle("itch:cancel-browser-download", (event, id?: unknown) => { assertItchSender(event); if (id !== undefined && WindowManager.itchBrowserDownloads[0]?.id !== id) return; return WindowManager.cancelEmbeddedItchDownload(); });
 ipcMain.handle("browser:open", browserHandler((url: string) => WindowManager.openEmbeddedBrowser(url)));
 ipcMain.handle("browser:navigate", browserHandler((url: string) => WindowManager.openEmbeddedBrowser(url)));
 ipcMain.handle("browser:back", browserHandler(() => WindowManager.embeddedBrowserBack()));

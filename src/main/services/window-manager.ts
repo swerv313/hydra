@@ -114,6 +114,8 @@ export class WindowManager {
   private static preparingItchZip = false;
   private static readonly itchDownloads = new BrowserDownloadState();
   private static itchDownloadListing: ItchListingMetadata | undefined;
+  private static scopedItchPermission = false;
+  private static itchPermissionEpoch = 0;
   private static completedItchListing: ItchListingMetadata | undefined;
   private static browserHiddenForDownload = false;
   public static get itchBrowserDownloads() { return this.itchDownloads.snapshot; }
@@ -165,14 +167,17 @@ export class WindowManager {
     catch { return false; }
   }
 
-  public static async enableEmbeddedItchDownload(autoInstall = false, listing?: unknown) {
+  public static async enableEmbeddedItchDownload(autoInstall = false, listing?: unknown, scoped = false) {
     const contents = this.embeddedBrowserView?.webContents;
     if (!contents || contents.isDestroyed() || !this.isItchDownloadPage(contents.getURL()) || this.itchDownload || this.preparingItchZip) return { ok: false, message: "Open the official itch.io download page first, and finish any active installation." };
+    const epoch = ++this.itchPermissionEpoch;
     const originalPage = contents.getURL();
     const metadata = matchListingMetadata(listing,originalPage);
+    if (scoped && (!metadata || listingUrl(originalPage) !== metadata.url)) return {ok:false,message:"Open the selected official game listing first."};
     const enriched = metadata ? await this.readListingScreenshots(metadata) : undefined;
-    if (contents.isDestroyed() || this.embeddedBrowserView?.webContents !== contents || contents.getURL() !== originalPage || this.itchDownload || this.preparingItchZip) return {ok:false,message:"The browser page changed. Enable the download again."};
+    if (epoch !== this.itchPermissionEpoch || contents.isDestroyed() || this.embeddedBrowserView?.webContents !== contents || contents.getURL() !== originalPage || this.browserHiddenForDownload || this.itchDownload || this.preparingItchZip) return {ok:false,message:"The browser page changed. Enable the download again."};
     this.itchDownloadListing = enriched || metadata;
+    this.scopedItchPermission = scoped;
     this.autoZipInstall.arm(autoInstall);
     this.itchDownloadUntil = Date.now() + 5 * 60 * 1000;
     this.itchDownloadMessage = autoInstall
@@ -182,6 +187,8 @@ export class WindowManager {
     return { ok: true, message: this.itchDownloadMessage };
   }
   public static cancelEmbeddedItchDownload() {
+    ++this.itchPermissionEpoch;
+    this.scopedItchPermission = false;
     this.itchDownloadListing = undefined;
     this.autoZipInstall.reset();
     this.itchDownloadUntil = 0;
@@ -261,14 +268,20 @@ export class WindowManager {
           event.preventDefault();
           return;
         }
+        const metadata = matchListingMetadata(this.itchDownloadListing,c.getURL());
+        if (this.scopedItchPermission && !metadata) {
+          event.preventDefault();
+          this.cancelEmbeddedItchDownload();
+          return;
+        }
+        this.scopedItchPermission = false;
         this.itchDownloadUntil = 0;
         this.autoZipInstall.begin();
         this.itchDownload = item;
         this.completedItchZip = undefined;
-        const metadata = matchListingMetadata(this.itchDownloadListing,c.getURL());
         this.completedItchListing = metadata;
         this.itchDownloadListing = undefined;
-        const jobId = this.itchDownloads.begin(metadata?.title || item.getFilename(),item.getTotalBytes(),Date.now(),metadata?.cover);
+        const jobId = this.itchDownloads.begin(metadata?.title || item.getFilename(),item.getTotalBytes(),Date.now(),metadata?.cover,metadata?.url);
         item.setSaveDialogOptions({ title: "Save itch.io game download" });
         this.itchDownloadMessage = "Choose a destination for the game file. Keep this browser open until the download finishes.";
         this.notifyEmbeddedBrowserState();
@@ -431,6 +444,7 @@ export class WindowManager {
     this.embeddedBrowserView?.setBounds(this.embeddedBrowserBounds);
   }
   public static closeEmbeddedBrowser(force = false) {
+    ++this.itchPermissionEpoch;
     const main = this.mainWindow;
     const view = this.embeddedBrowserView;
     if (!force && view && (this.itchDownload || this.preparingItchZip) && !view.webContents.isDestroyed()) {
@@ -440,6 +454,7 @@ export class WindowManager {
       return;
     }
     this.browserHiddenForDownload = false;
+    this.scopedItchPermission = false;
     this.itchDownloadListing = undefined;
     this.autoZipInstall.reset();
     this.itchDownloadUntil = 0;

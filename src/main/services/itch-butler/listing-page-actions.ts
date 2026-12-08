@@ -76,8 +76,8 @@ export function directDownloadScript(expectedUrl: string, platform: DownloadPlat
       if (!preferLatest || eligible.some(row=>!row.supported)) return "choose";
       // Only compare explicit version labels in the same filename family.
       const versioned = eligible.map(row=>{
-        const match = /^(.*?)(?:\\bv(?:ersion)?\\s*)(\\d{1,6}(?:\\.\\d{1,6}){0,3})(?![\\d.])([^\\d]*)$/i.exec(row.name);
-        if (!match || /\\b(?:alpha|beta|rc|preview|test|experimental|legacy)\\b/i.test(row.name)) return null;
+        const match = /^(.*?)(?:^|[ _-])v(?:ersion)?\\s*(\\d{1,6}(?:\\.\\d{1,6}){0,3})(?!\\d|\\.\\d)([^\\d]*)$/i.exec(row.name);
+        if (!match || /(?:^|[^a-z])(?:alpha|beta|rc|preview|test|experimental|legacy)(?:[^a-z]|$)/i.test(row.name)) return null;
         return {row,family:(match[1]+" "+match[3]).toLowerCase().replace(/[^a-z0-9]+/g," ").trim(),parts:match[2].split(".").map(Number)};
       });
       if (versioned.some(item=>!item) || versioned.some(item=>item.family!==versioned[0].family)) return "choose";

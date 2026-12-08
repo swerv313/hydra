@@ -49,6 +49,7 @@ import {
   isSteamGridDbArtworkRequest,
 } from "./steam-grid-db-cache";
 import { prepareItchZip } from "./itch-butler/zip-install";
+import { BrowserZipAutoInstall } from "./itch-butler/browser-zip-auto-install";
 import { getRetroAchievementsConnectionWindowLayout } from "./retroachievements-connection-window-layout";
 import { resolveSocialWindowBounds } from "./social-window-bounds";
 import {
@@ -104,12 +105,27 @@ export class WindowManager {
   private static itchDownload: Electron.DownloadItem | null = null;
   private static itchDownloadMessage = "";
   private static completedItchZip: string | undefined;
-  public static async prepareDownloadedItchZip() {
+  private static readonly autoZipInstall = new BrowserZipAutoInstall();
+  private static preparingItchZip = false;
+  public static async prepareDownloadedItchZip(autoId?: unknown) {
     if (this.itchDownload || !this.completedItchZip) return { ok: false as const, message: "Download a ZIP game first." };
-    const result = await prepareItchZip(this.completedItchZip);
-    if (result.ok) this.completedItchZip = undefined;
+    if (this.preparingItchZip) return { ok: false as const, message: "A ZIP installation is already in progress." };
+    if (autoId !== undefined && !this.embeddedBrowserView) return { ok: false as const, message: "Open the browser to install the downloaded ZIP." };
+    if (!this.autoZipInstall.claim(autoId)) return { ok: false as const, message: "Automatic installation request expired. Use Install downloaded ZIP." };
+    const source = this.completedItchZip;
+    this.preparingItchZip = true;
+    this.itchDownloadUntil = 0;
+    this.itchDownloadMessage = "Preparing ZIP installation. Confirm the installation folder and executable.";
     this.notifyEmbeddedBrowserState();
-    return result;
+    try {
+      const result = await prepareItchZip(source);
+      if (result.ok && this.completedItchZip === source) this.completedItchZip = undefined;
+      this.itchDownloadMessage = result.ok ? "ZIP extracted. Registering game in Hydra…" : result.message + " You can retry with Install downloaded ZIP.";
+      return result;
+    } finally {
+      this.preparingItchZip = false;
+      this.notifyEmbeddedBrowserState();
+    }
   }
 
   private static isItchDownloadPage(input: string) {
@@ -117,15 +133,19 @@ export class WindowManager {
     catch { return false; }
   }
 
-  public static enableEmbeddedItchDownload() {
+  public static enableEmbeddedItchDownload(autoInstall = false) {
     const contents = this.embeddedBrowserView?.webContents;
-    if (!contents || contents.isDestroyed() || !this.isItchDownloadPage(contents.getURL()) || this.itchDownload) return { ok: false, message: "Open the official itch.io download page first." };
+    if (!contents || contents.isDestroyed() || !this.isItchDownloadPage(contents.getURL()) || this.itchDownload || this.preparingItchZip) return { ok: false, message: "Open the official itch.io download page first, and finish any active installation." };
+    this.autoZipInstall.arm(autoInstall);
     this.itchDownloadUntil = Date.now() + 5 * 60 * 1000;
-    this.itchDownloadMessage = "One download enabled for 5 minutes. Click the file download on itch.io, then choose where to save it.";
+    this.itchDownloadMessage = autoInstall
+      ? "Download and install enabled for one file (5 minutes). Click the itch.io download, save the ZIP, then confirm installation when it finishes."
+      : "One download enabled for 5 minutes. Click the file download on itch.io, then choose where to save it.";
     this.notifyEmbeddedBrowserState();
     return { ok: true, message: this.itchDownloadMessage };
   }
   public static cancelEmbeddedItchDownload() {
+    this.autoZipInstall.reset();
     this.itchDownloadUntil = 0;
     if (this.itchDownload) this.itchDownload.cancel();
     else { this.itchDownloadMessage = "Download permission cancelled."; this.notifyEmbeddedBrowserState(); }
@@ -154,6 +174,10 @@ export class WindowManager {
       downloadArmed: this.itchDownloadUntil > Date.now(),
       downloadActive: Boolean(this.itchDownload),
       downloadedZipReady: Boolean(this.completedItchZip),
+      downloadAutoInstallArmed: this.itchDownloadUntil > Date.now() && this.autoZipInstall.armedForInstall,
+      downloadAutoInstallActive: this.autoZipInstall.downloadingForInstall,
+      autoInstallZipId: this.autoZipInstall.pendingId,
+      preparingItchZip: this.preparingItchZip,
       downloadMessage: this.itchDownloadMessage || undefined,
     };
   }
@@ -187,11 +211,12 @@ export class WindowManager {
           try { const u = new URL(raw); return u.protocol === "https:" && !u.username && !u.password && !u.port; } catch { return false; }
         });
         if (source !== c || c.isDestroyed() || !this.isItchDownloadPage(c.getURL()) ||
-            Date.now() >= this.itchDownloadUntil || this.itchDownload || !safeChain) {
+            Date.now() >= this.itchDownloadUntil || this.itchDownload || this.preparingItchZip || !safeChain) {
           event.preventDefault();
           return;
         }
         this.itchDownloadUntil = 0;
+        this.autoZipInstall.begin();
         this.itchDownload = item;
         this.completedItchZip = undefined;
         item.setSaveDialogOptions({ title: "Save itch.io game download" });
@@ -210,7 +235,8 @@ export class WindowManager {
           this.itchDownload = null;
           const saved = state === "completed" ? item.getSavePath() : "";
           this.completedItchZip = saved && path.extname(saved).toLowerCase() === ".zip" ? saved : undefined;
-          this.itchDownloadMessage = state === "completed" ? (this.completedItchZip ? "ZIP downloaded. Click Install downloaded ZIP to extract and add it to your library." : "File downloaded. Automatic installation currently supports ZIP archives only.") : "Download " + state + ".";
+          this.autoZipInstall.finish(Boolean(this.completedItchZip));
+          this.itchDownloadMessage = state === "completed" ? (this.completedItchZip ? (this.autoZipInstall.pendingId ? "ZIP downloaded. Opening installation confirmation…" : "ZIP downloaded. Click Install downloaded ZIP to extract and add it to your library.") : "File downloaded. Automatic installation currently supports ZIP archives only.") : "Download " + state + ".";
           this.notifyEmbeddedBrowserState();
         });
       };
@@ -295,6 +321,7 @@ export class WindowManager {
   public static closeEmbeddedBrowser() {
     const main = this.mainWindow;
     const view = this.embeddedBrowserView;
+    this.autoZipInstall.reset();
     this.itchDownloadUntil = 0;
     if (this.itchDownload) { this.itchDownload.cancel(); this.itchDownload = null; }
     this.itchDownloadMessage = "";

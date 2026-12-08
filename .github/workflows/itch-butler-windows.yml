@@ -103,7 +103,7 @@ jobs:
       - name: Install dependencies
         run: yarn --frozen-lockfile
       - name: Run catalogue feed and cache regression tests
-        run: node --import ./scripts/register-ts-node.mjs --test src/renderer/src/pages/itch-connection/discovery-feed.test.cjs
+        run: node --import ./scripts/register-ts-node.mjs --test src/renderer/src/pages/itch-connection/discovery-feed.test.cjs src/renderer/src/pages/itch-connection/catalogue-install-state.test.ts
 
       - name: Configure isolated test package
         shell: pwsh

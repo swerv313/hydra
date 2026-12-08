@@ -66,3 +66,30 @@ test("verify actual download filename and archive size before automatic installa
   assert.match(automaticZipRejection("Puzzle.7z",500),/not a ZIP/);
   assert.match(automaticZipRejection("Puzzle",500),/not a ZIP/);
 });
+
+test("prefer highest explicit stable version in the same file family", async () => {
+  const {directDownloadScript} = await import("../../../../main/services/itch-butler/listing-page-actions.ts");
+  const f=fixture(row("Puzzle-v1.9.zip")+row("Puzzle-v1.10.zip")+row("Puzzle-v2.0.zip","macOS"));
+  let selected;
+  f.win.document.addEventListener("click",event=>{selected=event.target.closest(".upload")?.querySelector(".name").textContent;});
+  try {assert.equal(f.win.eval(directDownloadScript(url,"windows",true)),"clicked");assert.equal(selected,"Puzzle-v1.10.zip");assert.equal(f.clicks(),1);}
+  finally {f.close();}
+});
+test("ambiguous version families and prereleases do not auto-select", async () => {
+  const {directDownloadScript} = await import("../../../../main/services/itch-butler/listing-page-actions.ts");
+  for (const body of [row("Puzzle-v1.0.zip")+row("Puzzle-v2.0-beta.zip"),row("Puzzle-v1.0.zip")+row("Puzzle-other-v2.0.zip"),row("Puzzle-v1.0.zip")+row("Puzzle-v1.0.0.zip"),row("Episode 1")+row("Episode 2")]) {
+    const f=fixture(body);
+    try {assert.equal(f.win.eval(directDownloadScript(url,"windows",true)),"choose");assert.equal(f.clicks(),0);}
+    finally {f.close();}
+  }
+});
+test("platform selection is exclusive and actual file extensions are validated", async () => {
+  const {directDownloadScript,preferredFileRejection} = await import("../../../../main/services/itch-butler/listing-page-actions.ts");
+  for (const [platform,label,filename] of [["android","Android","Puzzle.apk"],["macos","macOS","Puzzle.dmg"],["linux","Linux","Puzzle.tar.gz"]]) {
+    const f=fixture(row("Puzzle.zip")+row(filename,label));
+    let selected;
+    f.win.document.addEventListener("click",event=>{selected=event.target.closest(".upload")?.querySelector(".name").textContent;});
+    try {assert.equal(f.win.eval(directDownloadScript(url,platform,true)),"clicked");assert.equal(selected,filename);assert.equal(preferredFileRejection(platform,filename,500),undefined);assert.match(preferredFileRejection(platform,"Puzzle.exe",500),/does not match/);}
+    finally {f.close();}
+  }
+});

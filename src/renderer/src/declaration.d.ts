@@ -191,6 +191,7 @@ declare global {
     hasManagedItchZip: (objectId: string) => Promise<boolean>;
     uninstallItchZip: (objectId: string) => Promise<{ ok: boolean; message: string }>;
     installDownloadedItchZip: (id?: string) => Promise<{ ok: true; message: string; objectId: string; title: string } | { ok: false; message: string }>;
+    startBackgroundItchDownload: (listing: import("@types").ItchListingMetadata, platform: string, preferLatest: boolean) => Promise<{ok:boolean;fallback:boolean;message:string}>;
     getItchBrowserDownloads: () => Promise<Array<{ id: string; title: string; phase: "downloading" | "interrupted" | "downloaded" | "confirming" | "extracting" | "detecting" | "registering" | "installed" | "cancelled" | "failed"; message: string; received: number; total: number; bps: number; eta: number | null; zipReady: boolean; objectId?: string; cover?: string; listingUrl?: string }>>;
     dismissItchBrowserDownload: (id: string) => Promise<boolean>;
     importItchListingZip: (listing: import("@types").ItchListingMetadata) => Promise<{ok:true;message:string;objectId:string;title:string} | {ok:false;message:string}>;

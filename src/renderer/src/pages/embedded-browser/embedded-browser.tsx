@@ -19,6 +19,7 @@ export function EmbeddedBrowser() {
   const location = useLocation();
   const listingUrl = (location.state as { url?: unknown } | null)?.url;
   const listing = (location.state as {listing?: import("@types").ItchListingMetadata} | null)?.listing;
+  const installedObjectId = (location.state as {installedObjectId?: unknown} | null)?.installedObjectId;
   const requestedReturn = (location.state as { returnTo?: unknown } | null)?.returnTo;
   const returnTo = requestedReturn === "/itch-connection" || requestedReturn === "/itch-catalogue" ? requestedReturn : "/external-games";
   const initialUrl = typeof listingUrl === "string" ? listingUrl : "https://itch.io";
@@ -62,6 +63,17 @@ export function EmbeddedBrowser() {
     try { const result = await window.electron.enableItchBrowserDownload(autoInstall,listing); if (!result.ok) setMessage(result.message); }
     catch { setMessage("Unable to enable download."); }
     finally { if (mounted.current) setEnabling(false); }
+  }
+  async function refreshScreenshots() {
+    if (typeof installedObjectId !== "string" || readingListing || state.loading || busy) return;
+    setReadingListing(true); setMessage("");
+    try {
+      const result = await window.electron.refreshInstalledItchScreenshots(installedObjectId);
+      if (!result.ok) { setMessage(result.message); return; }
+      await updateLibrary();
+      navigate(buildGameDetailsPath({shop:"custom",objectId:installedObjectId,title:result.title}));
+    } catch { setMessage("Could not refresh screenshots. Existing artwork was kept."); }
+    finally { if (mounted.current) setReadingListing(false); }
   }
   async function useListing() {
     if (readingListing || state.loading) return;
@@ -134,6 +146,7 @@ export function EmbeddedBrowser() {
       </div>
       {returnTo === "/itch-catalogue" && <div className="embedded-browser__download-actions">
         <button className="hydra-custom-button hydra-custom-button--secondary" type="button" disabled={state.loading || state.downloadActive || readingListing || busy} onClick={()=>void useListing()}>Use listing in Hydra</button>
+        {typeof installedObjectId === "string" && <button className="hydra-custom-button" type="button" disabled={state.loading || state.downloadActive || readingListing || busy} onClick={()=>void refreshScreenshots()}>{readingListing ? "Reading listing…" : "Refresh game screenshots"}</button>}
         <button className="hydra-custom-button hydra-custom-button--secondary" type="button" disabled={state.loading || state.downloadActive || enabling || busy} onClick={()=>void enableDownload(false)}>{state.downloadArmed && !state.downloadAutoInstallArmed ? "Renew download permission" : "Enable game download"}</button>
         <button className="hydra-custom-button" type="button" disabled={state.loading || state.downloadActive || enabling || busy} onClick={()=>void enableDownload(true)}>{state.downloadAutoInstallArmed ? "Renew download & install" : "Enable download & install"}</button>
         {state.downloadedZipReady && <button className="hydra-custom-button" type="button" disabled={busy || state.downloadActive} onClick={()=>void installZip()}>{busy ? "Installing ZIP…" : "Install downloaded ZIP"}</button>}

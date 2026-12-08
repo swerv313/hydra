@@ -52,7 +52,8 @@ try {
     $name = $entry.FullName.Replace('\','/')
     $directory = $name.EndsWith('/')
     $name = $name.TrimEnd('/')
-    if (!$name -or $name.StartsWith('/') -or $name.Length -gt 240) { throw 'Unsafe archive path' }
+    if (!$name -or $name.StartsWith('/')) { throw 'Unsafe archive path' }
+    if ($name.Length -gt 240) { throw 'HYDRA_PATH_LENGTH' }
     foreach ($part in $name.Split('/')) {
       if (!$part -or $part -eq '.' -or $part -eq '..' -or $part -match '[<>:"|?*\x00-\x1f]' -or $part.EndsWith('.') -or $part.EndsWith(' ') -or $part -match '^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(\.|$)') { throw 'Unsafe archive path' }
     }
@@ -98,11 +99,50 @@ try {
     'HYDRA_DISK_FULL' { exit 23 }
     'HYDRA_DISK_CHECK_FAILED' { exit 24 }
     'HYDRA_EXPANSION_LIMIT' { exit 25 }
-    default { exit 1 }
+    'HYDRA_PATH_LENGTH' { exit 26 }
+    'Unsafe archive path' { exit 27 }
+    'Special archive entry' { exit 28 }
+    'Unsafe or duplicate archive entry' { exit 29 }
+    'Too many entries' { exit 30 }
+    'Archive size mismatch' { exit 31 }
+    'Invalid directory entry' { exit 31 }
+    default {
+      $e = $_.Exception
+      while ($e.InnerException) { $e = $e.InnerException }
+      if ($e -is [IO.PathTooLongException]) { exit 26 }
+      if ($e -is [IO.InvalidDataException] -or $e -is [NotSupportedException]) { exit 32 }
+      if ($e -is [UnauthorizedAccessException]) { exit 33 }
+      if ($e -is [IO.IOException]) {
+        $win32 = $e.HResult -band 0xffff
+        if ($win32 -eq 112 -or $win32 -eq 39) { exit 23 }
+        if ($win32 -eq 223 -or $win32 -eq 665) { exit 34 }
+        if ($win32 -eq 206) { exit 26 }
+        if ($win32 -eq 32 -or $win32 -eq 33) { exit 35 }
+        exit 36
+      }
+      exit 1
+    }
   }
 } finally { if ($zip) { $zip.Dispose() }; $sourceStream.Dispose() }
 `;
 
+const extractionErrors: Record<number,string> = {
+  23:"Not enough free disk space for this game. Choose a larger drive and retry. The ZIP is kept.",
+  24:"Could not verify free space on the installation drive. Choose a different folder and retry.",
+  25:"ZIP exceeds the archive or 100 GiB expanded-size limit.",
+  26:"ZIP contains a path that is too long for the Windows extractor. Try a shorter installation folder. Archive paths over 240 characters remain unsupported.",
+  27:"ZIP contains a prohibited path or filename. The archive cannot be extracted safely.",
+  28:"ZIP contains a symbolic link, reparse point or special file. Extraction refused.",
+  29:"ZIP contains duplicate or conflicting entry names. Extraction refused.",
+  30:"ZIP exceeds the 50,000-entry safety limit.",
+  31:"ZIP entry size does not match its metadata. The archive may be damaged.",
+  32:"ZIP is damaged, encrypted or uses an unsupported compression method.",
+  33:"Windows denied access to the archive or installation folder.",
+  34:"The destination filesystem cannot store an extracted file of this size. Try an NTFS drive.",
+  35:"Another program has locked a file needed for extraction. Close it and retry.",
+  36:"Windows reported an I/O error while reading or writing the archive. Check the drive and archive.",
+};
+class ZipExtractionError extends Error {}
 async function extractZip(source: string, destination: string) {
   const root = process.env.SystemRoot;
   if (!root || !isAbsolute(root)) throw new Error("Windows PowerShell unavailable");
@@ -117,12 +157,9 @@ async function extractZip(source: string, destination: string) {
     child.once("error", () => { clearTimeout(timer); reject(new Error("Could not start ZIP extraction")); });
     child.once("close", code => {
       clearTimeout(timer);
-      if (timedOut) reject(new Error("ZIP extraction exceeded the two-hour time limit."));
+      if (timedOut) reject(new ZipExtractionError("ZIP extraction exceeded the two-hour time limit."));
       else if (code === 0) resolvePromise();
-      else if (code === 23) reject(new Error("Not enough free disk space for this game. Choose a larger drive and retry. The ZIP is kept."));
-      else if (code === 24) reject(new Error("Could not verify free space on the installation drive. Choose a different folder and retry."));
-      else if (code === 25) reject(new Error("ZIP exceeds the archive or 100 GiB expanded-size limit."));
-      else reject(new Error("ZIP extraction failed or archive is unsafe, unsupported or too large."));
+      else reject(new ZipExtractionError(extractionErrors[code ?? -1] ?? "Windows ZIP extractor failed (code " + (code ?? "terminated") + "). Check archive integrity and permissions."));
     });
   });
 }
@@ -201,7 +238,7 @@ export async function prepareItchZip(downloadedPath?: string, onPhase?: (phase: 
     await rememberInstallParent(preferenceFile, parent);
     return { ok: true as const, message: "Game extracted. Ready to register in Hydra.", executablePath: resolve(executable), title: basename(source, extname(source)).slice(0, 200) };
   } catch (error) {
-    const safe = error instanceof Error && /^(ZIP extraction exceeded the two-hour time limit\.|Not enough free disk space for this game\. Choose a larger drive and retry\. The ZIP is kept\.|Could not verify free space on the installation drive\. Choose a different folder and retry\.|ZIP exceeds the archive or 100 GiB expanded-size limit\.)$/.test(error.message) ? error.message : "Could not install this ZIP. Check available disk space, archive integrity and permissions.";
+    const safe = error instanceof ZipExtractionError ? error.message : "Could not install this ZIP. Check available disk space, archive integrity and permissions.";
     return {ok:false as const,message:safe};
   }
   finally { if (destination && !keep) await rm(destination, { recursive: true, force: true }).catch(() => {}); busy = false; }

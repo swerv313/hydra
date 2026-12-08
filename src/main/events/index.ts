@@ -2,6 +2,7 @@ import { appVersion, defaultDownloadsPath, isStaging } from "@main/constants";
 import { ipcMain } from "electron";
 import { hasManagedItchZip, uninstallItchZip } from "@main/services/itch-butler/zip-uninstall";
 import { prepareItchZip } from "@main/services/itch-butler/zip-install";
+import { importListingZip } from "@main/services/itch-butler/install-listing-zip";
 import { getItchDiscovery } from "@main/services/itch-butler/discovery";
 import { checkButlerConnection, getButlerConnectionState } from "@main/services/itch-butler/connection";
 import { runItchOperation, getItchOperationState, cancelItchOperation } from "@main/services/itch-butler/operations";
@@ -59,6 +60,7 @@ ipcMain.handle("itch:install-downloaded-zip", (event, id?: unknown) => { assertI
 ipcMain.handle("itch:browser-downloads", event => { assertItchSender(event); return WindowManager.itchBrowserDownloads; });
 ipcMain.handle("itch:dismiss-browser-download", (event, id: unknown) => { assertItchSender(event); return WindowManager.dismissItchBrowserDownload(id); });
 ipcMain.handle("itch:import-zip", event => { assertItchSender(event); return prepareItchZip(); });
+ipcMain.handle("itch:import-listing-zip", (event, listing: unknown) => { assertItchSender(event); return importListingZip(listing); });
 ipcMain.handle("itch:enable-browser-download", (event, autoInstall?: unknown, listing?: unknown) => { assertItchSender(event); return WindowManager.enableEmbeddedItchDownload(autoInstall === true,listing); });
 ipcMain.handle("itch:cancel-browser-download", (event, id?: unknown) => { assertItchSender(event); if (id !== undefined && WindowManager.itchBrowserDownloads[0]?.id !== id) return; return WindowManager.cancelEmbeddedItchDownload(); });
 ipcMain.handle("browser:open", browserHandler((url: string) => WindowManager.openEmbeddedBrowser(url)));

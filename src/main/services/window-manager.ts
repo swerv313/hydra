@@ -173,7 +173,7 @@ export class WindowManager {
     const epoch = ++this.itchPermissionEpoch;
     const originalPage = contents.getURL();
     const metadata = matchListingMetadata(listing,originalPage);
-    if (scoped && (!metadata || listingUrl(originalPage) !== metadata.url)) return {ok:false,message:"Open the selected official game listing first."};
+    if (scoped && !metadata) return {ok:false,message:"Open the selected official game listing first."};
     const enriched = metadata ? await this.readListingScreenshots(metadata) : undefined;
     if (epoch !== this.itchPermissionEpoch || contents.isDestroyed() || this.embeddedBrowserView?.webContents !== contents || contents.getURL() !== originalPage || this.browserHiddenForDownload || this.itchDownload || this.preparingItchZip) return {ok:false,message:"The browser page changed. Enable the download again."};
     this.itchDownloadListing = enriched || metadata;

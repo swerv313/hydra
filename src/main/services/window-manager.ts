@@ -359,10 +359,10 @@ export class WindowManager {
     };
     this.embeddedBrowserView?.setBounds(this.embeddedBrowserBounds);
   }
-  public static closeEmbeddedBrowser() {
+  public static closeEmbeddedBrowser(force = false) {
     const main = this.mainWindow;
     const view = this.embeddedBrowserView;
-    if (view && (this.itchDownload || this.preparingItchZip) && !view.webContents.isDestroyed()) {
+    if (!force && view && (this.itchDownload || this.preparingItchZip) && !view.webContents.isDestroyed()) {
       this.browserHiddenForDownload = true;
       this.itchDownloadUntil = 0;
       view.setVisible(false);
@@ -371,11 +371,15 @@ export class WindowManager {
     this.browserHiddenForDownload = false;
     this.autoZipInstall.reset();
     this.itchDownloadUntil = 0;
-    if (this.itchDownload) { this.itchDownload.cancel(); this.itchDownload = null; }
+    if (this.itchDownload) {
+      const task = this.itchDownloads.current;
+      if (task) this.itchDownloads.setPhase(task.id,"cancelled","Download cancelled when the browser closed.",{zipReady:false});
+      this.itchDownload.cancel(); this.itchDownload = null;
+    }
     this.itchDownloadMessage = "";
     if (view) {
       if (main && !main.isDestroyed()) main.contentView.removeChildView(view);
-      view.webContents.close();
+      if (!view.webContents.isDestroyed()) view.webContents.close();
     }
     this.embeddedBrowserView = null;
     this.embeddedBrowserLoading = false;
@@ -782,7 +786,7 @@ export class WindowManager {
     });
 
     mainWindow.on("close", async () => {
-      this.closeEmbeddedBrowser();
+      this.closeEmbeddedBrowser(true);
       this.mainWindowInstance = null;
 
       const userPreferences = await db.get<string, UserPreferences>(

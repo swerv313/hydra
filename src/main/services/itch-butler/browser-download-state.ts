@@ -69,3 +69,11 @@ export function matchingDownloadListing(value: unknown, page: string): {title: s
     return {title:item.title.trim().slice(0,200),cover};
   } catch { return; }
 }
+
+/** A successful start is a real, new download event for the requested listing.
+ * A slow response is not a failure until the deadline or permission/view is lost.
+ */
+export function backgroundDownloadStatus(job: Pick<BrowserDownload,"id"|"listingUrl"> | undefined, previousId: string | undefined, listingUrl: string, requested: boolean, permissionActive: boolean, sameView: boolean, now: number, deadline: number): "received" | "waiting" | "fallback" {
+  if (job && job.id !== previousId && job.listingUrl === listingUrl) return "received";
+  return requested && permissionActive && sameView && now < deadline ? "waiting" : "fallback";
+}

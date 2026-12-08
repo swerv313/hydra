@@ -189,10 +189,12 @@ declare global {
   interface Electron {
     hasManagedItchZip: (objectId: string) => Promise<boolean>;
     uninstallItchZip: (objectId: string) => Promise<{ ok: boolean; message: string }>;
-    prepareDownloadedItchZip: (autoId?: string) => Promise<{ ok: true; message: string; executablePath: string; title: string } | { ok: false; message: string }>;
+    installDownloadedItchZip: (id?: string) => Promise<{ ok: true; message: string; objectId: string; title: string } | { ok: false; message: string }>;
+    getItchBrowserDownloads: () => Promise<Array<{ id: string; title: string; phase: "downloading" | "interrupted" | "downloaded" | "confirming" | "extracting" | "detecting" | "registering" | "installed" | "cancelled" | "failed"; message: string; received: number; total: number; bps: number; eta: number | null; zipReady: boolean; objectId?: string; cover?: string }>>;
+    dismissItchBrowserDownload: (id: string) => Promise<boolean>;
     importItchZip: () => Promise<{ ok: true; message: string; executablePath: string; title: string } | { ok: false; message: string }>;
     enableItchBrowserDownload: (autoInstall?: boolean) => Promise<{ ok: boolean; message: string }>;
-    cancelItchBrowserDownload: () => Promise<void>;
+    cancelItchBrowserDownload: (id?: string) => Promise<void>;
     rememberItchBrowserListing: () => Promise<{ ok: true; url: string } | { ok: false; message: string }>;
     lookupCatalogueOwnership: (profileId: number, title: string, url: string) => Promise<{ ok: boolean; message: string; game: { id: number; installed: boolean; owned: boolean } | null }>;
     getItchDiscovery: (feed: string) => Promise<{ ok: boolean; message: string; xml: string }>;
@@ -214,8 +216,8 @@ declare global {
     browserReload: () => Promise<void>;
     browserClose: () => Promise<void>;
     browserSetBounds: (bounds: { x: number; y: number; width: number; height: number }) => Promise<void>;
-    browserGetState: () => Promise<{ url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error?: string; downloadArmed?: boolean; downloadActive?: boolean; downloadMessage?: string; downloadedZipReady?: boolean; downloadAutoInstallArmed?: boolean; downloadAutoInstallActive?: boolean; autoInstallZipId?: string; preparingItchZip?: boolean }>;
-    onBrowserState: (callback: (state: { url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error?: string; downloadArmed?: boolean; downloadActive?: boolean; downloadMessage?: string; downloadedZipReady?: boolean; downloadAutoInstallArmed?: boolean; downloadAutoInstallActive?: boolean; autoInstallZipId?: string; preparingItchZip?: boolean }) => void) => () => void;
+    browserGetState: () => Promise<{ url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error?: string; downloadArmed?: boolean; downloadActive?: boolean; downloadMessage?: string; downloadedZipReady?: boolean; downloadAutoInstallArmed?: boolean; downloadAutoInstallActive?: boolean; autoInstallZipId?: string; preparingItchZip?: boolean; itchDownloadJob?: Awaited<ReturnType<Electron["getItchBrowserDownloads"]>>[number] }>;
+    onBrowserState: (callback: (state: { url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error?: string; downloadArmed?: boolean; downloadActive?: boolean; downloadMessage?: string; downloadedZipReady?: boolean; downloadAutoInstallArmed?: boolean; downloadAutoInstallActive?: boolean; autoInstallZipId?: string; preparingItchZip?: boolean; itchDownloadJob?: Awaited<ReturnType<Electron["getItchBrowserDownloads"]>>[number] }) => void) => () => void;
     onCloudSaveAutomaticSyncModeChanged: (
       callback: (event: CloudSaveAutomaticSyncModeChangedEvent) => void
     ) => () => void;

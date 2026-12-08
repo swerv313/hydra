@@ -183,7 +183,7 @@ contextBridge.exposeInMainWorld("electron", {
   getItchBrowserDownloads: () => ipcRenderer.invoke("itch:browser-downloads"),
   dismissItchBrowserDownload: (id: string) => ipcRenderer.invoke("itch:dismiss-browser-download", id),
   importItchZip: () => ipcRenderer.invoke("itch:import-zip"),
-  enableItchBrowserDownload: (autoInstall = false) => ipcRenderer.invoke("itch:enable-browser-download", autoInstall),
+  enableItchBrowserDownload: (autoInstall = false, listing?: {url:string;title:string;cover?:string}) => ipcRenderer.invoke("itch:enable-browser-download", autoInstall,listing),
   cancelItchBrowserDownload: (id?: string) => ipcRenderer.invoke("itch:cancel-browser-download", id),
   rememberItchBrowserListing: () => ipcRenderer.invoke("itch:remember-browser-listing"),
   lookupCatalogueOwnership: (profileId: number, title: string, url: string) => ipcRenderer.invoke("itch:catalogue-ownership", profileId, title, url),

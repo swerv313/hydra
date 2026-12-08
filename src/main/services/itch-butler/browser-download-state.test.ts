@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BrowserDownloadState, matchingDownloadListing } from "./browser-download-state.ts";
+import { BrowserDownloadState, matchingDownloadListing, backgroundDownloadStatus } from "./browser-download-state.ts";
 
 test("download progress, speed and ETA derive from received bytes", () => {
   const jobs = new BrowserDownloadState();
@@ -50,4 +50,18 @@ test("listing metadata must match the current official game URL and trusted imag
   assert.equal(matchingDownloadListing(listing,"https://other.itch.io/game"),undefined);
   assert.equal(matchingDownloadListing(listing,"https://itch.io/"),undefined);
   assert.deepEqual(matchingDownloadListing({...listing,cover:"https://example.com/a.png"},listing.url),{title:"Game",cover:undefined});
+});
+
+test("background startup waits for delayed file offers and only accepts a new matching download", () => {
+  const listing = "https://creator.itch.io/game";
+  const old = {id:"previous",listingUrl:listing};
+  const unrelated = {id:"other",listingUrl:"https://creator.itch.io/other"};
+  const fresh = {id:"new",listingUrl:listing};
+  assert.equal(backgroundDownloadStatus(old,"previous",listing,true,true,true,11000,60000),"waiting");
+  assert.equal(backgroundDownloadStatus(unrelated,"previous",listing,true,true,true,59000,60000),"waiting");
+  assert.equal(backgroundDownloadStatus(fresh,"previous",listing,true,false,true,60000,60000),"received");
+  assert.equal(backgroundDownloadStatus(old,"previous",listing,true,true,true,60000,60000),"fallback");
+  assert.equal(backgroundDownloadStatus(old,"previous",listing,false,true,true,100,60000),"fallback");
+  assert.equal(backgroundDownloadStatus(old,"previous",listing,true,false,true,100,60000),"fallback");
+  assert.equal(backgroundDownloadStatus(old,"previous",listing,true,true,false,100,60000),"fallback");
 });

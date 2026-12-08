@@ -189,9 +189,9 @@ declare global {
   interface Electron {
     hasManagedItchZip: (objectId: string) => Promise<boolean>;
     uninstallItchZip: (objectId: string) => Promise<{ ok: boolean; message: string }>;
-    prepareDownloadedItchZip: () => Promise<{ ok: true; message: string; executablePath: string; title: string } | { ok: false; message: string }>;
+    prepareDownloadedItchZip: (autoId?: string) => Promise<{ ok: true; message: string; executablePath: string; title: string } | { ok: false; message: string }>;
     importItchZip: () => Promise<{ ok: true; message: string; executablePath: string; title: string } | { ok: false; message: string }>;
-    enableItchBrowserDownload: () => Promise<{ ok: boolean; message: string }>;
+    enableItchBrowserDownload: (autoInstall?: boolean) => Promise<{ ok: boolean; message: string }>;
     cancelItchBrowserDownload: () => Promise<void>;
     rememberItchBrowserListing: () => Promise<{ ok: true; url: string } | { ok: false; message: string }>;
     lookupCatalogueOwnership: (profileId: number, title: string, url: string) => Promise<{ ok: boolean; message: string; game: { id: number; installed: boolean; owned: boolean } | null }>;
@@ -214,8 +214,8 @@ declare global {
     browserReload: () => Promise<void>;
     browserClose: () => Promise<void>;
     browserSetBounds: (bounds: { x: number; y: number; width: number; height: number }) => Promise<void>;
-    browserGetState: () => Promise<{ url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error?: string }>;
-    onBrowserState: (callback: (state: { url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error?: string }) => void) => () => void;
+    browserGetState: () => Promise<{ url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error?: string; downloadArmed?: boolean; downloadActive?: boolean; downloadMessage?: string; downloadedZipReady?: boolean; downloadAutoInstallArmed?: boolean; downloadAutoInstallActive?: boolean; autoInstallZipId?: string; preparingItchZip?: boolean }>;
+    onBrowserState: (callback: (state: { url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error?: string; downloadArmed?: boolean; downloadActive?: boolean; downloadMessage?: string; downloadedZipReady?: boolean; downloadAutoInstallArmed?: boolean; downloadAutoInstallActive?: boolean; autoInstallZipId?: string; preparingItchZip?: boolean }) => void) => () => void;
     onCloudSaveAutomaticSyncModeChanged: (
       callback: (event: CloudSaveAutomaticSyncModeChangedEvent) => void
     ) => () => void;

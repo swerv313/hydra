@@ -50,7 +50,7 @@ import {
 } from "./steam-grid-db-cache";
 import { prepareItchZip } from "./itch-butler/zip-install";
 import { BrowserZipAutoInstall } from "./itch-butler/browser-zip-auto-install";
-import { BrowserDownloadState } from "./itch-butler/browser-download-state";
+import { BrowserDownloadState, matchingDownloadListing } from "./itch-butler/browser-download-state";
 import { addCustomGameToLibrary } from "@main/events/library/add-custom-game-to-library";
 import { getRetroAchievementsConnectionWindowLayout } from "./retroachievements-connection-window-layout";
 import { resolveSocialWindowBounds } from "./social-window-bounds";
@@ -110,6 +110,7 @@ export class WindowManager {
   private static readonly autoZipInstall = new BrowserZipAutoInstall();
   private static preparingItchZip = false;
   private static readonly itchDownloads = new BrowserDownloadState();
+  private static itchDownloadListing: unknown;
   private static browserHiddenForDownload = false;
   public static get itchBrowserDownloads() { return this.itchDownloads.snapshot; }
   public static dismissItchBrowserDownload(id: unknown) {
@@ -138,7 +139,7 @@ export class WindowManager {
         return result;
       }
       phase("registering");
-      const game = await addCustomGameToLibrary(result.title,result.executablePath,"","","");
+      const game = await addCustomGameToLibrary(task.cover || task.title !== "" ? task.title.replace(/\.zip$/i,"") : result.title,result.executablePath,"","","");
       this.completedItchZip = undefined;
       this.itchDownloadMessage = "Game installed and ready to play.";
       this.itchDownloads.setPhase(task.id,"installed",this.itchDownloadMessage,{zipReady:false,title:game.title,objectId:game.objectId});
@@ -159,9 +160,10 @@ export class WindowManager {
     catch { return false; }
   }
 
-  public static enableEmbeddedItchDownload(autoInstall = false) {
+  public static enableEmbeddedItchDownload(autoInstall = false, listing?: unknown) {
     const contents = this.embeddedBrowserView?.webContents;
     if (!contents || contents.isDestroyed() || !this.isItchDownloadPage(contents.getURL()) || this.itchDownload || this.preparingItchZip) return { ok: false, message: "Open the official itch.io download page first, and finish any active installation." };
+    this.itchDownloadListing = matchingDownloadListing(listing,contents.getURL()) ? listing : undefined;
     this.autoZipInstall.arm(autoInstall);
     this.itchDownloadUntil = Date.now() + 5 * 60 * 1000;
     this.itchDownloadMessage = autoInstall
@@ -253,7 +255,9 @@ export class WindowManager {
         this.autoZipInstall.begin();
         this.itchDownload = item;
         this.completedItchZip = undefined;
-        const jobId = this.itchDownloads.begin(item.getFilename(),item.getTotalBytes());
+        const metadata = matchingDownloadListing(this.itchDownloadListing,c.getURL());
+        this.itchDownloadListing = undefined;
+        const jobId = this.itchDownloads.begin(metadata?.title || item.getFilename(),item.getTotalBytes(),Date.now(),metadata?.cover);
         item.setSaveDialogOptions({ title: "Save itch.io game download" });
         this.itchDownloadMessage = "Choose a destination for the game file. Keep this browser open until the download finishes.";
         this.notifyEmbeddedBrowserState();

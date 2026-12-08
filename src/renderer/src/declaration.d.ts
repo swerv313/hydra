@@ -1766,6 +1766,7 @@ declare global {
       needed?: number;
       available?: number;
       newExePath?: string;
+      warning?: string;
     }>;
 
     // Cancel for game transfers

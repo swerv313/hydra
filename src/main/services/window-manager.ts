@@ -52,7 +52,7 @@ import { prepareItchZip } from "./itch-butler/zip-install";
 import { BrowserZipAutoInstall } from "./itch-butler/browser-zip-auto-install";
 import { BrowserDownloadState, backgroundDownloadStatus } from "./itch-butler/browser-download-state";
 import { listingUrl, matchListingMetadata, mergeListingScreenshots, parseListingMetadata } from "./itch-butler/listing-metadata";
-import { screenshotScript, directDownloadScript, automaticZipRejection, preferredFileRejection, validDownloadPlatform, type DownloadPlatform } from "./itch-butler/listing-page-actions";
+import { screenshotScript, directDownloadScript, automaticZipRejection, preferredFileRejection, validDownloadPlatform, normalizeDownloadLanguage, type DownloadLanguage, type DownloadPlatform } from "./itch-butler/listing-page-actions";
 import { updateGameRecord } from "./game-record-updater";
 import { registerListingZip } from "./itch-butler/install-listing-zip";
 import type { ItchListingMetadata } from "@types";
@@ -173,7 +173,7 @@ export class WindowManager {
     catch { return false; }
   }
 
-  public static async enableEmbeddedItchDownload(autoInstall = false, listing?: unknown, scoped = false, direct = false, platform: DownloadPlatform = "windows", preferLatest = false) {
+  public static async enableEmbeddedItchDownload(autoInstall = false, listing?: unknown, scoped = false, direct = false, platform: DownloadPlatform = "windows", preferLatest = false, language: DownloadLanguage = "original") {
     const contents = this.embeddedBrowserView?.webContents;
     if (!contents || contents.isDestroyed() || !this.isItchDownloadPage(contents.getURL()) || this.itchDownload || this.preparingItchZip) return { ok: false, message: "Open the official itch.io download page first, and finish any active installation." };
     const epoch = ++this.itchPermissionEpoch;
@@ -195,10 +195,10 @@ export class WindowManager {
     this.notifyEmbeddedBrowserState();
     if (direct && scoped && metadata && listingUrl(originalPage) === metadata.url) {
       try {
-        const outcome: unknown = await contents.executeJavaScriptInIsolatedWorld(999,[{code:directDownloadScript(metadata.url,platform,preferLatest)}]);
+        const outcome: unknown = await contents.executeJavaScriptInIsolatedWorld(999,[{code:directDownloadScript(metadata.url,platform,preferLatest,language)}]);
         if (this.backgroundPreparing && epoch === this.itchPermissionEpoch) this.backgroundOutcome = outcome === "clicked" ? "requested" : "manual";
         if (epoch === this.itchPermissionEpoch && !contents.isDestroyed() && contents.getURL() === originalPage && !this.itchDownload && this.itchDownloadUntil > Date.now()) {
-          this.itchDownloadMessage = outcome === "clicked" ? "Requested the selected platform download through itch.io. If no download starts, select the file on the page." : outcome === "choose" ? "Multiple compatible downloads are available. Choose the file on itch.io." : outcome === "unsupported" ? "The visible file is not in a supported format. Choose a file manually." : "Choose the download on itch.io. Payment, claim, donation or other required steps must be completed on the official page.";
+          this.itchDownloadMessage = outcome === "clicked" ? "Requested the selected platform download through itch.io. If no download starts, select the file on the page." : outcome === "choose" ? "Multiple compatible downloads are available. Choose the file on itch.io." : outcome === "language" ? "No download matches the preferred language. Choose the correct file on the official listing." : outcome === "unsupported" ? "The visible file is not in a supported format. Choose a file manually." : "Choose the download on itch.io. Payment, claim, donation or other required steps must be completed on the official page.";
           this.notifyEmbeddedBrowserState();
         }
       } catch {
@@ -266,7 +266,7 @@ export class WindowManager {
     return this.embeddedBrowserView;
   }
 
-  public static async startBackgroundItchDownload(listing: unknown, platform: unknown, preferLatest: unknown) {
+  public static async startBackgroundItchDownload(listing: unknown, platform: unknown, preferLatest: unknown, language: unknown = "original") {
     const metadata = parseListingMetadata(listing);
     if (!metadata || !validDownloadPlatform(platform)) return {ok:false, fallback:false,message:"Invalid listing or download preference."};
     if (this.backgroundPreparing || this.getEmbeddedBrowserView() || this.itchDownload || this.preparingItchZip) return {ok:false,fallback:false,message:"Close the existing browser or finish the current download first."};
@@ -281,7 +281,7 @@ export class WindowManager {
       await Promise.race([loading,new Promise<never>((_,reject)=>{loadingTimer=setTimeout(()=>reject(new Error("Listing load timed out")),60000);})]);
       clearTimeout(loadingTimer);
       if (!view || this.getEmbeddedBrowserView() !== view || view.webContents.isDestroyed() || this.embeddedBrowserError) return {ok:false,fallback:true,message:"Open the official listing to continue."};
-      const result = await Promise.race([this.enableEmbeddedItchDownload(platform==="windows",metadata,true,true,platform,preferLatest===true),new Promise<never>((_,reject)=>{loadingTimer=setTimeout(()=>reject(new Error("Download preparation timed out")),30000);})]);
+      const result = await Promise.race([this.enableEmbeddedItchDownload(platform==="windows",metadata,true,true,platform,preferLatest===true,normalizeDownloadLanguage(language)),new Promise<never>((_,reject)=>{loadingTimer=setTimeout(()=>reject(new Error("Download preparation timed out")),30000);})]);
       clearTimeout(loadingTimer);
       if (!result.ok) return {ok:false,fallback:true,message:result.message};
       // Wait for the real Electron download event, not merely a synthetic click.

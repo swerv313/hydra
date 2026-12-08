@@ -59,7 +59,7 @@ ipcMain.handle("itch:install-downloaded-zip", (event, id?: unknown) => { assertI
 ipcMain.handle("itch:browser-downloads", event => { assertItchSender(event); return WindowManager.itchBrowserDownloads; });
 ipcMain.handle("itch:dismiss-browser-download", (event, id: unknown) => { assertItchSender(event); return WindowManager.dismissItchBrowserDownload(id); });
 ipcMain.handle("itch:import-zip", event => { assertItchSender(event); return prepareItchZip(); });
-ipcMain.handle("itch:enable-browser-download", (event, autoInstall?: unknown) => { assertItchSender(event); return WindowManager.enableEmbeddedItchDownload(autoInstall === true); });
+ipcMain.handle("itch:enable-browser-download", (event, autoInstall?: unknown, listing?: unknown) => { assertItchSender(event); return WindowManager.enableEmbeddedItchDownload(autoInstall === true,listing); });
 ipcMain.handle("itch:cancel-browser-download", (event, id?: unknown) => { assertItchSender(event); if (id !== undefined && WindowManager.itchBrowserDownloads[0]?.id !== id) return; return WindowManager.cancelEmbeddedItchDownload(); });
 ipcMain.handle("browser:open", browserHandler((url: string) => WindowManager.openEmbeddedBrowser(url)));
 ipcMain.handle("browser:navigate", browserHandler((url: string) => WindowManager.openEmbeddedBrowser(url)));

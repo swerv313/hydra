@@ -32,9 +32,10 @@ function Assert-FreeSpace([long]$needed) {
   if (![HydraZipDisk]::GetDiskFreeSpaceEx($prefix, [ref]$available, [ref]$capacity, [ref]$free)) { throw 'HYDRA_DISK_CHECK_FAILED' }
   if ($available -lt $needed) { throw 'HYDRA_DISK_FULL' }
 }
-$sourceStream = [IO.File]::Open($env:HYDRA_ZIP_SOURCE,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+$sourceStream = $null
 $zip = $null
 try {
+  $sourceStream = [IO.File]::Open($env:HYDRA_ZIP_SOURCE,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
   [long]$archiveLimit = $env:HYDRA_ZIP_MAX_ARCHIVE
   [long]$limit = $env:HYDRA_ZIP_MAX_EXPANDED
   if ($archiveLimit -le 0 -or $limit -le 0) { throw 'Invalid extraction policy' }
@@ -123,7 +124,7 @@ try {
       exit 1
     }
   }
-} finally { if ($zip) { $zip.Dispose() }; $sourceStream.Dispose() }
+} finally { if ($zip) { $zip.Dispose() }; if ($sourceStream) { $sourceStream.Dispose() } }
 `;
 
 const extractionErrors: Record<number,string> = {
@@ -199,7 +200,7 @@ export async function prepareItchZip(downloadedPath?: string, onPhase?: (phase: 
     const verifiedParent = await validateInstallParent(parent);
     if (!verifiedParent) return {ok:false as const,message:"Installation folder is unavailable or changed. Choose a valid folder and retry."};
     parent = verifiedParent;
-    const slug = basename(source, extname(source)).replace(/[^a-z0-9-]+/gi, "-").slice(0, 50) || "game";
+    const slug = basename(source, extname(source)).replace(/[^a-z0-9-]+/gi, "-").slice(0, 20) || "game";
     destination = await mkdtemp(join(parent, "itch-" + slug + "-"));
     onPhase?.("extracting");
     await extractZip(await realpath(source), destination);

@@ -191,12 +191,12 @@ declare global {
     hasManagedItchZip: (objectId: string) => Promise<boolean>;
     uninstallItchZip: (objectId: string) => Promise<{ ok: boolean; message: string }>;
     installDownloadedItchZip: (id?: string) => Promise<{ ok: true; message: string; objectId: string; title: string } | { ok: false; message: string }>;
-    startBackgroundItchDownload: (listing: import("@types").ItchListingMetadata, platform: string, preferLatest: boolean) => Promise<{ok:boolean;fallback:boolean;message:string}>;
+    startBackgroundItchDownload: (listing: import("@types").ItchListingMetadata, platform: string, preferLatest: boolean, language?: string) => Promise<{ok:boolean;fallback:boolean;message:string}>;
     getItchBrowserDownloads: () => Promise<Array<{ id: string; title: string; phase: "downloading" | "interrupted" | "downloaded" | "confirming" | "extracting" | "detecting" | "registering" | "installed" | "cancelled" | "failed"; message: string; received: number; total: number; bps: number; eta: number | null; zipReady: boolean; objectId?: string; cover?: string; listingUrl?: string }>>;
     dismissItchBrowserDownload: (id: string) => Promise<boolean>;
     importItchListingZip: (listing: import("@types").ItchListingMetadata) => Promise<{ok:true;message:string;objectId:string;title:string} | {ok:false;message:string}>;
     importItchZip: () => Promise<{ ok: true; message: string; executablePath: string; title: string } | { ok: false; message: string }>;
-    enableItchBrowserDownload: (autoInstall?: boolean, listing?: import("@types").ItchListingMetadata, scoped?: boolean, direct?: boolean, platform?: string, preferLatest?: boolean) => Promise<{ ok: boolean; message: string }>;
+    enableItchBrowserDownload: (autoInstall?: boolean, listing?: import("@types").ItchListingMetadata, scoped?: boolean, direct?: boolean, platform?: string, preferLatest?: boolean, language?: string) => Promise<{ ok: boolean; message: string }>;
     cancelItchBrowserDownload: (id?: string) => Promise<void>;
     rememberItchBrowserListing: () => Promise<{ ok: true; url: string } | { ok: false; message: string }>;
     lookupCatalogueOwnership: (profileId: number, title: string, url: string) => Promise<{ ok: boolean; message: string; game: { id: number; installed: boolean; owned: boolean } | null }>;

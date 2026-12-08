@@ -1,3 +1,5 @@
+import { MAX_ZIP_ARCHIVE_BYTES, MAX_ZIP_ARCHIVE_GIB } from "./zip-limits.js";
+
 /**
  * Fixed isolated-world scripts for a user-opened official game listing.
  * They read public screenshot links and, on explicit Install intent, activate
@@ -64,6 +66,6 @@ export function directDownloadScript(expectedUrl: string) {
 /** The browser's response filename is authoritative, not the creator's display label. */
 export function automaticZipRejection(filename: string, bytes: number): string | undefined {
   if (!/\.zip$/i.test(filename)) return "The offered file is not a ZIP. Use manual download if you want to save it.";
-  if (Number.isFinite(bytes) && bytes > 10 * 1024 ** 3) return "This ZIP exceeds the current 10 GiB installation limit. Use manual download to save it without automatic installation.";
+  if (Number.isFinite(bytes) && bytes > MAX_ZIP_ARCHIVE_BYTES) return "This ZIP exceeds the current " + MAX_ZIP_ARCHIVE_GIB + " GiB installation limit. Use manual download to save it without automatic installation.";
   return undefined;
 }

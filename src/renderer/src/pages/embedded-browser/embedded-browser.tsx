@@ -18,7 +18,7 @@ export function EmbeddedBrowser() {
   const { updateLibrary } = useLibrary();
   const location = useLocation();
   const listingUrl = (location.state as { url?: unknown } | null)?.url;
-  const listing = (location.state as {listing?: {url:string;title:string;cover?:string}} | null)?.listing;
+  const listing = (location.state as {listing?: import("@types").ItchListingMetadata} | null)?.listing;
   const requestedReturn = (location.state as { returnTo?: unknown } | null)?.returnTo;
   const returnTo = requestedReturn === "/itch-connection" || requestedReturn === "/itch-catalogue" ? requestedReturn : "/external-games";
   const initialUrl = typeof listingUrl === "string" ? listingUrl : "https://itch.io";

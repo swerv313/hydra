@@ -151,6 +151,9 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
     <p>Free public downloads do not require ownership. Paid or restricted games must be purchased or claimed on their official listing.</p>
     </>}
     {message && <p role="status">{message}</p>}
-    {manualFallback && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={starting||installState.busy} onClick={()=>openInstallPage(true)}>Continue on official listing</button>}
+    {manualFallback && installState.kind === "install" && <div className="itch-connection__actions">
+      <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={starting||installState.busy} onClick={()=>openInstallPage(true)}>Choose file on official listing</button>
+      <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={starting||installState.busy} onClick={()=>openInstallPage()}>Retry automatic download in browser</button>
+    </div>}
   </section>;
 }

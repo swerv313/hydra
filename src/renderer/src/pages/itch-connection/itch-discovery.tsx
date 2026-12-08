@@ -53,7 +53,7 @@ function Cover({ entry }: { entry: Entry }) {
   const [failed, setFailed] = useState(false);
   return <div className="itch-connection__game-art">{entry.cover && !failed ? <img src={entry.cover} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} /> : entry.title.slice(0, 2).toUpperCase()}</div>;
 }
-export function ItchDiscovery({ openPage, verifiedGames, profileId, profileName, accountBusy, operation, openConnection, reopenListing }: { openPage: (url: string, listing?: {url:string;title:string;cover?:string}) => void; verifiedGames: VerifiedGame[]; profileId: number | null; profileName: string; accountBusy: boolean; operation: { busy: boolean; phase: string; progress: number; bps: number; eta: number; cancellable: boolean }; openConnection: () => void; reopenListing?: string }) {
+export function ItchDiscovery({ openPage, verifiedGames, profileId, profileName, accountBusy, operation, openConnection, reopenListing }: { openPage: (url: string, listing?: import("@types").ItchListingMetadata) => void; verifiedGames: VerifiedGame[]; profileId: number | null; profileName: string; accountBusy: boolean; operation: { busy: boolean; phase: string; progress: number; bps: number; eta: number; cancellable: boolean }; openConnection: () => void; reopenListing?: string }) {
   const initial = useRef(catalogueSession);
   const scrollTop = useRef(initial.current?.scrollTop ?? 0);
   const restoringScroll = useRef(true);
@@ -368,8 +368,8 @@ export function ItchDiscovery({ openPage, verifiedGames, profileId, profileName,
           <div className="itch-connection__actions">{[selected.price, selected.discount, selected.genre, ...selected.platforms, ...selected.tags].filter(Boolean).map((value,index) => <span key={index} className="itch-connection__tag">{value}</span>)}{installed !== undefined && <span className="itch-connection__tag is-installed">{installed ? "Installed" : "Owned"}</span>}</div>
           <h2>About this game</h2><p>{selected.description || "No description supplied in this feed."}</p>
           {selected.screenshots.length > 0 && <div className="itch-discovery__screenshots">{selected.screenshots.map(src => <img key={src} src={src} alt={selected.title + " listing image"} loading="lazy" referrerPolicy="no-referrer" />)}</div>}
-          <CatalogueOwnership key={String(profileId) + ":" + selected.url} profileId={profileId} profileName={profileName} title={selected.title} url={selected.url} accountBusy={accountBusy} operation={operation} openConnection={openConnection}/>
-          <button type="button" className="hydra-custom-button" onClick={() => openPage(selected.url,{url:selected.url,title:selected.title,cover:selected.cover})}>Open official game page</button>
+          <CatalogueOwnership key={String(profileId) + ":" + selected.url} profileId={profileId} profileName={profileName} title={selected.title} url={selected.url} listing={selected} accountBusy={accountBusy} operation={operation} openConnection={openConnection}/>
+          <button type="button" className="hydra-custom-button" onClick={() => openPage(selected.url,selected)}>Open official game page</button>
         </div></div>
       </article>
     </section>;

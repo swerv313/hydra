@@ -4,7 +4,8 @@ import { BrowserDownloadState, matchingDownloadListing } from "./browser-downloa
 
 test("download progress, speed and ETA derive from received bytes", () => {
   const jobs = new BrowserDownloadState();
-  const id = jobs.begin("Game.zip",1000,1000);
+  const id = jobs.begin("Game.zip",1000,1000,undefined,"https://creator.itch.io/game");
+  assert.equal(jobs.snapshot[0].listingUrl,"https://creator.itch.io/game");
   jobs.update(id,200,1000,false,2000);
   assert.equal(jobs.current?.received,200);
   assert.equal(jobs.current?.bps,200);
@@ -23,6 +24,7 @@ test("download progress, speed and ETA derive from received bytes", () => {
   const second = jobs.begin("Other.zip",0);
   jobs.update(id,0,1000);
   assert.equal(jobs.current?.id,second);
+  assert.equal(jobs.current?.listingUrl,undefined);
   assert.equal(jobs.current?.received,0);
   assert.equal(jobs.snapshot.length,2);
   assert.equal(jobs.dismiss(id),true);

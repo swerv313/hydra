@@ -185,10 +185,10 @@ export class WindowManager {
     if (epoch !== this.itchPermissionEpoch || contents.isDestroyed() || this.embeddedBrowserView?.webContents !== contents || contents.getURL() !== originalPage || this.browserHiddenForDownload || this.itchDownload || this.preparingItchZip) return {ok:false,message:"The browser page changed. Enable the download again."};
     this.itchDownloadListing = enriched || metadata;
     this.scopedItchPermission = scoped;
-    this.preferredDownloadPlatform = direct && scoped ? platform : undefined;
+    this.preferredDownloadPlatform = scoped ? platform : undefined;
     this.autoZipInstall.arm(autoInstall && platform === "windows");
     this.itchDownloadUntil = Date.now() + 5 * 60 * 1000;
-    this.itchDownloadMessage = autoInstall
+    this.itchDownloadMessage = autoInstall && platform === "windows"
       ? "Download and install enabled for one file (5 minutes). Click the itch.io download, save the ZIP, then confirm installation when it finishes."
       : "One download enabled for 5 minutes. Click the file download on itch.io, then choose where to save it.";
     this.notifyEmbeddedBrowserState();
@@ -265,7 +265,8 @@ export class WindowManager {
       await Promise.race([loading,new Promise<never>((_,reject)=>{loadingTimer=setTimeout(()=>reject(new Error("Listing load timed out")),20000);})]);
       clearTimeout(loadingTimer);
       if (!view || this.embeddedBrowserView !== view || view.webContents.isDestroyed() || this.embeddedBrowserError) return {ok:false,fallback:true,message:"Open the official listing to continue."};
-      const result = await this.enableEmbeddedItchDownload(platform==="windows",metadata,true,true,platform,preferLatest===true);
+      const result = await Promise.race([this.enableEmbeddedItchDownload(platform==="windows",metadata,true,true,platform,preferLatest===true),new Promise<never>((_,reject)=>{loadingTimer=setTimeout(()=>reject(new Error("Download preparation timed out")),15000);})]);
+      clearTimeout(loadingTimer);
       if (!result.ok) return {ok:false,fallback:true,message:result.message};
       // Wait for the real Electron download event, not merely a synthetic click.
       for(let attempt=0;attempt<40;attempt++) {

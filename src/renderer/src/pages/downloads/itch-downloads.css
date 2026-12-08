@@ -6,3 +6,9 @@
 .itch-downloads__card p { color:#c3bbd0; }
 .itch-downloads__source { font-size:12px; color:#c4a4ff; }
 .itch-downloads__card progress { width:100%; accent-color:#a98af0; }
+.itch-downloads__browser-card { flex-direction:row; align-items:stretch; gap:16px; }
+.itch-downloads__art { width:100px; min-height:78px; flex:none; align-self:flex-start; aspect-ratio:4/3; border-radius:8px; overflow:hidden; background:rgba(255,255,255,.06); display:grid; place-items:center; }
+.itch-downloads__art img { width:100%; height:100%; object-fit:cover; }
+.itch-downloads__browser-content { min-width:0; flex:1; display:flex; flex-direction:column; gap:8px; overflow-wrap:anywhere; }
+.itch-downloads__actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+@media(max-width:600px) { .itch-downloads__browser-card { flex-direction:column; } }

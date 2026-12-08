@@ -261,7 +261,7 @@ export class WindowManager {
     let loadingTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       const loading = this.openEmbeddedBrowser(metadata.url,true);
-      view = this.embeddedBrowserView;
+      view = this.embeddedBrowserView as WebContentsView | null;
       await Promise.race([loading,new Promise<never>((_,reject)=>{loadingTimer=setTimeout(()=>reject(new Error("Listing load timed out")),20000);})]);
       clearTimeout(loadingTimer);
       if (!view || this.embeddedBrowserView !== view || view.webContents.isDestroyed() || this.embeddedBrowserError) return {ok:false,fallback:true,message:"Open the official listing to continue."};

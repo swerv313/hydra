@@ -45,16 +45,25 @@ export function directDownloadScript(expectedUrl: string) {
       if (buttons.length !== 1 || row.querySelector(".price,.upload_price,.locked,.preorder") || /\\b(?:purchase|buy|claim|locked|pre.order|demo|trial|soundtrack|source code)\\b/i.test(row.textContent)) continue;
       const name = row.querySelector(".upload_name .name");
       const filename = name?.getAttribute("title") || name?.textContent || "";
-      if (!/\\.zip$/i.test(filename.trim()) || /\\b(?:demo|trial|soundtrack|source|bonus)\\b/i.test(filename)) continue;
+      // The creator may set a display name instead of showing the actual filename.
+      if (!filename.trim() || /\\b(?:demo|trial|soundtrack|source|bonus)\\b/i.test(filename)) continue;
       if (!row.querySelector(".download_platforms [title='Download for Windows'],.download_platforms .icon-windows8,.download_platforms .icon-windows")) continue;
       // Do not click an external URL or a nonstandard control.
       const button = buttons[0];
       if (button.tagName === "A" && !/^javascript:void\\(0\\);?$/i.test(button.getAttribute("href") || "") && button.getAttribute("href") !== "#") continue;
       if (button.tagName === "BUTTON" && button.getAttribute("type") !== "button") continue;
-      eligible.push(button);
+      eligible.push({button, supported: !/\\.[a-z0-9]{1,8}$/i.test(filename.trim()) || /\\.zip$/i.test(filename.trim())});
     }
     if (eligible.length !== 1) return eligible.length > 1 ? "choose" : "unavailable";
-    eligible[0].click();
+    if (!eligible[0].supported) return "unsupported";
+    eligible[0].button.click();
     return "clicked";
   })()`;
+}
+
+/** The browser's response filename is authoritative, not the creator's display label. */
+export function automaticZipRejection(filename: string, bytes: number): string | undefined {
+  if (!/\.zip$/i.test(filename)) return "The offered file is not a ZIP. Use manual download if you want to save it.";
+  if (Number.isFinite(bytes) && bytes > 10 * 1024 ** 3) return "This ZIP exceeds the current 10 GiB installation limit. Use manual download to save it without automatic installation.";
+  return undefined;
 }

@@ -1,3 +1,4 @@
+import { managedZipTransfers } from "@main/services/itch-butler/zip-uninstall";
 import { registerEvent } from "../register-event";
 import { GameShop } from "@types";
 import { launchGame } from "@main/helpers";
@@ -20,6 +21,7 @@ const openGame = async (
     if (shop !== "epic") throw new Error("epic-launch-invalid-store");
     objectId = parseEpicManagedObjectId(objectId);
   }
+  if (managedZipTransfers.has(`${shop}:${objectId}`)) throw new Error("Game transfer is in progress.");
   await launchGame({
     shop,
     objectId,

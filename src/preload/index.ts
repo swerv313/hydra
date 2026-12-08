@@ -181,6 +181,7 @@ contextBridge.exposeInMainWorld("electron", {
   hasManagedItchZip: (objectId: string) => ipcRenderer.invoke("itch:has-managed-zip", objectId),
   uninstallItchZip: (objectId: string) => ipcRenderer.invoke("itch:uninstall-zip", objectId),
   installDownloadedItchZip: (id?: string) => ipcRenderer.invoke("itch:install-downloaded-zip", id),
+  startBackgroundItchDownload: (listing: import("@types").ItchListingMetadata, platform: string, preferLatest: boolean) => ipcRenderer.invoke("itch:start-background-download",listing,platform,preferLatest),
   getItchBrowserDownloads: () => ipcRenderer.invoke("itch:browser-downloads"),
   dismissItchBrowserDownload: (id: string) => ipcRenderer.invoke("itch:dismiss-browser-download", id),
   importItchZip: () => ipcRenderer.invoke("itch:import-zip"),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {catalogueInstallState, installedCatalogueGame} from "./catalogue-install-state.ts";
+import {catalogueInstallState, installedCatalogueGame} from "./catalogue-install-state.js";
 const url="https://developer.itch.io/game";
 const game={shop:"custom",isDeleted:false,executablePath:"C:/Game/game.exe",itchListing:{url},id:"local"};
 const download={id:"download",phase:"downloading",listingUrl:url,zipReady:false};

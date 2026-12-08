@@ -4,7 +4,7 @@ export type BrowserDownloadPhase = "downloading" | "interrupted" | "downloaded" 
 export type BrowserDownload = {
   id: string; title: string; phase: BrowserDownloadPhase; message: string;
   received: number; total: number; bps: number; eta: number | null;
-  zipReady: boolean; objectId?: string;
+  zipReady: boolean; objectId?: string; cover?: string;
 };
 
 const count = (value: number) => Number.isFinite(value) ? Math.max(0,value) : 0;
@@ -14,9 +14,9 @@ export class BrowserDownloadState {
   private sample: { time: number; received: number } | undefined;
   get current() { return this.entries[0]; }
   get snapshot() { return this.entries.map(entry => ({...entry})); }
-  begin(title: string, total: number, time = Date.now()) {
+  begin(title: string, total: number, time = Date.now(), cover?: string) {
     if (this.current) this.current.zipReady = false;
-    this.entries.unshift({id:randomUUID(),title:title.trim().slice(0,200) || "itch.io download",phase:"downloading",message:"Choose where to save the download.",received:0,total:count(total),bps:0,eta:null,zipReady:false});
+    this.entries.unshift({id:randomUUID(),title:title.trim().slice(0,200) || "itch.io download",phase:"downloading",message:"Choose where to save the download.",received:0,total:count(total),bps:0,eta:null,zipReady:false,cover});
     this.entries.length = Math.min(this.entries.length,20);
     this.sample = {time,received:0};
     return this.current!.id;
@@ -47,4 +47,25 @@ export class BrowserDownloadState {
     this.entries = this.entries.filter(entry => entry.id !== id);
     return true;
   }
+}
+
+export function matchingDownloadListing(value: unknown, page: string): {title: string; cover?: string} | undefined {
+  if (!value || typeof value !== "object") return;
+  const item = value as {url?: unknown; title?: unknown; cover?: unknown};
+  if (typeof item.url !== "string" || typeof item.title !== "string" || !item.title.trim() || item.url.length > 4096) return;
+  try {
+    const listing = new URL(item.url);
+    const current = new URL(page);
+    if (listing.protocol !== "https:" || listing.username || listing.password || listing.port || listing.search || listing.hash || !/^[a-z0-9-]+\.itch\.io$/i.test(listing.hostname) || !/^\/[a-z0-9][a-z0-9-]*\/?$/i.test(listing.pathname)) return;
+    const base = listing.pathname.replace(/\/$/,"");
+    if (current.origin !== listing.origin || current.username || current.password || !(current.pathname === base || current.pathname === base+"/" || current.pathname === base+"/download" || current.pathname.startsWith(base+"/download/"))) return;
+    let cover: string | undefined;
+    if (typeof item.cover === "string" && item.cover.length <= 4096) {
+      try {
+        const image = new URL(item.cover);
+        if (image.protocol === "https:" && image.hostname === "img.itch.zone" && !image.username && !image.password && !image.port) cover = image.href;
+      } catch { /* A missing or invalid cover is not required for downloads. */ }
+    }
+    return {title:item.title.trim().slice(0,200),cover};
+  } catch { return; }
 }

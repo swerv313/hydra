@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { readDownloadPreferences } from "./download-preferences";
 import { useNavigate } from "react-router-dom";
 import { useLibrary } from "@renderer/hooks";
 import { buildGameDetailsPath } from "@renderer/helpers";
@@ -23,6 +24,14 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
   const downloads = useItchBrowserDownloads();
   const installState = catalogueInstallState(library,downloads,url);
   const [importing, setImporting] = useState(false);
+  const [starting,setStarting] = useState(false);
+  const [manualFallback,setManualFallback] = useState(false);
+  const mounted = useRef(false);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  const preferences = readDownloadPreferences();
+  function openInstallPage(manualOnly = false) {
+    navigate("/browser",{state:{url:listing.url,listing,startInstall:true,manualOnly,downloadPlatform:preferences.platform,preferLatest:preferences.preferLatest,returnTo:"/itch-catalogue"}});
+  }
   async function importZip() {
     if (locked.current) return;
     locked.current = true; setImporting(true); setMessage("Preparing ZIP installation…");
@@ -38,10 +47,10 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
   const [message, setMessage] = useState("");
   const [working, setWorking] = useState(false);
   const locked = useRef(false);
-  const disabled = working || importing || accountBusy || operation.busy || installState.busy;
-  const primaryDisabled = working || importing || operation.busy || (installState.busy && installState.kind !== "downloading" && installState.kind !== "installing" && installState.kind !== "play");
+  const disabled = starting || working || importing || accountBusy || operation.busy || installState.busy;
+  const primaryDisabled = starting || working || importing || operation.busy || (installState.busy && installState.kind !== "downloading" && installState.kind !== "installing" && installState.kind !== "play");
   const [advanced,setAdvanced] = useState(false);
-  const primaryLabel = installState.kind === "downloading" ? "Downloading…" : installState.kind === "installing" || importing ? "Installing…" : installState.kind === "ready" ? "Install downloaded ZIP" : installState.kind === "play" || game?.installed ? "Play" : "Install";
+  const primaryLabel = starting ? "Preparing download…" : installState.kind === "downloading" ? "Downloading…" : installState.kind === "installing" || importing ? "Installing…" : installState.kind === "ready" ? "Install downloaded ZIP" : installState.kind === "play" || game?.installed ? "Play" : preferences.platform==="windows" ? "Install" : "Download";
   async function primaryAction() {
     if (locked.current || primaryDisabled) return;
     if (installState.kind === "downloading" || installState.kind === "installing") { navigate("/downloads"); return; }
@@ -68,7 +77,16 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
       return;
     }
     if (game?.installed && profileId !== null) { await run("play"); return; }
-    navigate("/browser",{state:{url:listing.url,listing,startInstall:true,returnTo:"/itch-catalogue"}});
+    if (!preferences.background) {openInstallPage();return;}
+    locked.current=true;setStarting(true);setMessage("");setManualFallback(false);
+    try {
+      const result = await window.electron.startBackgroundItchDownload(listing,preferences.platform,preferences.preferLatest);
+      if (!mounted.current) return;
+      setMessage(result.message);
+      if (result.ok) navigate("/downloads");
+      else setManualFallback(result.fallback);
+    } catch {if(mounted.current){setMessage("Unable to prepare the background download. Open the official listing.");setManualFallback(true);}}
+    finally {locked.current=false;if(mounted.current)setStarting(false);}
   }
   async function verify() {
     if (profileId === null || disabled || locked.current) return;
@@ -107,7 +125,7 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
       <button type="button" className="hydra-custom-button hydra-custom-button--secondary" aria-expanded={advanced} onClick={()=>setAdvanced(value=>!value)}>{advanced ? "Hide installation options" : "Installation options"}</button>
     </div>
     {installState.job && <p role="status">{installState.job.message}</p>}
-    {installState.kind === "install" && !game?.installed && <p>Install opens the official listing with automatic ZIP installation enabled. Complete any required purchase or claim on itch.io, then select the Windows download.</p>}
+    {installState.kind === "install" && !game?.installed && <p>Preferred platform: {preferences.platform}. {preferences.background ? "Eligible downloads start without opening the browser." : "Hydra opens the official listing."} {preferences.platform==="windows" ? "Windows ZIPs can be installed automatically." : "Files are saved for use on the selected platform."}</p>}
     {installState.kind === "ready" && <p>The archive is ready. Confirm installation to continue.</p>}
     {installState.kind === "play" && <span className="itch-connection__tag is-installed">Installed</span>}
     {advanced && <>
@@ -133,5 +151,6 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
     <p>Free public downloads do not require ownership. Paid or restricted games must be purchased or claimed on their official listing.</p>
     </>}
     {message && <p role="status">{message}</p>}
+    {manualFallback && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={starting||installState.busy} onClick={()=>openInstallPage(true)}>Continue on official listing</button>}
   </section>;
 }

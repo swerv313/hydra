@@ -30,7 +30,7 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const preferences = readDownloadPreferences();
   function openInstallPage(manualOnly = false) {
-    navigate("/browser",{state:{url:listing.url,listing,startInstall:true,manualOnly,downloadPlatform:preferences.platform,preferLatest:preferences.preferLatest,returnTo:"/itch-catalogue"}});
+    navigate("/browser",{state:{url:listing.url,listing,startInstall:true,manualOnly,downloadPlatform:preferences.platform,preferLatest:preferences.preferLatest,downloadLanguage:preferences.language,returnTo:"/itch-catalogue"}});
   }
   async function importZip() {
     if (locked.current) return;
@@ -80,7 +80,7 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
     if (!preferences.background) {openInstallPage();return;}
     locked.current=true;setStarting(true);setMessage("");setManualFallback(false);
     try {
-      const result = await window.electron.startBackgroundItchDownload(listing,preferences.platform,preferences.preferLatest);
+      const result = await window.electron.startBackgroundItchDownload(listing,preferences.platform,preferences.preferLatest,preferences.language);
       if (!mounted.current) return;
       setMessage(result.message);
       if (result.ok) navigate("/downloads");

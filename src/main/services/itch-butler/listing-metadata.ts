@@ -50,3 +50,11 @@ export function matchListingMetadata(value: unknown, page: string) {
 export function listingArtwork(metadata: ItchListingMetadata) {
   return {icon:metadata.cover || "",hero:metadata.screenshots[0] || metadata.cover || ""};
 }
+
+/** Only fill in screenshot references from the same explicitly opened listing. */
+export function mergeListingScreenshots(metadata: ItchListingMetadata, page: string, candidates: unknown): ItchListingMetadata {
+  if (listingUrl(page) !== metadata.url || !Array.isArray(candidates)) return metadata;
+  const screenshots = [...new Set(candidates.slice(0,24).map(imageUrl).filter((image): image is string=>Boolean(image && image!==metadata.cover)))].slice(0,6);
+  if (!screenshots.length) return metadata;
+  return {...metadata,screenshots};
+}

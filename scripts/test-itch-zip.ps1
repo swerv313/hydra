@@ -41,9 +41,10 @@ try {
     if ($success -and (!(Test-Path (Join-Path $dest 'game\example.exe')))) { throw 'Extracted file missing' }
   }
   Test-Archive 'valid' @('game/','game/example.exe','game/data.txt') $true
-  Test-Archive 'traversal' @('../escaped.txt') $false
-  Test-Archive 'duplicate' @('game/file.txt','GAME/FILE.TXT') $false
-  Test-Archive 'device' @('NUL.txt') $false
+  Test-Archive 'traversal' @('../escaped.txt') $false $encoded 27
+  Test-Archive 'duplicate' @('game/file.txt','GAME/FILE.TXT') $false $encoded 29
+  Test-Archive 'device' @('NUL.txt') $false $encoded 27
+  Test-Archive 'long-path' @((('a' * 241) + '.txt')) $false $encoded 26
   Test-Archive 'late-traversal' @('game/example.exe','../escaped.txt') $false
   Test-Archive 'low-disk-space' @('game/example.exe') $false $lowSpaceEncoded 23
   $env:HYDRA_ZIP_MAX_EXPANDED = '5'

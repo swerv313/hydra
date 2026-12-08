@@ -3,6 +3,7 @@ import { recordZipInstallation } from "./zip-uninstall";
 import { scanZipExecutables, isGameExecutableCandidate } from "./zip-executable";
 import { readInstallParent, rememberInstallParent, validateInstallParent } from "./zip-install-preferences";
 import { spawn } from "node:child_process";
+import { MAX_ZIP_ARCHIVE_BYTES, MAX_ZIP_ARCHIVE_GIB, MAX_ZIP_EXPANDED_BYTES, ZIP_EXTRACTION_TIMEOUT_MS } from "./zip-limits";
 import { lstat, mkdtemp, realpath, rm } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -14,11 +15,37 @@ Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root = [IO.Path]::GetFullPath($env:HYDRA_ZIP_DEST)
 $prefix = $root.TrimEnd('\') + '\'
-$zip = [IO.Compression.ZipFile]::OpenRead($env:HYDRA_ZIP_SOURCE)
+# Check the actual destination volume, including mounted volumes, not just a drive letter.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class HydraZipDisk {
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+  [return: MarshalAs(UnmanagedType.Bool)]
+  public static extern bool GetDiskFreeSpaceEx(string directory, out ulong available, out ulong capacity, out ulong free);
+}
+'@
+function Assert-FreeSpace([long]$needed) {
+  [UInt64]$available = 0
+  [UInt64]$capacity = 0
+  [UInt64]$free = 0
+  if (![HydraZipDisk]::GetDiskFreeSpaceEx($prefix, [ref]$available, [ref]$capacity, [ref]$free)) { throw 'HYDRA_DISK_CHECK_FAILED' }
+  if ($available -lt $needed) { throw 'HYDRA_DISK_FULL' }
+}
+$sourceStream = [IO.File]::Open($env:HYDRA_ZIP_SOURCE,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+$zip = $null
 try {
+  [long]$archiveLimit = $env:HYDRA_ZIP_MAX_ARCHIVE
+  [long]$limit = $env:HYDRA_ZIP_MAX_EXPANDED
+  if ($archiveLimit -le 0 -or $limit -le 0) { throw 'Invalid extraction policy' }
+  if ($sourceStream.Length -le 0 -or $sourceStream.Length -gt $archiveLimit) { throw 'HYDRA_EXPANSION_LIMIT' }
+  $zip = [IO.Compression.ZipArchive]::new($sourceStream,[IO.Compression.ZipArchiveMode]::Read,$true)
   if ($zip.Entries.Count -gt 50000) { throw 'Too many entries' }
-  [long]$limit = 21474836480
   [long]$total = 0
+  [long]$declared = 0
+  [long]$reserve = 1GB + ([long]$zip.Entries.Count * 64KB)
+  [long]$nextSpaceCheck = 256MB
+  $plan = [Collections.Generic.List[object]]::new()
   $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
   $buffer = New-Object byte[] 65536
   foreach ($entry in $zip.Entries) {
@@ -34,8 +61,17 @@ try {
     if (($mode -ne 0 -and $mode -ne 0x8000 -and $mode -ne 0x4000) -or ($entry.ExternalAttributes -band 0x400)) { throw 'Special archive entry' }
     $target = [IO.Path]::GetFullPath([IO.Path]::Combine($root, $name.Replace('/','\')))
     if (!$target.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -or !$seen.Add($target)) { throw 'Unsafe or duplicate archive entry' }
-    if ($directory) { [void][IO.Directory]::CreateDirectory($target); continue }
-    if ($entry.Length -lt 0 -or $entry.Length -gt ($limit - $total)) { throw 'Archive expansion limit exceeded' }
+    if ($directory -and $entry.Length -ne 0) { throw 'Invalid directory entry' }
+    if ($entry.Length -lt 0 -or $entry.Length -gt ($limit - $declared)) { throw 'HYDRA_EXPANSION_LIMIT' }
+    $declared += $entry.Length
+    $plan.Add([PSCustomObject]@{ Entry=$entry; Target=$target; Directory=$directory })
+  }
+  # Entire archive and destination capacity checked before creating any extracted files.
+  Assert-FreeSpace ($declared + $reserve)
+  foreach ($item in $plan) {
+    $entry = $item.Entry
+    $target = $item.Target
+    if ($item.Directory) { [void][IO.Directory]::CreateDirectory($target); continue }
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
     $inputStream = $entry.Open()
     try {
@@ -45,14 +81,26 @@ try {
         while (($read = $inputStream.Read($buffer,0,$buffer.Length)) -gt 0) {
           $written += $read
           $total += $read
-          if ($written -gt $entry.Length -or $total -gt $limit) { throw 'Archive expansion limit exceeded' }
+          if ($written -gt $entry.Length -or $total -gt $declared -or $total -gt $limit) { throw 'HYDRA_EXPANSION_LIMIT' }
+          if ($total -ge $nextSpaceCheck) {
+            Assert-FreeSpace ($declared - $total + $reserve + $read)
+            $nextSpaceCheck = $total + 256MB
+          }
           $outputStream.Write($buffer,0,$read)
         }
         if ($written -ne $entry.Length) { throw 'Archive size mismatch' }
       } finally { $outputStream.Dispose() }
     } finally { $inputStream.Dispose() }
   }
-} finally { $zip.Dispose() }
+  if ($total -ne $declared) { throw 'Archive size mismatch' }
+} catch {
+  switch ($_.Exception.Message) {
+    'HYDRA_DISK_FULL' { exit 23 }
+    'HYDRA_DISK_CHECK_FAILED' { exit 24 }
+    'HYDRA_EXPANSION_LIMIT' { exit 25 }
+    default { exit 1 }
+  }
+} finally { if ($zip) { $zip.Dispose() }; $sourceStream.Dispose() }
 `;
 
 async function extractZip(source: string, destination: string) {
@@ -62,11 +110,20 @@ async function extractZip(source: string, destination: string) {
   await new Promise<void>((resolvePromise, reject) => {
     const child = spawn(powershell, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(EXTRACT, "utf16le").toString("base64")], {
       shell: false, windowsHide: true, stdio: "ignore",
-      env: { ...process.env, HYDRA_ZIP_SOURCE: source, HYDRA_ZIP_DEST: destination },
+      env: { ...process.env, HYDRA_ZIP_SOURCE: source, HYDRA_ZIP_DEST: destination, HYDRA_ZIP_MAX_ARCHIVE: String(MAX_ZIP_ARCHIVE_BYTES), HYDRA_ZIP_MAX_EXPANDED: String(MAX_ZIP_EXPANDED_BYTES) },
     });
-    const timer = setTimeout(() => { child.kill(); }, 15 * 60 * 1000);
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill(); }, ZIP_EXTRACTION_TIMEOUT_MS);
     child.once("error", () => { clearTimeout(timer); reject(new Error("Could not start ZIP extraction")); });
-    child.once("close", code => { clearTimeout(timer); if (code === 0) resolvePromise(); else reject(new Error("ZIP extraction failed or archive is unsafe, unsupported or too large.")); });
+    child.once("close", code => {
+      clearTimeout(timer);
+      if (timedOut) reject(new Error("ZIP extraction exceeded the two-hour time limit."));
+      else if (code === 0) resolvePromise();
+      else if (code === 23) reject(new Error("Not enough free disk space for this game. Choose a larger drive and retry. The ZIP is kept."));
+      else if (code === 24) reject(new Error("Could not verify free space on the installation drive. Choose a different folder and retry."));
+      else if (code === 25) reject(new Error("ZIP exceeds the archive or 100 GiB expanded-size limit."));
+      else reject(new Error("ZIP extraction failed or archive is unsafe, unsupported or too large."));
+    });
   });
 }
 
@@ -85,11 +142,11 @@ export async function prepareItchZip(downloadedPath?: string, onPhase?: (phase: 
       source = selection.filePaths[0];
     }
     const info = await lstat(source);
-    if (!info.isFile() || info.isSymbolicLink() || extname(source).toLowerCase() !== ".zip" || info.size <= 0 || info.size > 10 * 1024 ** 3) return { ok: false as const, message: "Choose a regular ZIP archive under 10 GiB." };
+    if (!info.isFile() || info.isSymbolicLink() || extname(source).toLowerCase() !== ".zip" || info.size <= 0 || info.size > MAX_ZIP_ARCHIVE_BYTES) return { ok: false as const, message: "Choose a regular ZIP archive up to " + MAX_ZIP_ARCHIVE_GIB + " GiB." };
     onPhase?.("confirming");
     const preferenceFile = join(app.getPath("userData"), "itch-zip-install-preference.json");
     let parent = await readInstallParent(preferenceFile);
-    const detail = basename(source) + "\nOnly install files from creators you trust. Hydra will not run any executable automatically.";
+    const detail = basename(source) + " (" + (info.size / 1024 ** 3).toFixed(2) + " GiB compressed)\nHydra will verify the expanded size and free disk space before extraction.\nOnly install files from creators you trust. Hydra will not run any executable automatically.";
     if (parent) {
       const saved = await dialog.showMessageBox({ type:"question", title:"Install itch.io ZIP", message:"Extract to your saved installation location?", detail:parent + "\n\n" + detail, buttons:["Cancel","Extract here","Change folder"],defaultId:1,cancelId:0,noLink:true });
       if (saved.response === 0) return {ok:false as const,message:"Installation cancelled."};
@@ -143,6 +200,9 @@ export async function prepareItchZip(downloadedPath?: string, onPhase?: (phase: 
     await recordZipInstallation(root, executable);
     await rememberInstallParent(preferenceFile, parent);
     return { ok: true as const, message: "Game extracted. Ready to register in Hydra.", executablePath: resolve(executable), title: basename(source, extname(source)).slice(0, 200) };
-  } catch { return { ok: false as const, message: "Could not install this ZIP. Check available disk space, archive integrity and permissions." }; }
+  } catch (error) {
+    const safe = error instanceof Error && /^(ZIP extraction exceeded the two-hour time limit\.|Not enough free disk space for this game\. Choose a larger drive and retry\. The ZIP is kept\.|Could not verify free space on the installation drive\. Choose a different folder and retry\.|ZIP exceeds the archive or 100 GiB expanded-size limit\.)$/.test(error.message) ? error.message : "Could not install this ZIP. Check available disk space, archive integrity and permissions.";
+    return {ok:false as const,message:safe};
+  }
   finally { if (destination && !keep) await rm(destination, { recursive: true, force: true }).catch(() => {}); busy = false; }
 }

@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useLibrary } from "@renderer/hooks";
 import { buildGameDetailsPath } from "@renderer/helpers";
+import { readDownloadLanguage } from "../itch-connection/download-preferences";
 import "./embedded-browser.scss";
 import "../../components/hydra-custom-buttons.css";
 
@@ -24,6 +25,7 @@ export function EmbeddedBrowser() {
   const rawPlatform = (location.state as {downloadPlatform?: unknown} | null)?.downloadPlatform;
   const downloadPlatform = rawPlatform === "android" || rawPlatform === "macos" || rawPlatform === "linux" ? rawPlatform : "windows";
   const preferLatest = (location.state as {preferLatest?: unknown} | null)?.preferLatest === true;
+  const downloadLanguage = readDownloadLanguage((location.state as {downloadLanguage?: unknown} | null)?.downloadLanguage);
   const installedObjectId = (location.state as {installedObjectId?: unknown} | null)?.installedObjectId;
   const requestedReturn = (location.state as { returnTo?: unknown } | null)?.returnTo;
   const returnTo = requestedReturn === "/itch-connection" || requestedReturn === "/itch-catalogue" ? requestedReturn : "/external-games";
@@ -68,7 +70,7 @@ export function EmbeddedBrowser() {
     if (enablingLock.current || installLock.current || startingInstall) return;
     enablingLock.current = true;
     setEnabling(true); setMessage("");
-    try { const result = await window.electron.enableItchBrowserDownload(autoInstall && downloadPlatform==="windows",listing,startInstall,false,downloadPlatform,preferLatest); if (!result.ok) setMessage(result.message); }
+    try { const result = await window.electron.enableItchBrowserDownload(autoInstall && downloadPlatform==="windows",listing,startInstall,false,downloadPlatform,preferLatest,downloadLanguage); if (!result.ok) setMessage(result.message); }
     catch { setMessage("Unable to enable download."); }
     finally { enablingLock.current = false; if (mounted.current) setEnabling(false); }
   }
@@ -114,7 +116,7 @@ export function EmbeddedBrowser() {
             const current = await window.electron.browserGetState();
             if (!active) return;
             if (current.error || current.downloadActive || current.preparingItchZip) { setMessage(current.error || "Another download or installation is running. Open Downloads."); return; }
-            const result = await window.electron.enableItchBrowserDownload(downloadPlatform === "windows",listing,true,!manualOnly,downloadPlatform,preferLatest);
+            const result = await window.electron.enableItchBrowserDownload(downloadPlatform === "windows",listing,true,!manualOnly,downloadPlatform,preferLatest,downloadLanguage);
             if (active && !result.ok) setMessage(result.message);
           } catch { if (active) setMessage("Could not prepare the official download. Try again."); }
           finally { if (active) setStartingInstall(false); }
@@ -142,7 +144,7 @@ export function EmbeddedBrowser() {
       unsubscribe();
       void window.electron.browserClose();
     };
-  }, [listingUrl, startInstall, listing, downloadPlatform, preferLatest, manualOnly]);
+  }, [listingUrl, startInstall, listing, downloadPlatform, preferLatest, manualOnly, downloadLanguage]);
 
   const go = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

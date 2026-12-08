@@ -71,7 +71,7 @@ async function extractZip(source: string, destination: string) {
 }
 
 let busy = false;
-export async function prepareItchZip(downloadedPath?: string) {
+export async function prepareItchZip(downloadedPath?: string, onPhase?: (phase: "confirming" | "extracting" | "detecting" | "registering") => void) {
   if (process.platform !== "win32") return { ok: false as const, message: "This ZIP installer currently supports Windows only." };
   if (busy) return { ok: false as const, message: "Another ZIP installation is running." };
   busy = true;
@@ -86,6 +86,7 @@ export async function prepareItchZip(downloadedPath?: string) {
     }
     const info = await lstat(source);
     if (!info.isFile() || info.isSymbolicLink() || extname(source).toLowerCase() !== ".zip" || info.size <= 0 || info.size > 10 * 1024 ** 3) return { ok: false as const, message: "Choose a regular ZIP archive under 10 GiB." };
+    onPhase?.("confirming");
     const preferenceFile = join(app.getPath("userData"), "itch-zip-install-preference.json");
     let parent = await readInstallParent(preferenceFile);
     const detail = basename(source) + "\nOnly install files from creators you trust. Hydra will not run any executable automatically.";
@@ -106,7 +107,9 @@ export async function prepareItchZip(downloadedPath?: string) {
     parent = verifiedParent;
     const slug = basename(source, extname(source)).replace(/[^a-z0-9-]+/gi, "-").slice(0, 50) || "game";
     destination = await mkdtemp(join(parent, "itch-" + slug + "-"));
+    onPhase?.("extracting");
     await extractZip(await realpath(source), destination);
+    onPhase?.("detecting");
     const detected = await scanZipExecutables(destination);
     let selectedPath: string | undefined;
     if (detected.suggested) {
@@ -136,6 +139,7 @@ export async function prepareItchZip(downloadedPath?: string) {
       return { ok: false as const, message: "Choose an EXE inside the extracted game folder. Extracted files were kept." };
     }
     keep = true;
+    onPhase?.("registering");
     await recordZipInstallation(root, executable);
     await rememberInstallParent(preferenceFile, parent);
     return { ok: true as const, message: "Game extracted. Ready to register in Hydra.", executablePath: resolve(executable), title: basename(source, extname(source)).slice(0, 200) };

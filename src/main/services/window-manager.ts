@@ -52,7 +52,7 @@ import { prepareItchZip } from "./itch-butler/zip-install";
 import { BrowserZipAutoInstall } from "./itch-butler/browser-zip-auto-install";
 import { BrowserDownloadState } from "./itch-butler/browser-download-state";
 import { listingUrl, matchListingMetadata, mergeListingScreenshots, parseListingMetadata } from "./itch-butler/listing-metadata";
-import { screenshotScript, directDownloadScript } from "./itch-butler/listing-page-actions";
+import { screenshotScript, directDownloadScript, automaticZipRejection } from "./itch-butler/listing-page-actions";
 import { updateGameRecord } from "./game-record-updater";
 import { registerListingZip } from "./itch-butler/install-listing-zip";
 import type { ItchListingMetadata } from "@types";
@@ -193,7 +193,7 @@ export class WindowManager {
       try {
         const outcome: unknown = await contents.executeJavaScriptInIsolatedWorld(999,[{code:directDownloadScript(metadata.url)}]);
         if (epoch === this.itchPermissionEpoch && !contents.isDestroyed() && contents.getURL() === originalPage && !this.itchDownload && this.itchDownloadUntil > Date.now()) {
-          this.itchDownloadMessage = outcome === "clicked" ? "Requested the available Windows ZIP through itch.io. If no download starts, select the file on the page." : outcome === "choose" ? "Multiple Windows ZIP files are available. Choose the one you want on itch.io." : "Choose the download on itch.io. Payment, claim, donation or other required steps must be completed on the official page.";
+          this.itchDownloadMessage = outcome === "clicked" ? "Requested the available Windows ZIP through itch.io. If no download starts, select the file on the page." : outcome === "choose" ? "Multiple Windows downloads are available. Choose the one you want on itch.io." : outcome === "unsupported" ? "The visible file is not a ZIP. Choose a supported archive or use manual download." : "Choose the download on itch.io. Payment, claim, donation or other required steps must be completed on the official page.";
           this.notifyEmbeddedBrowserState();
         }
       } catch { /* Normal authorised download controls remain available. */ }
@@ -286,6 +286,14 @@ export class WindowManager {
         if (this.scopedItchPermission && !metadata) {
           event.preventDefault();
           this.cancelEmbeddedItchDownload();
+          return;
+        }
+        const rejection = this.autoZipInstall.armedForInstall ? automaticZipRejection(item.getFilename(),item.getTotalBytes()) : undefined;
+        if (rejection) {
+          event.preventDefault();
+          this.cancelEmbeddedItchDownload();
+          this.itchDownloadMessage = rejection;
+          this.notifyEmbeddedBrowserState();
           return;
         }
         this.scopedItchPermission = false;

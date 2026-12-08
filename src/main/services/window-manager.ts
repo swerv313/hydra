@@ -50,7 +50,7 @@ import {
 } from "./steam-grid-db-cache";
 import { prepareItchZip } from "./itch-butler/zip-install";
 import { BrowserZipAutoInstall } from "./itch-butler/browser-zip-auto-install";
-import { BrowserDownloadState } from "./itch-butler/browser-download-state";
+import { BrowserDownloadState, backgroundDownloadStatus } from "./itch-butler/browser-download-state";
 import { listingUrl, matchListingMetadata, mergeListingScreenshots, parseListingMetadata } from "./itch-butler/listing-metadata";
 import { screenshotScript, directDownloadScript, automaticZipRejection, preferredFileRejection, validDownloadPlatform, type DownloadPlatform } from "./itch-butler/listing-page-actions";
 import { updateGameRecord } from "./game-record-updater";
@@ -286,10 +286,10 @@ export class WindowManager {
       if (!result.ok) return {ok:false,fallback:true,message:result.message};
       // Wait for the real Electron download event, not merely a synthetic click.
       const deadline = Date.now() + 60000;
-      while (Date.now() < deadline) {
-        const current = this.itchDownloads.current;
-        if (current && current.id !== previous && current.listingUrl === metadata.url) return {ok:true,fallback:false,message:"Download started. See Downloads for progress."};
-        if (this.getEmbeddedBrowserView() !== view || this.itchDownloadUntil === 0 || !this.hasPendingBackgroundDownload()) break;
+      while (true) {
+        const status = backgroundDownloadStatus(this.itchDownloads.current,previous,metadata.url,this.hasPendingBackgroundDownload(),this.itchDownloadUntil > Date.now(),this.getEmbeddedBrowserView() === view,Date.now(),deadline);
+        if (status === "received") return {ok:true,fallback:false,message:"Download started. See Downloads for progress."};
+        if (status === "fallback") break;
         await new Promise(resolve=>setTimeout(resolve,250));
       }
       return {ok:false,fallback:true,message:this.hasPendingBackgroundDownload() ? "The official download did not respond within 60 seconds. Continue on the official listing." : this.itchDownloadMessage || "Choose the authorised download on itch.io."};

@@ -52,6 +52,7 @@ import { prepareItchZip } from "./itch-butler/zip-install";
 import { BrowserZipAutoInstall } from "./itch-butler/browser-zip-auto-install";
 import { BrowserDownloadState } from "./itch-butler/browser-download-state";
 import { listingUrl, matchListingMetadata, mergeListingScreenshots, parseListingMetadata } from "./itch-butler/listing-metadata";
+import { screenshotScript, directDownloadScript } from "./itch-butler/listing-page-actions";
 import { updateGameRecord } from "./game-record-updater";
 import { registerListingZip } from "./itch-butler/install-listing-zip";
 import type { ItchListingMetadata } from "@types";
@@ -145,7 +146,9 @@ export class WindowManager {
         return result;
       }
       phase("registering");
-      const game = await registerListingZip(result.title,result.executablePath,this.completedItchListing);
+      const listing = this.completedItchListing;
+      const enriched = listing && !listing.screenshots.length ? await this.readListingScreenshots(listing,3) : listing;
+      const game = await registerListingZip(result.title,result.executablePath,enriched);
       this.completedItchZip = undefined;
       this.completedItchListing = undefined;
       this.itchDownloadMessage = "Game installed and ready to play.";
@@ -167,14 +170,16 @@ export class WindowManager {
     catch { return false; }
   }
 
-  public static async enableEmbeddedItchDownload(autoInstall = false, listing?: unknown, scoped = false) {
+  public static async enableEmbeddedItchDownload(autoInstall = false, listing?: unknown, scoped = false, direct = false) {
     const contents = this.embeddedBrowserView?.webContents;
     if (!contents || contents.isDestroyed() || !this.isItchDownloadPage(contents.getURL()) || this.itchDownload || this.preparingItchZip) return { ok: false, message: "Open the official itch.io download page first, and finish any active installation." };
     const epoch = ++this.itchPermissionEpoch;
     const originalPage = contents.getURL();
     const metadata = matchListingMetadata(listing,originalPage);
     if (scoped && !metadata) return {ok:false,message:"Open the selected official game listing first."};
-    const enriched = metadata ? await this.readListingScreenshots(metadata) : undefined;
+    const previous = this.itchDownloadListing;
+    const base = metadata && previous?.url === metadata.url && previous.screenshots.length > metadata.screenshots.length ? {...metadata,screenshots:previous.screenshots} : metadata;
+    const enriched = base ? await this.readListingScreenshots(base,4) : undefined;
     if (epoch !== this.itchPermissionEpoch || contents.isDestroyed() || this.embeddedBrowserView?.webContents !== contents || contents.getURL() !== originalPage || this.browserHiddenForDownload || this.itchDownload || this.preparingItchZip) return {ok:false,message:"The browser page changed. Enable the download again."};
     this.itchDownloadListing = enriched || metadata;
     this.scopedItchPermission = scoped;
@@ -184,6 +189,15 @@ export class WindowManager {
       ? "Download and install enabled for one file (5 minutes). Click the itch.io download, save the ZIP, then confirm installation when it finishes."
       : "One download enabled for 5 minutes. Click the file download on itch.io, then choose where to save it.";
     this.notifyEmbeddedBrowserState();
+    if (direct && scoped && autoInstall && metadata && listingUrl(originalPage) === metadata.url) {
+      try {
+        const outcome: unknown = await contents.executeJavaScriptInIsolatedWorld(999,[{code:directDownloadScript(metadata.url)}]);
+        if (epoch === this.itchPermissionEpoch && !contents.isDestroyed() && contents.getURL() === originalPage && !this.itchDownload && this.itchDownloadUntil > Date.now()) {
+          this.itchDownloadMessage = outcome === "clicked" ? "Requested the available Windows ZIP through itch.io. If no download starts, select the file on the page." : outcome === "choose" ? "Multiple Windows ZIP files are available. Choose the one you want on itch.io." : "Choose the download on itch.io. Payment, claim, donation or other required steps must be completed on the official page.";
+          this.notifyEmbeddedBrowserState();
+        }
+      } catch { /* Normal authorised download controls remain available. */ }
+    }
     return { ok: true, message: this.itchDownloadMessage };
   }
   public static cancelEmbeddedItchDownload() {
@@ -343,37 +357,24 @@ export class WindowManager {
   }
 
   /** Only collect screenshot links already visible on the explicitly opened listing. */
-  private static async readListingScreenshots(metadata: ItchListingMetadata) {
+  private static async readListingScreenshots(metadata: ItchListingMetadata, attempts = 1) {
     const contents = this.embeddedBrowserView?.webContents;
-    if (!contents || contents.isDestroyed() || contents.isLoading() || this.browserHiddenForDownload) return metadata;
+    if (!contents || contents.isDestroyed() || this.browserHiddenForDownload) return metadata;
     const page = contents.getURL();
     if (listingUrl(page) !== metadata.url) return metadata;
-    try {
-      const candidates: unknown = await contents.executeJavaScriptInIsolatedWorld(999,[{code:`(() => {
-        if (!/^games\\/\\d+$/.test(document.querySelector('meta[name="itch:path"]')?.getAttribute("content") || "")) return [];
-        const urls = [];
-        for (const img of document.querySelectorAll(".screenshot_list img, .game_screenshots img")) {
-          if (urls.length >= 24) break;
-          if (!img.getClientRects().length || getComputedStyle(img).visibility !== "visible") continue;
-          const anchor = img.closest("a[href]");
-          const raw = anchor?.getAttribute("href");
-          const src = img.getAttribute("data-src") || img.currentSrc || img.getAttribute("src");
-          for (const value of [raw,src]) {
-            if (!value || urls.length >= 24) continue;
-            try {
-              const url = new URL(value,location.href);
-              if (url.protocol === "https:" && url.hostname === "img.itch.zone" && !url.username && !url.password && !url.port) {
-                urls.push(url.href);
-                break;
-              }
-            } catch {}
-          }
-        }
-        return urls;
-      })()`}]);
-      if (contents.isDestroyed() || this.embeddedBrowserView?.webContents !== contents || contents.getURL() !== page) return metadata;
-      return mergeListingScreenshots(metadata,page,candidates);
-    } catch { return metadata; }
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      if (contents.isDestroyed() || this.embeddedBrowserView?.webContents !== contents || contents.getURL() !== page || this.browserHiddenForDownload) return metadata;
+      if (!contents.isLoading()) {
+        try {
+          const candidates: unknown = await contents.executeJavaScriptInIsolatedWorld(999,[{code:screenshotScript}]);
+          if (contents.isDestroyed() || this.embeddedBrowserView?.webContents !== contents || contents.getURL() !== page || this.browserHiddenForDownload) return metadata;
+          const refreshed = mergeListingScreenshots(metadata,page,candidates);
+          if (refreshed !== metadata) return refreshed;
+        } catch { /* The normal manual refresh is still available. */ }
+      }
+      if (attempt+1 < attempts) await new Promise(resolve=>setTimeout(resolve,400));
+    }
+    return metadata;
   }
 
   public static async refreshInstalledItchScreenshots(objectId: unknown) {

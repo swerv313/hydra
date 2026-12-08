@@ -177,6 +177,7 @@ const invokeGameArtifactExport = async (
 };
 
 contextBridge.exposeInMainWorld("electron", {
+  refreshInstalledItchScreenshots: (objectId: string) => ipcRenderer.invoke("itch:refresh-installed-screenshots", objectId),
   hasManagedItchZip: (objectId: string) => ipcRenderer.invoke("itch:has-managed-zip", objectId),
   uninstallItchZip: (objectId: string) => ipcRenderer.invoke("itch:uninstall-zip", objectId),
   installDownloadedItchZip: (id?: string) => ipcRenderer.invoke("itch:install-downloaded-zip", id),

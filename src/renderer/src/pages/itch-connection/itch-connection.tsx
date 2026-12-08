@@ -191,7 +191,7 @@ export function ItchConnection() {
 
   if (cataloguePage) return (
     <div className="itch-connection itch-connection--catalogue">
-      <ItchDiscovery reopenListing={typeof reopenListing === "string" ? reopenListing : undefined} profileId={selected} profileName={profiles.find(profile => profile.id === selected)?.name ?? ""} accountBusy={busy} operation={operation} openConnection={() => navigate("/itch-connection")} verifiedGames={games.flatMap(game => verifiedUrls[game.id] ? [{ url: verifiedUrls[game.id], installed: game.installed }] : [])} openPage={url => navigate("/browser", { state: { url, returnTo: "/itch-catalogue" } })} />
+      <ItchDiscovery reopenListing={typeof reopenListing === "string" ? reopenListing : undefined} profileId={selected} profileName={profiles.find(profile => profile.id === selected)?.name ?? ""} accountBusy={busy} operation={operation} openConnection={() => navigate("/itch-connection")} verifiedGames={games.flatMap(game => verifiedUrls[game.id] ? [{ url: verifiedUrls[game.id], installed: game.installed }] : [])} openPage={(url,listing) => navigate("/browser", { state: { url, listing, returnTo: "/itch-catalogue" } })} />
     </div>
   );
 

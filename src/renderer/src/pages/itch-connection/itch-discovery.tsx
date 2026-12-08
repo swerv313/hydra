@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { useLibrary } from "@renderer/hooks";
 
 import { canonicalGameUrl, genres } from "./discovery-metadata";
 
@@ -54,6 +55,9 @@ function Cover({ entry }: { entry: Entry }) {
   return <div className="itch-connection__game-art">{entry.cover && !failed ? <img src={entry.cover} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} /> : entry.title.slice(0, 2).toUpperCase()}</div>;
 }
 export function ItchDiscovery({ openPage, verifiedGames, profileId, profileName, accountBusy, operation, openConnection, reopenListing }: { openPage: (url: string, listing?: import("@types").ItchListingMetadata) => void; verifiedGames: VerifiedGame[]; profileId: number | null; profileName: string; accountBusy: boolean; operation: { busy: boolean; phase: string; progress: number; bps: number; eta: number; cancellable: boolean }; openConnection: () => void; reopenListing?: string }) {
+  const {library,updateLibrary} = useLibrary();
+  useEffect(()=>{void updateLibrary().catch(()=>{});},[updateLibrary]);
+  const locallyInstalled = useMemo(()=>new Set(library.filter(game=>game.shop==="custom" && !game.isDeleted && !!game.executablePath && game.itchListing).map(game=>canonicalGameUrl(game.itchListing!.url)).filter(Boolean)),[library]);
   const initial = useRef(catalogueSession);
   const scrollTop = useRef(initial.current?.scrollTop ?? 0);
   const restoringScroll = useRef(true);
@@ -359,7 +363,7 @@ export function ItchDiscovery({ openPage, verifiedGames, profileId, profileName,
   const choices = (label: string, value: string, onChange: (value: string) => void, options: { value: string; label: string }[]) =>
     <label className="itch-discovery__dropdown">{label}<select aria-label={label} value={value} onChange={event=>onChange(event.target.value)}>{options.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
   if (selected) {
-    const installed = owned.get(canonicalGameUrl(selected.url));
+    const installed = locallyInstalled.has(canonicalGameUrl(selected.url)) || owned.get(canonicalGameUrl(selected.url));
     return <section className="itch-connection__library itch-discovery__detail-page">
       <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={() => setSelected(null)}>Back to catalogue</button>
       <article className="itch-connection__panel">
@@ -369,7 +373,7 @@ export function ItchDiscovery({ openPage, verifiedGames, profileId, profileName,
           <h2>About this game</h2><p>{selected.description || "No description supplied in this feed."}</p>
           {selected.screenshots.length > 0 && <div className="itch-discovery__screenshots">{selected.screenshots.map(src => <img key={src} src={src} alt={selected.title + " listing image"} loading="lazy" referrerPolicy="no-referrer" />)}</div>}
           <CatalogueOwnership key={String(profileId) + ":" + selected.url} profileId={profileId} profileName={profileName} title={selected.title} url={selected.url} listing={selected} accountBusy={accountBusy} operation={operation} openConnection={openConnection}/>
-          <button type="button" className="hydra-custom-button" onClick={() => openPage(selected.url,selected)}>Open official game page</button>
+          <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={() => openPage(selected.url,selected)}>Open official game page</button>
         </div></div>
       </article>
     </section>;
@@ -425,7 +429,7 @@ export function ItchDiscovery({ openPage, verifiedGames, profileId, profileName,
         {!loading && visible.length === 0 && <p>No loaded listings match. Load another marketplace page if available, or change filters.</p>}
         <div ref={gridRef} onScroll={rememberScroll} className="itch-discovery__virtual-scroll" aria-label="Game results">
           <div style={{height:virtualizer.getTotalSize(),position:"relative"}}>{virtualizer.getVirtualItems().map(row => <div key={row.key} className="itch-discovery__virtual-row" data-index={row.index} ref={virtualizer.measureElement} style={{position:"absolute",top:0,left:0,width:"100%",transform:"translateY(" + row.start + "px)",gridTemplateColumns:"repeat(" + columns + ", minmax(0,1fr))"}}>{visible.slice(row.index*columns,Math.min(shown,(row.index+1)*columns)).map(entry => {
-          const installed = owned.get(canonicalGameUrl(entry.url));
+          const installed = locallyInstalled.has(canonicalGameUrl(entry.url)) || owned.get(canonicalGameUrl(entry.url));
           return <article key={entry.url} className="itch-connection__game">
             <button type="button" className="itch-discovery__cover-button" aria-label={"View " + entry.title} onClick={() => openDetails(entry)}><Cover entry={entry} /></button>
             <div className="itch-connection__game-content">

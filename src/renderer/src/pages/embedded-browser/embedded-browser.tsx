@@ -18,6 +18,7 @@ export function EmbeddedBrowser() {
   const { updateLibrary } = useLibrary();
   const location = useLocation();
   const listingUrl = (location.state as { url?: unknown } | null)?.url;
+  const listing = (location.state as {listing?: {url:string;title:string;cover?:string}} | null)?.listing;
   const requestedReturn = (location.state as { returnTo?: unknown } | null)?.returnTo;
   const returnTo = requestedReturn === "/itch-connection" || requestedReturn === "/itch-catalogue" ? requestedReturn : "/external-games";
   const initialUrl = typeof listingUrl === "string" ? listingUrl : "https://itch.io";
@@ -58,7 +59,7 @@ export function EmbeddedBrowser() {
   async function enableDownload(autoInstall: boolean) {
     if (enabling || installLock.current) return;
     setEnabling(true); setMessage("");
-    try { const result = await window.electron.enableItchBrowserDownload(autoInstall); if (!result.ok) setMessage(result.message); }
+    try { const result = await window.electron.enableItchBrowserDownload(autoInstall,listing); if (!result.ok) setMessage(result.message); }
     catch { setMessage("Unable to enable download."); }
     finally { if (mounted.current) setEnabling(false); }
   }

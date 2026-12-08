@@ -9,12 +9,13 @@ type Props = {
   profileName: string;
   title: string;
   url: string;
+  listing: import("@types").ItchListingMetadata;
   accountBusy: boolean;
   operation: Operation;
   openConnection: () => void;
 };
 
-export function CatalogueOwnership({ profileId, profileName, title, url, accountBusy, operation, openConnection }: Props) {
+export function CatalogueOwnership({ profileId, profileName, title, url, listing, accountBusy, operation, openConnection }: Props) {
   const navigate = useNavigate();
   const { updateLibrary } = useLibrary();
   const [importing, setImporting] = useState(false);
@@ -22,11 +23,10 @@ export function CatalogueOwnership({ profileId, profileName, title, url, account
     if (locked.current) return;
     locked.current = true; setImporting(true); setMessage("Preparing ZIP installation…");
     try {
-      const result = await window.electron.importItchZip();
+      const result = await window.electron.importItchListingZip(listing);
       if (!result.ok) { setMessage(result.message); return; }
-      const added = await window.electron.addCustomGameToLibrary(title, result.executablePath, "", "", "");
       await updateLibrary();
-      navigate(buildGameDetailsPath({shop:"custom",objectId:added.objectId,title:added.title}));
+      navigate(buildGameDetailsPath({shop:"custom",objectId:result.objectId,title:result.title}));
     } catch { setMessage("Could not register the game. Extracted files were kept; use Add custom game to select the executable."); }
     finally { setImporting(false); locked.current = false; }
   }

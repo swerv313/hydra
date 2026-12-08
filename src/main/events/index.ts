@@ -58,6 +58,7 @@ ipcMain.handle("itch:refresh-installed-screenshots", (event, objectId: unknown) 
 ipcMain.handle("itch:has-managed-zip", (event, objectId: unknown) => { assertItchSender(event); return hasManagedItchZip(objectId); });
 ipcMain.handle("itch:uninstall-zip", (event, objectId: unknown) => { assertItchSender(event); return uninstallItchZip(objectId); });
 ipcMain.handle("itch:install-downloaded-zip", (event, id?: unknown) => { assertItchSender(event); return WindowManager.installDownloadedItchZip(id); });
+ipcMain.handle("itch:start-background-download", (event, listing: unknown, platform: unknown, preferLatest: unknown) => { assertItchSender(event); return WindowManager.startBackgroundItchDownload(listing,platform,preferLatest); });
 ipcMain.handle("itch:browser-downloads", event => { assertItchSender(event); return WindowManager.itchBrowserDownloads; });
 ipcMain.handle("itch:dismiss-browser-download", (event, id: unknown) => { assertItchSender(event); return WindowManager.dismissItchBrowserDownload(id); });
 ipcMain.handle("itch:import-zip", event => { assertItchSender(event); return prepareItchZip(); });

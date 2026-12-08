@@ -110,7 +110,7 @@ export function EmbeddedBrowser() {
             const current = await window.electron.browserGetState();
             if (!active) return;
             if (current.error || current.downloadActive || current.preparingItchZip) { setMessage(current.error || "Another download or installation is running. Open Downloads."); return; }
-            const result = await window.electron.enableItchBrowserDownload(true,listing,true);
+            const result = await window.electron.enableItchBrowserDownload(true,listing,true,true);
             if (active && !result.ok) setMessage(result.message);
           } catch { if (active) setMessage("Could not prepare the official download. Try again."); }
           finally { if (active) setStartingInstall(false); }
@@ -169,7 +169,7 @@ export function EmbeddedBrowser() {
         {(state.downloadArmed || state.downloadActive) && <button className="hydra-custom-button hydra-custom-button--secondary" type="button" disabled={busy} onClick={()=>void window.electron.cancelItchBrowserDownload()}>Cancel download</button>}
       </div>}
       {startingInstall && <div className="embedded-browser__status" role="status">Opening the official listing and preparing automatic installation…</div>}
-      {startInstall && state.downloadAutoInstallArmed && <div className="embedded-browser__status" role="status">Choose the Windows ZIP on the official itch.io page. Complete any required purchase or claim there. Hydra will install after the authorised download finishes.</div>}
+      {startInstall && state.downloadAutoInstallArmed && <div className="embedded-browser__status" role="status">Hydra tries to start a single available Windows ZIP automatically. If a file choice, payment, donation or claim is required, complete it on the official page.</div>}
       {state.downloadMessage && <div className="embedded-browser__status" role="status">{state.downloadMessage}</div>}
       {busy && message && <div className="embedded-browser__status" role="status">{message}</div>}
       {(!busy && message || state.error) && <div className="embedded-browser__error" role="alert">{(!busy && message) || state.error}</div>}

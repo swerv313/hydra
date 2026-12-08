@@ -21,7 +21,7 @@ export async function recordZipInstallation(folder: string, executable: string) 
   await writeFile(join(root,markerName(token)),token,{flag:"wx"});
   await writeFile(receiptPath(exe),JSON.stringify({folder:root,executable:exe,token}),{flag:"wx"});
 }
-async function verifiedReceipt(exe: string): Promise<Receipt | null> {
+export async function verifiedReceipt(exe: string): Promise<Receipt | null> {
   if (process.platform !== "win32") return null;
   try {
     const raw = JSON.parse(await readFile(receiptPath(exe),"utf8")) as Partial<Receipt>;
@@ -38,6 +38,18 @@ async function verifiedReceipt(exe: string): Promise<Receipt | null> {
     return {folder:raw.folder,executable:raw.executable,token:raw.token};
   } catch { return null; }
 }
+export async function moveZipReceipt(receipt: Receipt, folder: string, executable: string) {
+  const root = await realpath(folder);
+  const exe = await realpath(executable);
+  if (!isManagedZipRoot(root,exe)) throw new Error("Invalid destination installation");
+  const marker = join(root,markerName(receipt.token));
+  const info = await lstat(marker);
+  if (!info.isFile() || info.isSymbolicLink() || info.size !== receipt.token.length || await readFile(marker,"utf8") !== receipt.token) throw new Error("Installation marker missing");
+  await writeFile(receiptPath(exe),JSON.stringify({folder:root,executable:exe,token:receipt.token}),{flag:"wx"});
+  return exe;
+}
+export async function forgetZipReceipt(exe: string) { await unlink(receiptPath(exe)).catch(()=>{}); }
+export async function hasZipReceipt(exe: string) { try { await lstat(receiptPath(exe)); return true; } catch(error) { return (error as NodeJS.ErrnoException).code !== "ENOENT"; } }
 async function getCustomGame(objectId: unknown) {
   if (typeof objectId !== "string" || !/^[0-9a-f-]{36}$/i.test(objectId)) return null;
   const game = await gamesSublevel.get(levelKeys.game("custom",objectId));
@@ -49,9 +61,11 @@ export async function hasManagedItchZip(objectId: unknown) {
     return Boolean(game?.executablePath && await verifiedReceipt(game.executablePath));
   } catch { return false; }
 }
+export const managedZipTransfers = new Set<string>();
 let uninstalling = false;
+export const isZipUninstalling = () => uninstalling;
 export async function uninstallItchZip(objectId: unknown) {
-  if (uninstalling) return {ok:false,message:"Another ZIP uninstall is running."};
+  if (uninstalling || managedZipTransfers.size) return {ok:false,message:"A ZIP transfer or uninstall is running. Try again when it finishes."};
   uninstalling = true;
   try {
     const game = await getCustomGame(objectId);

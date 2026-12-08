@@ -1,3 +1,4 @@
+import { normalizeDownloadLanguage } from "../services/itch-butler/listing-page-actions";
 import { appVersion, defaultDownloadsPath, isStaging } from "@main/constants";
 import { ipcMain } from "electron";
 import { hasManagedItchZip, uninstallItchZip } from "@main/services/itch-butler/zip-uninstall";
@@ -58,12 +59,12 @@ ipcMain.handle("itch:refresh-installed-screenshots", (event, objectId: unknown) 
 ipcMain.handle("itch:has-managed-zip", (event, objectId: unknown) => { assertItchSender(event); return hasManagedItchZip(objectId); });
 ipcMain.handle("itch:uninstall-zip", (event, objectId: unknown) => { assertItchSender(event); return uninstallItchZip(objectId); });
 ipcMain.handle("itch:install-downloaded-zip", (event, id?: unknown) => { assertItchSender(event); return WindowManager.installDownloadedItchZip(id); });
-ipcMain.handle("itch:start-background-download", (event, listing: unknown, platform: unknown, preferLatest: unknown) => { assertItchSender(event); return WindowManager.startBackgroundItchDownload(listing,platform,preferLatest); });
+ipcMain.handle("itch:start-background-download", (event, listing: unknown, platform: unknown, preferLatest: unknown, language?: unknown) => { assertItchSender(event); return WindowManager.startBackgroundItchDownload(listing,platform,preferLatest,language); });
 ipcMain.handle("itch:browser-downloads", event => { assertItchSender(event); return WindowManager.itchBrowserDownloads; });
 ipcMain.handle("itch:dismiss-browser-download", (event, id: unknown) => { assertItchSender(event); return WindowManager.dismissItchBrowserDownload(id); });
 ipcMain.handle("itch:import-zip", event => { assertItchSender(event); return prepareItchZip(); });
 ipcMain.handle("itch:import-listing-zip", (event, listing: unknown) => { assertItchSender(event); return importListingZip(listing); });
-ipcMain.handle("itch:enable-browser-download", (event, autoInstall?: unknown, listing?: unknown, scoped?: unknown, direct?: unknown, platform?: unknown, preferLatest?: unknown) => { assertItchSender(event); const selected = platform === "android" || platform === "macos" || platform === "linux" ? platform : "windows"; return WindowManager.enableEmbeddedItchDownload(autoInstall === true,listing,scoped === true,direct === true,selected,preferLatest === true); });
+ipcMain.handle("itch:enable-browser-download", (event, autoInstall?: unknown, listing?: unknown, scoped?: unknown, direct?: unknown, platform?: unknown, preferLatest?: unknown, language?: unknown) => { assertItchSender(event); const selected = platform === "android" || platform === "macos" || platform === "linux" ? platform : "windows"; return WindowManager.enableEmbeddedItchDownload(autoInstall === true,listing,scoped === true,direct === true,selected,preferLatest === true,normalizeDownloadLanguage(language)); });
 ipcMain.handle("itch:cancel-browser-download", (event, id?: unknown) => { assertItchSender(event); if (id !== undefined && WindowManager.itchBrowserDownloads[0]?.id !== id) return; return WindowManager.cancelEmbeddedItchDownload(); });
 ipcMain.handle("browser:open", browserHandler((url: string) => WindowManager.openEmbeddedBrowser(url)));
 ipcMain.handle("browser:navigate", browserHandler((url: string) => WindowManager.openEmbeddedBrowser(url)));

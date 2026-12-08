@@ -60,8 +60,9 @@ test("verify actual download filename and archive size before automatic installa
   const {automaticZipRejection} = await import("../../../../main/services/itch-butler/listing-page-actions.ts");
   assert.equal(automaticZipRejection("Puzzle.ZIP",500),undefined);
   assert.equal(automaticZipRejection("Puzzle.zip",0),undefined);
-  assert.equal(automaticZipRejection("Puzzle.zip",10*1024**3),undefined);
-  assert.match(automaticZipRejection("Puzzle.zip",10*1024**3+1),/10 GiB/);
+  assert.equal(automaticZipRejection("Puzzle.zip",14*1024**3),undefined);
+  assert.equal(automaticZipRejection("Puzzle.zip",50*1024**3),undefined);
+  assert.match(automaticZipRejection("Puzzle.zip",50*1024**3+1),/50 GiB/);
   assert.match(automaticZipRejection("Puzzle.7z",500),/not a ZIP/);
   assert.match(automaticZipRejection("Puzzle",500),/not a ZIP/);
 });

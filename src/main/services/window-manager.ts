@@ -51,7 +51,8 @@ import {
 import { prepareItchZip } from "./itch-butler/zip-install";
 import { BrowserZipAutoInstall } from "./itch-butler/browser-zip-auto-install";
 import { BrowserDownloadState } from "./itch-butler/browser-download-state";
-import { matchListingMetadata } from "./itch-butler/listing-metadata";
+import { listingUrl, matchListingMetadata, mergeListingScreenshots, parseListingMetadata } from "./itch-butler/listing-metadata";
+import { updateGameRecord } from "./game-record-updater";
 import { registerListingZip } from "./itch-butler/install-listing-zip";
 import type { ItchListingMetadata } from "@types";
 import { getRetroAchievementsConnectionWindowLayout } from "./retroachievements-connection-window-layout";
@@ -164,10 +165,14 @@ export class WindowManager {
     catch { return false; }
   }
 
-  public static enableEmbeddedItchDownload(autoInstall = false, listing?: unknown) {
+  public static async enableEmbeddedItchDownload(autoInstall = false, listing?: unknown) {
     const contents = this.embeddedBrowserView?.webContents;
     if (!contents || contents.isDestroyed() || !this.isItchDownloadPage(contents.getURL()) || this.itchDownload || this.preparingItchZip) return { ok: false, message: "Open the official itch.io download page first, and finish any active installation." };
-    this.itchDownloadListing = matchListingMetadata(listing,contents.getURL());
+    const originalPage = contents.getURL();
+    const metadata = matchListingMetadata(listing,originalPage);
+    const enriched = metadata ? await this.readListingScreenshots(metadata) : undefined;
+    if (contents.isDestroyed() || this.embeddedBrowserView?.webContents !== contents || contents.getURL() !== originalPage || this.itchDownload || this.preparingItchZip) return {ok:false,message:"The browser page changed. Enable the download again."};
+    this.itchDownloadListing = enriched || metadata;
     this.autoZipInstall.arm(autoInstall);
     this.itchDownloadUntil = Date.now() + 5 * 60 * 1000;
     this.itchDownloadMessage = autoInstall
@@ -322,6 +327,61 @@ export class WindowManager {
       this.embeddedBrowserError = error instanceof Error ? error.message : String(error);
       this.notifyEmbeddedBrowserState();
     }
+  }
+
+  /** Only collect screenshot links already visible on the explicitly opened listing. */
+  private static async readListingScreenshots(metadata: ItchListingMetadata) {
+    const contents = this.embeddedBrowserView?.webContents;
+    if (!contents || contents.isDestroyed() || contents.isLoading() || this.browserHiddenForDownload) return metadata;
+    const page = contents.getURL();
+    if (listingUrl(page) !== metadata.url) return metadata;
+    try {
+      const candidates: unknown = await contents.executeJavaScriptInIsolatedWorld(999,[{code:`(() => {
+        if (!/^games\\/\\d+$/.test(document.querySelector('meta[name="itch:path"]')?.getAttribute("content") || "")) return [];
+        const urls = [];
+        for (const img of document.querySelectorAll(".screenshot_list img, .game_screenshots img")) {
+          if (urls.length >= 24) break;
+          if (!img.getClientRects().length || getComputedStyle(img).visibility !== "visible") continue;
+          const anchor = img.closest("a[href]");
+          const raw = anchor?.getAttribute("href");
+          const src = img.getAttribute("data-src") || img.currentSrc || img.getAttribute("src");
+          for (const value of [raw,src]) {
+            if (!value || urls.length >= 24) continue;
+            try {
+              const url = new URL(value,location.href);
+              if (url.protocol === "https:" && url.hostname === "img.itch.zone" && !url.username && !url.password && !url.port) {
+                urls.push(url.href);
+                break;
+              }
+            } catch {}
+          }
+        }
+        return urls;
+      })()`}]);
+      if (contents.isDestroyed() || this.embeddedBrowserView?.webContents !== contents || contents.getURL() !== page) return metadata;
+      return mergeListingScreenshots(metadata,page,candidates);
+    } catch { return metadata; }
+  }
+
+  public static async refreshInstalledItchScreenshots(objectId: unknown) {
+    if (typeof objectId !== "string" || !/^[0-9a-f-]{36}$/i.test(objectId)) return {ok:false as const,message:"Invalid library game."};
+    const key = levelKeys.game("custom",objectId);
+    const game = await gamesSublevel.get(key);
+    const metadata = parseListingMetadata(game?.itchListing);
+    if (!game || game.isDeleted || game.shop !== "custom" || !metadata) return {ok:false as const,message:"This game has no saved itch.io listing."};
+    const contents = this.embeddedBrowserView?.webContents;
+    if (!contents || contents.isDestroyed() || listingUrl(contents.getURL()) !== metadata.url) return {ok:false as const,message:"Open this game's exact official listing first."};
+    const refreshed = await this.readListingScreenshots(metadata);
+    if (refreshed === metadata) return {ok:false as const,message:"No visible additional screenshots found on this listing. Existing artwork has been kept."};
+    let saved = false;
+    const updated = await updateGameRecord(key,current => {
+      const currentMetadata = parseListingMetadata(current.itchListing);
+      if (current.shop !== "custom" || currentMetadata?.url !== metadata.url) return {};
+      saved = true;
+      return {itchListing:{...currentMetadata,screenshots:refreshed.screenshots}};
+    });
+    if (!updated || !saved) return {ok:false as const,message:"The library game changed. Try again."};
+    return {ok:true as const,message:"Updated " + refreshed.screenshots.length + " screenshots.",title:updated.title,count:refreshed.screenshots.length};
   }
 
   /** Read only the public game resource from the page the user explicitly opened. */

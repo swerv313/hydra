@@ -27,7 +27,9 @@ test("ambiguous or restricted choices remain manual, as do different listings", 
   const {directDownloadScript} = await import("../../../../main/services/itch-butler/listing-page-actions.ts");
   for (const [body,page,outcome] of [
     [row()+row("Puzzle2.zip"),url,"choose"],
-    [row("Puzzle.exe"),url,"unavailable"],
+    [row("Puzzle.exe"),url,"unsupported"],
+    [row()+row("Puzzle.exe"),url,"choose"],
+    [row("Windows build")+row("Windows alternative"),url,"choose"],
     [row("Puzzle.zip","macOS"),url,"unavailable"],
     [row("Puzzle-demo.zip"),url,"unavailable"],
     [row("Puzzle.zip","Windows",'<span class="price">$5</span>'),url,"unavailable"],
@@ -46,4 +48,20 @@ test("screenshot reader takes visible screenshot URLs from the official image ho
   const f = fixture('<div class="screenshot_list"><a href="https://img.itch.zone/full.png"><img src="https://img.itch.zone/thumb.png"></a><img data-src="https://img.itch.zone/second.png"><img src="https://example.test/no.png"><img hidden src="https://img.itch.zone/hidden.png"></div>');
   try {assert.deepEqual(Array.from(f.win.eval(screenshotScript)),["https://img.itch.zone/full.png","https://img.itch.zone/second.png"]);}
   finally {f.close();}
+});
+
+test("creator display names need not expose archive extensions", async () => {
+  const {directDownloadScript} = await import("../../../../main/services/itch-butler/listing-page-actions.ts");
+  const f = fixture(row("Windows build")+row("Linux build","Linux"));
+  try {assert.equal(f.win.eval(directDownloadScript(url)),"clicked");assert.equal(f.clicks(),1);}
+  finally {f.close();}
+});
+test("verify actual download filename and archive size before automatic installation", async () => {
+  const {automaticZipRejection} = await import("../../../../main/services/itch-butler/listing-page-actions.ts");
+  assert.equal(automaticZipRejection("Puzzle.ZIP",500),undefined);
+  assert.equal(automaticZipRejection("Puzzle.zip",0),undefined);
+  assert.equal(automaticZipRejection("Puzzle.zip",10*1024**3),undefined);
+  assert.match(automaticZipRejection("Puzzle.zip",10*1024**3+1),/10 GiB/);
+  assert.match(automaticZipRejection("Puzzle.7z",500),/not a ZIP/);
+  assert.match(automaticZipRejection("Puzzle",500),/not a ZIP/);
 });

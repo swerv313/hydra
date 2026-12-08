@@ -187,6 +187,7 @@ declare global {
   };
 
   interface Electron {
+    refreshInstalledItchScreenshots: (objectId: string) => Promise<{ok:true;message:string;title:string;count:number} | {ok:false;message:string}>;
     hasManagedItchZip: (objectId: string) => Promise<boolean>;
     uninstallItchZip: (objectId: string) => Promise<{ ok: boolean; message: string }>;
     installDownloadedItchZip: (id?: string) => Promise<{ ok: true; message: string; objectId: string; title: string } | { ok: false; message: string }>;

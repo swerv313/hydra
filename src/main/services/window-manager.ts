@@ -139,7 +139,7 @@ export class WindowManager {
         return result;
       }
       phase("registering");
-      const game = await addCustomGameToLibrary(task.cover || task.title !== "" ? task.title.replace(/\.zip$/i,"") : result.title,result.executablePath,"","","");
+      const game = await addCustomGameToLibrary(task.title.replace(/\.zip$/i,"").trim() || result.title,result.executablePath,"","","");
       this.completedItchZip = undefined;
       this.itchDownloadMessage = "Game installed and ready to play.";
       this.itchDownloads.setPhase(task.id,"installed",this.itchDownloadMessage,{zipReady:false,title:game.title,objectId:game.objectId});
@@ -173,6 +173,7 @@ export class WindowManager {
     return { ok: true, message: this.itchDownloadMessage };
   }
   public static cancelEmbeddedItchDownload() {
+    this.itchDownloadListing = undefined;
     this.autoZipInstall.reset();
     this.itchDownloadUntil = 0;
     if (this.itchDownload) this.itchDownload.cancel();
@@ -373,6 +374,7 @@ export class WindowManager {
       return;
     }
     this.browserHiddenForDownload = false;
+    this.itchDownloadListing = undefined;
     this.autoZipInstall.reset();
     this.itchDownloadUntil = 0;
     if (this.itchDownload) {

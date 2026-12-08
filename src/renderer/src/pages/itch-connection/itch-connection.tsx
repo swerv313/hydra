@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import "./itch-connection.css";
 import { ItchDiscovery } from "./itch-discovery";
+import { readDownloadPreferences, saveDownloadPreferences, type DownloadPreferences, type DownloadPlatform } from "./download-preferences";
 
 type OwnedGame = { id: number; title: string; installed: boolean; cover?: string };
 type Details = { id: number; title: string; description: string; developer: string; cover?: string; url?: string; platforms: string[]; classification: string };
@@ -15,6 +16,13 @@ export function ItchConnection() {
   const location = useLocation();
   const cataloguePage = location.pathname === "/itch-catalogue";
   const reopenListing = (location.state as { reopenListing?: unknown } | null)?.reopenListing;
+  const [downloadPreferences,setDownloadPreferences] = useState(readDownloadPreferences);
+  const [preferencesMessage,setPreferencesMessage] = useState("");
+  function changeDownloadPreferences(patch: Partial<DownloadPreferences>) {
+    const next = {...downloadPreferences,...patch};
+    setDownloadPreferences(next);
+    setPreferencesMessage(saveDownloadPreferences(next) ? "Download preferences saved." : "Could not save preferences. Storage is unavailable.");
+  }
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "installed" | "not-installed">("all");
   const [sort, setSort] = useState<"recent" | "az" | "za">("recent");
@@ -206,6 +214,18 @@ export function ItchConnection() {
         <button type="button" className="hydra-custom-button" onClick={() => navigate("/itch-catalogue")}>Browse catalogue</button>
       </header>
       <div className="itch-connection__library">
+      <section className="itch-connection__panel" aria-label="Download preferences">
+        <h2>Download preferences</h2>
+        <div className="itch-connection__filters">
+          <label>Preferred download platform <select aria-label="Preferred download platform" value={downloadPreferences.platform} onChange={event=>changeDownloadPreferences({platform:event.target.value as DownloadPlatform})}>
+            <option value="windows">Windows PC (ZIP, install)</option><option value="android">Android (APK, save only)</option><option value="macos">macOS (ZIP/DMG, save only)</option><option value="linux">Linux (archive/AppImage, save only)</option>
+          </select></label>
+        </div>
+        <label><input type="checkbox" checked={downloadPreferences.background} onChange={event=>changeDownloadPreferences({background:event.target.checked})}/> Start eligible downloads in the background</label>
+        <label><input type="checkbox" checked={downloadPreferences.preferLatest} onChange={event=>changeDownloadPreferences({preferLatest:event.target.checked})}/> Prefer the highest clearly identified stable version</label>
+        <p>Hydra selects only the chosen platform. If versions or file choices are ambiguous, or itch.io requires payment, claim or sign-in, continue on the official page. Non-Windows files are saved, not installed or launched.</p>
+        {preferencesMessage && <p role="status">{preferencesMessage}</p>}
+      </section>
       <section className="itch-connection__panel" aria-label="Account and connection">
         <div className="itch-connection__row">
           <div>

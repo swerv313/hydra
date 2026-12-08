@@ -4,7 +4,7 @@ export type BrowserDownloadPhase = "downloading" | "interrupted" | "downloaded" 
 export type BrowserDownload = {
   id: string; title: string; phase: BrowserDownloadPhase; message: string;
   received: number; total: number; bps: number; eta: number | null;
-  zipReady: boolean; objectId?: string; cover?: string;
+  zipReady: boolean; objectId?: string; cover?: string; listingUrl?: string;
 };
 
 const count = (value: number) => Number.isFinite(value) ? Math.max(0,value) : 0;
@@ -14,9 +14,9 @@ export class BrowserDownloadState {
   private sample: { time: number; received: number } | undefined;
   get current() { return this.entries[0]; }
   get snapshot() { return this.entries.map(entry => ({...entry})); }
-  begin(title: string, total: number, time = Date.now(), cover?: string) {
+  begin(title: string, total: number, time = Date.now(), cover?: string, listingUrl?: string) {
     if (this.current) this.current.zipReady = false;
-    this.entries.unshift({id:randomUUID(),title:title.trim().slice(0,200) || "itch.io download",phase:"downloading",message:"Choose where to save the download.",received:0,total:count(total),bps:0,eta:null,zipReady:false,cover});
+    this.entries.unshift({id:randomUUID(),title:title.trim().slice(0,200) || "itch.io download",phase:"downloading",message:"Choose where to save the download.",received:0,total:count(total),bps:0,eta:null,zipReady:false,cover,listingUrl});
     this.entries.length = Math.min(this.entries.length,20);
     this.sample = {time,received:0};
     return this.current!.id;

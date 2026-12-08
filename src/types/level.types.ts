@@ -48,8 +48,22 @@ export interface LibraryCatalogueMetadata {
   availableShops?: GameShop[];
 }
 
+/** Public catalogue snapshot for locally installed itch.io ZIP games. */
+export interface ItchListingMetadata {
+  url: string;
+  title: string;
+  creator: string;
+  description: string;
+  genre: string;
+  tags: string[];
+  platforms: string[];
+  cover?: string;
+  screenshots: string[];
+}
+
 export interface Game extends LibraryCatalogueMetadata {
   title: string;
+  itchListing?: ItchListingMetadata;
   iconUrl: string | null;
   libraryHeroImageUrl: string | null;
   logoImageUrl: string | null;

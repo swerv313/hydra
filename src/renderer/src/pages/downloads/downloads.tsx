@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BinaryNotFoundModal } from "../shared-modals/binary-not-found-modal";
 import "./downloads.scss";
 import { ItchDownloads, isItchDownloadVisible, useItchDownloadState } from "./itch-downloads";
+import { ItchBrowserDownloads, useItchBrowserDownloads } from "./itch-browser-downloads";
 import { DeleteGameModal } from "./delete-game-modal";
 import { DownloadGroup } from "./download-group";
 import { Ps4PkgJobGroup } from "./ps4-pkg-job-group";
@@ -27,6 +28,7 @@ import { ArrowDownIcon } from "@primer/octicons-react";
 
 export default function Downloads() {
   const itchState = useItchDownloadState();
+  const browserDownloads = useItchBrowserDownloads();
   const { downloadLibrary: library, updateLibrary } = useLibrary();
   const { layoutState } = useDownloadLayout();
   const extraction = useAppSelector((state) => state.download.extraction);
@@ -246,9 +248,10 @@ export default function Downloads() {
         deleteGame={handleDeleteGame}
       />
 
-      {hasItemsInLibrary || isItchDownloadVisible(itchState) ? (
+      {hasItemsInLibrary || isItchDownloadVisible(itchState) || browserDownloads.length > 0 ? (
         <section className="downloads__container">
           <div className="downloads__groups">
+            <ItchBrowserDownloads jobs={browserDownloads} runningGameIds={runningGameIds} />
             <ItchDownloads state={itchState} />
             <Ps4PkgJobGroup />
             {downloadGroups.map((group) => (

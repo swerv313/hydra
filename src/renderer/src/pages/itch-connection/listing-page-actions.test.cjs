@@ -130,3 +130,34 @@ test("language preference applies before stable version comparison, not instead 
   try {assert.equal(f.win.eval(directDownloadScript(url,"windows",true,"original")),"clicked");assert.equal(selected,"Puzzle-v1.10.zip");}
   finally {f.close();}
 });
+
+test("original upload wins over plural or truncated translation labels with separate version metadata", async () => {
+  const {directDownloadScript} = await import("../../../../main/services/itch-butler/listing-page-actions.ts");
+  const normal="Puzzle - Win/Linux.zip";
+  const version='<span class="upload_version">Version 0.46.0</span>';
+  for(const translated of ["Puzzle - Win/Linux - Translations.zip","Puzzle - Win/Linux - Translati...","Puzzle - Win/Linux - Translation…"]){
+    const f=fixture(row(normal,"Windows",version)+row(translated,"Windows",version));
+    let selected;
+    f.win.document.addEventListener("click",event=>{selected=event.target.closest(".upload")?.querySelector(".name").textContent;});
+    try {assert.equal(f.win.eval(directDownloadScript(url,"windows",true,"original")),"clicked");assert.equal(selected,normal);assert.equal(f.clicks(),1);}
+    finally {f.close();}
+  }
+});
+test("separate upload version metadata can rank otherwise identical release names", async () => {
+  const {directDownloadScript} = await import("../../../../main/services/itch-butler/listing-page-actions.ts");
+  const old='<span class="upload_version">Version 0.9.0</span>';
+  const newer='<span class="upload_version">Version 0.10.0</span>';
+  const f=fixture(row("Puzzle - Win/Linux.zip","Windows",old)+row("Puzzle - Win/Linux.zip","Windows",newer));
+  let selected;
+  f.win.document.addEventListener("click",event=>{selected=event.target.closest(".upload")?.querySelector(".upload_version").textContent;});
+  try {assert.equal(f.win.eval(directDownloadScript(url,"windows",true,"original")),"clicked");assert.equal(selected,"Version 0.10.0");}
+  finally {f.close();}
+});
+test("equal displayed versions or disagreement with filename version stay manual", async () => {
+  const {directDownloadScript} = await import("../../../../main/services/itch-butler/listing-page-actions.ts");
+  for(const body of [row("Puzzle.zip","Windows","<span>Version 1.0</span>")+row("Puzzle.zip","Windows","<span>Version 1.0</span>"),row("Puzzle-v1.0.zip","Windows","<span>Version 2.0</span>")+row("Puzzle-v2.0.zip","Windows","<span>Version 2.0</span>")]){
+    const f=fixture(body);
+    try {assert.equal(f.win.eval(directDownloadScript(url,"windows",true,"original")),"choose");assert.equal(f.clicks(),0);}
+    finally {f.close();}
+  }
+});

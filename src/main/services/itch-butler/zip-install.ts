@@ -22,6 +22,8 @@ using System.Runtime.InteropServices;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Diagnostics;
+using System.Threading;
 
 // Windows PowerShell's older ZIP reader can report the 32-bit sentinel
 // instead of a valid ZIP64 length. Recover only that case, by reading the
@@ -61,6 +63,71 @@ public static class HydraZip64Recovery {
     // are not repaired, even if their checksum happens to match.
     if (size < 4294967295L || (crc ^ 0xffffffffU) != expected) return -1;
     return size;
+  }
+}
+// The bundled 7-Zip CLI streams only the explicitly selected file to stdout.
+ // It never extracts paths itself. Hydra still creates every destination file.
+public static class HydraZip7z {
+  private static string Quote(string text) {
+    var result = new System.Text.StringBuilder("\"");
+    int slashes = 0;
+    foreach (char c in text) {
+      if (c == '\\') { slashes++; continue; }
+      if (c == '"') result.Append('\\', slashes * 2 + 1);
+      else result.Append('\\', slashes);
+      result.Append(c);
+      slashes = 0;
+    }
+    result.Append('\\', slashes * 2);
+    return result.Append('"').ToString();
+  }
+  public static long StreamEntry(string archive, string name, string target, long cap, long remaining, long reserve, string root) {
+    string executable = Environment.GetEnvironmentVariable("HYDRA_ZIP_7Z");
+    if (String.IsNullOrEmpty(executable) || !Path.IsPathRooted(executable) || !File.Exists(executable)) return -3;
+    // Names were checked by the archive path preflight; -i! is a literal
+    // inclusion with wildcard matching and recursion disabled.
+    var info = new ProcessStartInfo(executable);
+    info.Arguments = "x -tzip -so -spd -ssc -r- -bso0 -bsp0 -bse2 " + Quote("-i!" + name.Replace('/', '\\')) + " -- " + Quote(archive);
+    info.UseShellExecute = false;
+    info.CreateNoWindow = true;
+    info.WorkingDirectory = Path.GetDirectoryName(executable);
+    info.RedirectStandardOutput = true;
+    info.RedirectStandardError = true;
+    info.RedirectStandardInput = true;
+    using (var child = new Process()) {
+      child.StartInfo = info;
+      child.ErrorDataReceived += delegate { };
+      if (!child.Start()) return -3;
+      child.BeginErrorReadLine();
+      child.StandardInput.Close();
+      try {
+        using (var watchdog = new Timer(delegate(object state) { try { if (!child.HasExited) child.Kill(); } catch {} }, null, 7200000, Timeout.Infinite))
+        using (Stream output = target == null ? Stream.Null : new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+          long size = 0;
+          long nextCheck = 0;
+          byte[] buffer = new byte[1024 * 1024];
+          Stream input = child.StandardOutput.BaseStream;
+          int read;
+          while ((read = input.Read(buffer, 0, buffer.Length)) > 0) {
+            if (read > cap - size) return -2;
+            if (target != null && size >= nextCheck) {
+              ulong available, capacity, free;
+              if (!HydraZipDisk.GetDiskFreeSpaceEx(root, out available, out capacity, out free)) return -4;
+              if (available < (ulong)(remaining - size + reserve)) return -5;
+              nextCheck = size + 256L * 1024 * 1024;
+            }
+            output.Write(buffer, 0, read);
+            size += read;
+          }
+          child.WaitForExit();
+          // Treat warnings as failures too: 7-Zip checks the selected entry's CRC.
+          return child.ExitCode == 0 ? size : -1;
+        }
+      } finally {
+        if (!child.HasExited) { try { child.Kill(); } catch {} }
+        child.WaitForExit();
+      }
+    }
   }
 }
 public static class HydraZipDisk {
@@ -114,10 +181,18 @@ try {
     if ($directory -and $entry.Length -ne 0) { throw 'Invalid directory entry' }
     [long]$entryLength = $entry.Length
     if ($entryLength -lt 0) { throw 'Invalid archive length' }
+    $use7z = $false
     if (!$directory -and $entryLength -eq 4294967295L) {
       [long]$recovered = [HydraZip64Recovery]::Measure($entry,($limit - $declared))
       if ($recovered -eq -2) { throw 'HYDRA_EXPANSION_LIMIT' }
-      if ($recovered -lt 0) { throw 'HYDRA_ZIP64_INTEGRITY' }
+      if ($recovered -lt 0) {
+        # Use a second, independent decoder when Windows cannot read/verify ZIP64.
+        # A successful 7-Zip stream must be at least the sentinel size.
+        $recovered = [HydraZip7z]::StreamEntry($env:HYDRA_ZIP_SOURCE,$name,$null,($limit - $declared),0,0,$prefix)
+        if ($recovered -eq -2) { throw 'HYDRA_EXPANSION_LIMIT' }
+        if ($recovered -lt 4294967295L) { throw 'HYDRA_ZIP64_INTEGRITY' }
+        $use7z = $true
+      }
       $entryLength = $recovered
     }
     if ($entryLength -gt ($limit - $declared)) {
@@ -125,7 +200,7 @@ try {
       throw 'HYDRA_EXPANSION_LIMIT'
     }
     $declared = [long]($declared + $entryLength)
-    $plan.Add([PSCustomObject]@{ Entry=$entry; Target=$target; Directory=$directory; Length=$entryLength })
+    $plan.Add([PSCustomObject]@{ Entry=$entry; Target=$target; Directory=$directory; Length=$entryLength; Use7z=$use7z; Name=$name })
   }
   # Entire archive and destination capacity checked before creating any extracted files.
   Assert-FreeSpace ($declared + $reserve)
@@ -134,6 +209,14 @@ try {
     $target = $item.Target
     if ($item.Directory) { [void][IO.Directory]::CreateDirectory($target); continue }
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+    if ($item.Use7z) {
+      [long]$written = [HydraZip7z]::StreamEntry($env:HYDRA_ZIP_SOURCE,$item.Name,$target,$item.Length,($declared - $total),$reserve,$prefix)
+      if ($written -eq -4) { throw 'HYDRA_DISK_CHECK_FAILED' }
+      if ($written -eq -5) { throw 'HYDRA_DISK_FULL' }
+      if ($written -ne $item.Length) { throw 'HYDRA_ZIP64_INTEGRITY' }
+      $total = [long]($total + $written)
+      continue
+    }
     $inputStream = $entry.Open()
     try {
       $outputStream = [IO.File]::Open($target,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
@@ -212,7 +295,7 @@ const extractionErrors: Record<number,string> = {
   25:"ZIP exceeds the 100 GiB expanded-size limit.",
   37:"ZIP exceeds the 50 GiB compressed archive limit.",
   38:"ZIP has invalid length metadata. The archive may be corrupt or incompatible with the Windows extractor.",
-  39:"ZIP64 length recovery could not verify the full entry and its checksum. The original archive was kept; try verifying it with a current archive utility.",
+  39:"Neither the Windows ZIP reader nor the bundled 7-Zip fallback could verify the full ZIP64 entry. The original archive was kept.",
   26:"ZIP contains a path that is too long for the Windows extractor. Try a shorter installation folder. Archive paths over 240 characters remain unsupported.",
   27:"ZIP contains a prohibited path or filename. The archive cannot be extracted safely.",
   28:"ZIP contains a symbolic link, reparse point or special file. Extraction refused.",
@@ -245,10 +328,11 @@ async function extractZip(source: string, destination: string) {
   const root = process.env.SystemRoot;
   if (!root || !isAbsolute(root)) throw new Error("Windows PowerShell unavailable");
   const powershell = join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const sevenZip = app.isPackaged ? join(process.resourcesPath,"7z.exe") : join(app.getAppPath(),"binaries","7z.exe");
   await new Promise<void>((resolvePromise, reject) => {
     const child = spawn(powershell, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(EXTRACT, "utf16le").toString("base64")], {
       shell: false, windowsHide: true, stdio: ["ignore","pipe","ignore"],
-      env: { ...process.env, HYDRA_ZIP_SOURCE: source, HYDRA_ZIP_DEST: destination, HYDRA_ZIP_MAX_ARCHIVE: String(MAX_ZIP_ARCHIVE_BYTES), HYDRA_ZIP_MAX_EXPANDED: String(MAX_ZIP_EXPANDED_BYTES) },
+      env: { ...process.env, HYDRA_ZIP_SOURCE: source, HYDRA_ZIP_DEST: destination, HYDRA_ZIP_7Z: sevenZip, HYDRA_ZIP_MAX_ARCHIVE: String(MAX_ZIP_ARCHIVE_BYTES), HYDRA_ZIP_MAX_EXPANDED: String(MAX_ZIP_EXPANDED_BYTES) },
     });
     let diagnostic = "";
     child.stdout?.on("data",(chunk: Buffer)=>{ if (diagnostic.length < 4096) diagnostic += chunk.toString("utf8").slice(0,4096-diagnostic.length); });

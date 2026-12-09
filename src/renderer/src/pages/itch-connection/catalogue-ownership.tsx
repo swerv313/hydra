@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { useLibrary } from "@renderer/hooks";
 import { buildGameDetailsPath } from "@renderer/helpers";
 import { useItchBrowserDownloads } from "../downloads/itch-browser-downloads";
-import { catalogueInstallState } from "./catalogue-install-state";
+import { catalogueInstallState, canRequestCatalogueInstall } from "./catalogue-install-state";
 
 type Operation = { busy: boolean; phase: string; progress: number; bps: number; eta: number; cancellable: boolean };
 type Props = {
@@ -48,12 +48,12 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
   const [working, setWorking] = useState(false);
   const locked = useRef(false);
   const disabled = starting || working || importing || accountBusy || operation.busy || installState.busy;
-  const primaryDisabled = starting || working || importing || operation.busy || (installState.busy && installState.kind !== "downloading" && installState.kind !== "installing" && installState.kind !== "play");
+  const primaryDisabled = starting || working || importing || operation.busy || !canRequestCatalogueInstall(installState,preferences.background);
   const [advanced,setAdvanced] = useState(false);
-  const primaryLabel = starting ? "Preparing download…" : installState.kind === "downloading" ? "Downloading…" : installState.kind === "installing" || importing ? "Installing…" : installState.kind === "ready" ? "Install downloaded archive" : installState.kind === "play" || game?.installed ? "Play" : preferences.platform==="windows" ? "Install" : "Download";
+  const primaryLabel = starting ? "Preparing download…" : installState.kind === "queued" ? "Queued · View downloads" : installState.kind === "downloading" ? "Downloading…" : installState.kind === "installing" || importing ? "Installing…" : installState.kind === "ready" ? "Install downloaded archive" : installState.kind === "play" || game?.installed ? "Play" : preferences.background && installState.queueBusy ? "Add to download queue" : preferences.platform==="windows" ? "Install" : "Download";
   async function primaryAction() {
     if (locked.current || primaryDisabled) return;
-    if (installState.kind === "downloading" || installState.kind === "installing") { navigate("/downloads"); return; }
+    if (installState.kind === "queued" || installState.kind === "downloading" || installState.kind === "installing") { navigate("/downloads"); return; }
     if (installState.kind === "ready" && installState.job) {
       locked.current = true; setImporting(true); setMessage("");
       try {
@@ -126,6 +126,7 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
     </div>
     {installState.job && <p role="status">{installState.job.message}</p>}
     {installState.kind === "install" && !game?.installed && <p>Preferred platform: {preferences.platform}. {preferences.background ? "Eligible downloads start without opening the browser." : "Hydra opens the official listing."} {preferences.platform==="windows" ? "Windows ZIP, RAR and 7z archives can be installed automatically." : "Files are saved for use on the selected platform."}</p>}
+    {installState.kind === "install" && installState.queueBusy && <p role="status">{!preferences.background ? "Enable background downloads in itch.io Connection to queue another game." : installState.queueFull ? "The queue is full. Cancel a waiting game or wait for the next download to start." : "This game can be queued without interrupting the current download. It will start after the current installation finishes."}</p>}
     {installState.kind === "ready" && <p>The archive is ready. Confirm installation to continue.</p>}
     {installState.kind === "play" && <span className="itch-connection__tag is-installed">Installed</span>}
     {advanced && <>

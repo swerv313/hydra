@@ -5,6 +5,8 @@ type Job = {id:string;phase:string;listingUrl?:string;zipReady:boolean};
 
 export const activeDownload = (job: Job) => ["downloading","interrupted","confirming","extracting","detecting","registering"].includes(job.phase);
 
+export const waitingDownload = (job: Job) => job.phase === "queued" || job.phase === "starting";
+
 export function installedCatalogueGame<T extends LocalGame>(games: readonly T[], url: string) {
   const identity = canonicalGameUrl(url);
   if (!identity) return undefined;
@@ -14,10 +16,19 @@ export function installedCatalogueGame<T extends LocalGame>(games: readonly T[],
 export function catalogueInstallState<T extends LocalGame,J extends Job>(games: readonly T[], jobs: readonly J[], url: string) {
   const game = installedCatalogueGame(games,url);
   const identity = canonicalGameUrl(url);
-  const job = identity ? jobs.find(job=>job.listingUrl && canonicalGameUrl(job.listingUrl)===identity && (activeDownload(job)||job.zipReady)) : undefined;
+  const job = identity ? jobs.find(job=>job.listingUrl && canonicalGameUrl(job.listingUrl)===identity && (activeDownload(job)||waitingDownload(job)||job.zipReady)) : undefined;
   const busy = jobs.some(activeDownload);
-  if (job && activeDownload(job)) return {kind:["downloading","interrupted"].includes(job.phase) ? "downloading" as const : "installing" as const,game,job,busy};
-  if (game) return {kind:"play" as const,game,job,busy};
-  if (job?.zipReady) return {kind:"ready" as const,game,job,busy};
-  return {kind:"install" as const,game,job,busy};
+  const queueBusy = busy || jobs.some(job=>waitingDownload(job)||job.zipReady);
+  const queueFull = jobs.filter(waitingDownload).length >= 5;
+  if (job && waitingDownload(job)) return {kind:"queued" as const,game,job,busy,queueBusy,queueFull};
+  if (job && activeDownload(job)) return {kind:["downloading","interrupted"].includes(job.phase) ? "downloading" as const : "installing" as const,game,job,busy,queueBusy,queueFull};
+  if (game) return {kind:"play" as const,game,job,busy,queueBusy,queueFull};
+  if (job?.zipReady) return {kind:"ready" as const,game,job,busy,queueBusy,queueFull};
+  return {kind:"install" as const,game,job,busy,queueBusy,queueFull};
+}
+
+export function canRequestCatalogueInstall(state: {kind:string;busy:boolean;queueBusy:boolean;queueFull:boolean}, background:boolean) {
+  if (state.kind === "ready") return !state.busy;
+  if (state.kind !== "install") return true;
+  return background ? !state.queueFull : !state.queueBusy;
 }

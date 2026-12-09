@@ -40,10 +40,10 @@ function historyEntry(value: unknown, restore: boolean): BrowserDownload | undef
   if (restore && livePhases.some(value=>value===phase)) {
     message = phase === "downloading" || phase === "interrupted"
       ? "Download interrupted by Hydra closing. Start a new download from the catalogue."
-      : "Installation interrupted by Hydra closing. If you kept the ZIP, select it again with Install downloaded ZIP in the catalogue.";
+      : "Installation interrupted by Hydra closing. If you kept the archive, select it again with Install downloaded archive in the catalogue.";
     phase = "failed";
   } else if (restore && (phase === "downloaded" || phase === "failed") && data.zipReady === true) {
-    message = (message ? message+" " : "") + "To install the saved ZIP after restarting, select it again under Installation options in the catalogue.";
+    message = (message ? message+" " : "") + "To install the saved archive after restarting, select it again under Installation options in the catalogue.";
   }
   return {
     id:data.id,title:cleanText(data.title,200)||"itch.io download",phase,

@@ -1,4 +1,5 @@
 import { app, dialog } from "electron";
+import { extractSevenZip } from "./sevenzip-install";
 import { recordZipInstallation } from "./zip-uninstall";
 import { scanZipExecutables, isGameExecutableCandidate } from "./zip-executable";
 import { readInstallParent, rememberInstallParent, validateInstallParent } from "./zip-install-preferences";
@@ -7,7 +8,7 @@ import { MAX_ZIP_ARCHIVE_BYTES, MAX_ZIP_ARCHIVE_GIB, MAX_ZIP_EXPANDED_BYTES, ZIP
 import { lstat, mkdtemp, realpath, rm } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-// Windows ZIP-only installer. The fixed script never evaluates archive names as code.
+// Windows archive installer; ZIP retains its tested dedicated extractor. The fixed script never evaluates archive names as code.
 // It creates regular files only, rejects unsafe paths and enforces expansion limits.
 const EXTRACT = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -355,26 +356,26 @@ async function extractZip(source: string, destination: string) {
 
 let busy = false;
 export async function prepareItchZip(downloadedPath?: string, onPhase?: (phase: "confirming" | "extracting" | "detecting" | "registering") => void) {
-  if (process.platform !== "win32") return { ok: false as const, message: "This ZIP installer currently supports Windows only." };
-  if (busy) return { ok: false as const, message: "Another ZIP installation is running." };
+  if (process.platform !== "win32") return { ok: false as const, message: "This archive installer currently supports Windows only." };
+  if (busy) return { ok: false as const, message: "Another archive installation is running." };
   busy = true;
   let destination: string | undefined;
   let keep = false;
   try {
     let source = downloadedPath;
     if (!source) {
-      const selection = await dialog.showOpenDialog({ title: "Select a downloaded itch.io ZIP game", properties: ["openFile"], filters: [{ name: "ZIP archive", extensions: ["zip"] }] });
+      const selection = await dialog.showOpenDialog({ title: "Select a downloaded itch.io game archive", properties: ["openFile"], filters: [{ name: "Game archive (ZIP, RAR, 7z)", extensions: ["zip","rar","7z"] }] });
       if (selection.canceled || selection.filePaths.length !== 1) return { ok: false as const, message: "Installation cancelled." };
       source = selection.filePaths[0];
     }
     const info = await lstat(source);
-    if (!info.isFile() || info.isSymbolicLink() || extname(source).toLowerCase() !== ".zip" || info.size <= 0 || info.size > MAX_ZIP_ARCHIVE_BYTES) return { ok: false as const, message: "Choose a regular ZIP archive up to " + MAX_ZIP_ARCHIVE_GIB + " GiB." };
+    if (!info.isFile() || info.isSymbolicLink() || ![".zip",".rar",".7z"].includes(extname(source).toLowerCase()) || info.size <= 0 || info.size > MAX_ZIP_ARCHIVE_BYTES) return { ok: false as const, message: "Choose a regular ZIP, RAR or 7z archive up to " + MAX_ZIP_ARCHIVE_GIB + " GiB." };
     onPhase?.("confirming");
     const preferenceFile = join(app.getPath("userData"), "itch-zip-install-preference.json");
     let parent = await readInstallParent(preferenceFile);
     const detail = basename(source) + " (" + (info.size / 1024 ** 3).toFixed(2) + " GiB compressed)\nHydra will verify the expanded size and free disk space before extraction.\nOnly install files from creators you trust. Hydra will not run any executable automatically.";
     if (parent) {
-      const saved = await dialog.showMessageBox({ type:"question", title:"Install itch.io ZIP", message:"Extract to your saved installation location?", detail:parent + "\n\n" + detail, buttons:["Cancel","Extract here","Change folder"],defaultId:1,cancelId:0,noLink:true });
+      const saved = await dialog.showMessageBox({ type:"question", title:"Install itch.io archive", message:"Extract to your saved installation location?", detail:parent + "\n\n" + detail, buttons:["Cancel","Extract here","Change folder"],defaultId:1,cancelId:0,noLink:true });
       if (saved.response === 0) return {ok:false as const,message:"Installation cancelled."};
       if (saved.response !== 1) parent = undefined;
     }
@@ -382,7 +383,7 @@ export async function prepareItchZip(downloadedPath?: string, onPhase?: (phase: 
       const choice = await dialog.showOpenDialog({ title: "Choose the parent folder for a new game installation", properties: ["openDirectory", "createDirectory"] });
       if (choice.canceled || choice.filePaths.length !== 1) return { ok: false as const, message: "Installation cancelled." };
       parent = await realpath(choice.filePaths[0]);
-      const confirmation = await dialog.showMessageBox({ type: "question", title: "Install itch.io ZIP", message: "Extract this archive into a new game folder?", detail:parent + "\n\n" + detail, buttons: ["Cancel", "Extract"], defaultId: 0, cancelId: 0, noLink: true });
+      const confirmation = await dialog.showMessageBox({ type: "question", title: "Install itch.io archive", message: "Extract this archive into a new game folder?", detail:parent + "\n\n" + detail, buttons: ["Cancel", "Extract"], defaultId: 0, cancelId: 0, noLink: true });
       if (confirmation.response !== 1) return { ok: false as const, message: "Installation cancelled." };
     }
     const verifiedParent = await validateInstallParent(parent);
@@ -391,7 +392,20 @@ export async function prepareItchZip(downloadedPath?: string, onPhase?: (phase: 
     const slug = basename(source, extname(source)).replace(/[^a-z0-9-]+/gi, "-").slice(0, 20) || "game";
     destination = await mkdtemp(join(parent, "itch-" + slug + "-"));
     onPhase?.("extracting");
-    await extractZip(await realpath(source), destination);
+    const canonicalSource = await realpath(source);
+    const extension = extname(source).toLowerCase();
+    if (extension === ".zip") await extractZip(canonicalSource,destination);
+    else {
+      const sevenZip = app.isPackaged ? join(process.resourcesPath,"7z.exe") : join(app.getAppPath(),"binaries","7z.exe");
+      try {
+        await extractSevenZip(sevenZip,canonicalSource,destination,extension===".rar"?"rar":"7z",MAX_ZIP_ARCHIVE_BYTES,MAX_ZIP_EXPANDED_BYTES,ZIP_EXTRACTION_TIMEOUT_MS);
+      } catch(error) {
+        // Only our fixed validation errors may be shown. Native errors can
+        // contain local paths; do not forward raw process output.
+        const message = error instanceof Error && /^(Archive |7-Zip |Not enough free disk space|Bundled 7-Zip|Multi-part|Password-protected|Could not write extracted file)/.test(error.message) ? error.message : "Could not extract the archive. Check its integrity, free space and permissions.";
+        throw new ZipExtractionError(message);
+      }
+    }
     onPhase?.("detecting");
     const detected = await scanZipExecutables(destination);
     let selectedPath: string | undefined;
@@ -427,7 +441,7 @@ export async function prepareItchZip(downloadedPath?: string, onPhase?: (phase: 
     await rememberInstallParent(preferenceFile, parent);
     return { ok: true as const, message: "Game extracted. Ready to register in Hydra.", executablePath: resolve(executable), title: basename(source, extname(source)).slice(0, 200) };
   } catch (error) {
-    const safe = error instanceof ZipExtractionError ? error.message : "Could not install this ZIP. Check available disk space, archive integrity and permissions.";
+    const safe = error instanceof ZipExtractionError ? error.message : "Could not install this archive. Check available disk space, archive integrity and permissions.";
     return {ok:false as const,message:safe};
   }
   finally { if (destination && !keep) await rm(destination, { recursive: true, force: true }).catch(() => {}); busy = false; }

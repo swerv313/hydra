@@ -48,12 +48,12 @@ export function EmbeddedBrowser() {
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const installZip = useCallback(async () => {
     if (installLock.current) return;
-    installLock.current = true; setInstalling(true); setMessage("Preparing ZIP installation…");
+    installLock.current = true; setInstalling(true); setMessage("Preparing archive installation…");
     try {
       const result = await window.electron.installDownloadedItchZip(state.itchDownloadJob?.id);
       if (!result.ok) { if (mounted.current) setMessage(result.message); return; }
       await updateLibrary();
-    } catch { if (mounted.current) setMessage("Could not install the ZIP. Check Downloads for details."); }
+    } catch { if (mounted.current) setMessage("Could not install the archive. Check Downloads for details."); }
     finally { installLock.current = false; if (mounted.current) setInstalling(false); }
   }, [state.itchDownloadJob?.id, updateLibrary]);
   useEffect(() => {
@@ -170,7 +170,7 @@ export function EmbeddedBrowser() {
         {typeof installedObjectId === "string" && <button className="hydra-custom-button" type="button" disabled={state.loading || state.downloadActive || readingListing || busy} onClick={()=>void refreshScreenshots()}>{readingListing ? "Reading listing…" : "Refresh game screenshots"}</button>}
         <button className="hydra-custom-button hydra-custom-button--secondary" type="button" disabled={state.loading || state.downloadActive || enabling || busy} onClick={()=>void enableDownload(false)}>{state.downloadArmed && !state.downloadAutoInstallArmed ? "Renew download permission" : "Enable game download"}</button>
         <button className="hydra-custom-button" type="button" disabled={state.loading || state.downloadActive || enabling || busy} onClick={()=>void enableDownload(true)}>{state.downloadAutoInstallArmed ? "Renew download & install" : "Enable download & install"}</button>
-        {state.downloadedZipReady && <button className="hydra-custom-button" type="button" disabled={busy || state.downloadActive} onClick={()=>void installZip()}>{busy ? "Installing ZIP…" : "Install downloaded ZIP"}</button>}
+        {state.downloadedZipReady && <button className="hydra-custom-button" type="button" disabled={busy || state.downloadActive} onClick={()=>void installZip()}>{busy ? "Installing archive…" : "Install downloaded archive"}</button>}
         <button className="hydra-custom-button hydra-custom-button--secondary" type="button" onClick={()=>navigate("/downloads")}>View downloads</button>
         {(state.downloadArmed || state.downloadActive) && <button className="hydra-custom-button hydra-custom-button--secondary" type="button" disabled={busy} onClick={()=>void window.electron.cancelItchBrowserDownload()}>Cancel download</button>}
       </div>}

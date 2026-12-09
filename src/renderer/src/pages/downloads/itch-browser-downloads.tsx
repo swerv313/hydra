@@ -60,6 +60,7 @@ export function ItchBrowserDownloads({jobs,runningGameIds}: {jobs: Job[];running
   if (!jobs.length) return null;
   return <section className="itch-downloads" aria-label="itch.io browser downloads">
     <div className="itch-downloads__header"><h2>itch.io game downloads</h2><Link className="hydra-custom-button hydra-custom-button--secondary" to="/itch-catalogue">Browse itch.io</Link></div>
+    <p>Recent itch.io downloads are saved across restarts (up to 20). Dismiss removes the history entry, not downloaded files or installed games.</p>
     {jobs.map(job=>{
       const game = library.find(game=>game.shop==="custom" && game.objectId===job.objectId && !game.isDeleted);
       const isRunning = !!game && runningGameIds?.has(game.id);
@@ -85,6 +86,7 @@ export function ItchBrowserDownloads({jobs,runningGameIds}: {jobs: Job[];running
               <button type="button" className="hydra-custom-button" disabled={working!==null||runningGameIds===null||!!isRunning} onClick={()=>void action(job.id,()=>window.electron.openGame("custom",game.objectId,game.executablePath!,game.launchOptions))}>{isRunning?"Running":"Play"}</button>
               <Link className="hydra-custom-button hydra-custom-button--secondary" to={buildGameDetailsPath(game)}>Game details</Link>
             </>}
+            {!active(job)&&!installing(job)&&!job.zipReady && job.phase!=="installed" && job.listingUrl && <Link className="hydra-custom-button hydra-custom-button--secondary" to="/itch-catalogue" state={{reopenListing:job.listingUrl}}>Find in catalogue</Link>}
             {!active(job)&&!installing(job)&&!job.zipReady && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={working!==null} onClick={()=>void action(job.id,()=>window.electron.dismissItchBrowserDownload(job.id))}>Dismiss</button>}
           </div>
         </div>

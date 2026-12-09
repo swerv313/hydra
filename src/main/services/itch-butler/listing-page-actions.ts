@@ -62,7 +62,7 @@ export function directDownloadScript(expectedUrl: string, platform: DownloadPlat
     };
     function languageOf(name) {
       const normalized = name.toLowerCase().replace(/[_-]+/g," ").replace(/\\s+/g," ").trim();
-      const translation = /(?:^|[^a-z])(?:translation|translated|localization|localisation|fan translation|language pack)(?:[^a-z]|$)/i.test(normalized);
+      const translation = /(?:^|[^a-z])(?:translations?|translated|locali[sz]ations?|fan translations?|language packs?)(?:[^a-z]|$)/i.test(normalized) || /(?:^|[^a-z])(?:translati|translatio|locali[sz]atio)(?:\\.{3}|…)(?:$|\\s)/i.test(normalized);
       const stem = normalized.replace(/\\.(?:zip|apk|dmg|tar\\.gz|tar\\.xz|tgz|appimage)$/i,"").trim();
       const matches = [];
       for (const [lang,words] of Object.entries(languageWords)) {
@@ -103,9 +103,17 @@ export function directDownloadScript(expectedUrl: string, platform: DownloadPlat
       const label = [filename, name?.textContent || ""].filter(Boolean).join(" ");
       const info = languageOf(filename.trim());
       const displayInfo = languageOf(name?.textContent?.trim() || filename.trim());
-      const patch = /(?:^|[^a-z])(?:translation patch|language pack|translation only|localization patch|localisation patch)(?:[^a-z]|$)/i.test(label.replace(/[_-]+/g," "));
+      const patch = /(?:^|[^a-z])(?:translations? patches|translations? patch|language packs?|translations? only|locali[sz]ation patches|locali[sz]ation patch)(?:[^a-z]|$)/i.test(label.replace(/[_-]+/g," "));
       if (patch) continue;
-      eligible.push({button, supported, name: filename.trim(), translated:info.translated||displayInfo.translated, languages:[...new Set([...info.languages,...displayInfo.languages])]});
+      // itch.io often displays "Version 0.46.0" separately from the upload name.
+      // Only use a unique, explicitly labelled version in a visible descendant.
+      const versions = new Set();
+      for (const part of [...row.querySelectorAll("*")].slice(0,200)) {
+        if (!visible(part) || part.contains(button) || part.contains(name)) continue;
+        const match = /^version\\s+(\\d{1,6}(?:\\.\\d{1,6}){0,3})$/i.exec(part.textContent.trim());
+        if (match) versions.add(match[1]);
+      }
+      eligible.push({button, supported, name: filename.trim(), translated:info.translated||displayInfo.translated, languages:[...new Set([...info.languages,...displayInfo.languages])], version:versions.size===1?[...versions][0]:null});
     }
     if (!eligible.length) return "unavailable";
     let candidates = eligible;
@@ -122,8 +130,13 @@ export function directDownloadScript(expectedUrl: string, platform: DownloadPlat
       // Only compare explicit version labels in the same filename family.
       const versioned = candidates.map(row=>{
         const match = /^(.*?)(?:^|[ _-])v(?:ersion)?\\s*(\\d{1,6}(?:\\.\\d{1,6}){0,3})(?!\\d|\\.\\d)([^\\d]*)$/i.exec(row.name);
-        if (!match || /(?:^|[^a-z])(?:alpha|beta|rc|preview|test|experimental|legacy)(?:[^a-z]|$)/i.test(row.name)) return null;
-        return {row,family:(match[1]+" "+match[3]).toLowerCase().replace(/[^a-z0-9]+/g," ").trim(),parts:match[2].split(".").map(Number)};
+        if (/(?:^|[^a-z])(?:alpha|beta|rc|preview|test|experimental|legacy)(?:[^a-z]|$)/i.test(row.name)) return null;
+        if (!match && !row.version) return null;
+        const version = row.version || match[2];
+        // If the two sources disagree, do not infer which upload is newer.
+        if (match && row.version && compare({parts:match[2].split(".").map(Number)},{parts:row.version.split(".").map(Number)})!==0) return null;
+        const family = match ? match[1]+" "+match[3] : row.name;
+        return {row,family:family.toLowerCase().replace(/[^a-z0-9]+/g," ").trim(),parts:version.split(".").map(Number)};
       });
       if (versioned.some(item=>!item) || versioned.some(item=>item.family!==versioned[0].family)) return "choose";
       function compare(a,b) {

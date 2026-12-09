@@ -65,7 +65,7 @@ export const managedZipTransfers = new Set<string>();
 let uninstalling = false;
 export const isZipUninstalling = () => uninstalling;
 export async function uninstallItchZip(objectId: unknown) {
-  if (uninstalling || managedZipTransfers.size) return {ok:false,message:"A ZIP transfer or uninstall is running. Try again when it finishes."};
+  if (uninstalling || managedZipTransfers.size) return {ok:false,message:"An archive transfer or uninstall is running. Try again when it finishes."};
   uninstalling = true;
   try {
     const game = await getCustomGame(objectId);
@@ -83,7 +83,7 @@ export async function uninstallItchZip(objectId: unknown) {
           other.executablePath && (inside(receipt.folder,other.executablePath) || samePath(receipt.folder,other.executablePath)))) throw new Error("Another library game uses this folder. No files were removed.");
     };
     await assertSafe();
-    const confirm = await dialog.showMessageBox({type:"warning",title:"Uninstall itch.io game",message:"Uninstall " + game.title + "?",detail:"Move only this installation folder to the Recycle Bin and remove its library entry:\n" + receipt.folder + "\n\nSaves stored in this folder will also be moved. Back up important saves first. The original ZIP is not removed.",buttons:["Cancel","Uninstall"],defaultId:0,cancelId:0,noLink:true});
+    const confirm = await dialog.showMessageBox({type:"warning",title:"Uninstall itch.io game",message:"Uninstall " + game.title + "?",detail:"Move only this installation folder to the Recycle Bin and remove its library entry:\n" + receipt.folder + "\n\nSaves stored in this folder will also be moved. Back up important saves first. The original archive is not removed.",buttons:["Cancel","Uninstall"],defaultId:0,cancelId:0,noLink:true});
     if (confirm.response !== 1) return {ok:false,message:"Uninstall cancelled."};
     await assertSafe();
     // Do not fall back to permanent recursive deletion if the Recycle Bin is unavailable.
@@ -91,7 +91,7 @@ export async function uninstallItchZip(objectId: unknown) {
     try {
       await removeLibraryGame("custom",game.objectId);
       await unlink(receiptPath(receipt.executable)).catch(()=>{});
-      return {ok:true,message:"Game uninstalled. Installation moved to the Recycle Bin; original ZIP kept."};
+      return {ok:true,message:"Game uninstalled. Installation moved to the Recycle Bin; original archive kept."};
     } catch { return {ok:false,message:"Files moved to the Recycle Bin, but the library entry could not be removed. Remove the entry manually."}; }
   } catch(error) {
     const safe = error instanceof Error && ["Close the game before uninstalling, and retry.","Installation folder changed. No files were removed.","Another library game uses this folder. No files were removed."].includes(error.message);

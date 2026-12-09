@@ -4,6 +4,8 @@ import { recordZipInstallation } from "./zip-uninstall";
 import { scanZipExecutables, isGameExecutableCandidate } from "./zip-executable";
 import { readInstallParent, rememberInstallParent, validateInstallParent } from "./zip-install-preferences";
 import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { MAX_ZIP_ARCHIVE_BYTES, MAX_ZIP_ARCHIVE_GIB, MAX_ZIP_EXPANDED_BYTES, ZIP_EXTRACTION_TIMEOUT_MS } from "./zip-limits";
 import { lstat, mkdtemp, realpath, rm } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -25,6 +27,26 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Diagnostics;
 using System.Threading;
+
+public static class HydraZipProgress {
+  private static readonly Stopwatch Clock = Stopwatch.StartNew();
+  private static long lastCheck = -100;
+  private static long lastReport = -250;
+  public static void Check() {
+    long now = Clock.ElapsedMilliseconds;
+    if (now - lastCheck < 100) return;
+    lastCheck = now;
+    string flag = Environment.GetEnvironmentVariable("HYDRA_ZIP_CANCEL");
+    if (!String.IsNullOrEmpty(flag) && File.Exists(flag)) throw new OperationCanceledException();
+  }
+  public static void Report(long written, long total) {
+    Check();
+    long now = Clock.ElapsedMilliseconds;
+    if (written != 0 && written != total && now - lastReport < 250) return;
+    lastReport = now;
+    Console.WriteLine("HYDRA_ZIP_PROGRESS {0} {1}", written, total);
+  }
+}
 
 // Windows PowerShell's older ZIP reader can report the 32-bit sentinel
 // instead of a valid ZIP64 length. Recover only that case, by reading the
@@ -55,6 +77,7 @@ public static class HydraZip64Recovery {
     using (Stream input = entry.Open()) {
       int read;
       while ((read = input.Read(buffer, 0, buffer.Length)) != 0) {
+        HydraZipProgress.Check();
         if (read > remaining - size) return -2;
         size += read;
         for (int i = 0; i < read; i++) crc = Table[(crc ^ buffer[i]) & 255] ^ (crc >> 8);
@@ -82,7 +105,7 @@ public static class HydraZip7z {
     result.Append('\\', slashes * 2);
     return result.Append('"').ToString();
   }
-  public static long StreamEntry(string archive, string name, string target, long cap, long remaining, long reserve, string root) {
+  public static long StreamEntry(string archive, string name, string target, long cap, long remaining, long reserve, string root, long progressBase, long progressTotal) {
     string executable = Environment.GetEnvironmentVariable("HYDRA_ZIP_7Z");
     if (String.IsNullOrEmpty(executable) || !Path.IsPathRooted(executable) || !File.Exists(executable)) return -3;
     // Names were checked by the archive path preflight; -i! is a literal
@@ -111,6 +134,7 @@ public static class HydraZip7z {
           Stream input = child.StandardOutput.BaseStream;
           int read;
           while ((read = input.Read(buffer, 0, buffer.Length)) > 0) {
+            HydraZipProgress.Check();
             if (read > cap - size) return -2;
             if (writing && size >= nextCheck) {
               ulong available, capacity, free;
@@ -120,6 +144,7 @@ public static class HydraZip7z {
             }
             output.Write(buffer, 0, read);
             size += read;
+            if (writing) HydraZipProgress.Report(progressBase + size, progressTotal);
           }
           child.WaitForExit();
           // Treat warnings as failures too: 7-Zip checks the selected entry's CRC.
@@ -167,6 +192,7 @@ try {
   $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
   $buffer = New-Object byte[] 65536
   foreach ($entry in $zip.Entries) {
+    [HydraZipProgress]::Check()
     $name = $entry.FullName.Replace('\','/')
     $directory = $name.EndsWith('/')
     $name = $name.TrimEnd('/')
@@ -190,7 +216,7 @@ try {
       if ($recovered -lt 0) {
         # Use a second, independent decoder when Windows cannot read/verify ZIP64.
         # A successful 7-Zip stream must be at least the sentinel size.
-        $recovered = [HydraZip7z]::StreamEntry($env:HYDRA_ZIP_SOURCE,$name,"",($limit - $declared),0,0,$prefix)
+        $recovered = [HydraZip7z]::StreamEntry($env:HYDRA_ZIP_SOURCE,$name,"",($limit - $declared),0,0,$prefix,0,0)
         if ($recovered -eq -2) { throw 'HYDRA_EXPANSION_LIMIT' }
         if ($recovered -lt 4294967295L) { throw 'HYDRA_ZIP64_INTEGRITY' }
         $use7z = $true
@@ -206,13 +232,15 @@ try {
   }
   # Entire archive and destination capacity checked before creating any extracted files.
   Assert-FreeSpace ($declared + $reserve)
+  [HydraZipProgress]::Report(0,$declared)
   foreach ($item in $plan) {
+    [HydraZipProgress]::Check()
     $entry = $item.Entry
     $target = $item.Target
     if ($item.Directory) { [void][IO.Directory]::CreateDirectory($target); continue }
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
     if ($item.Use7z) {
-      [long]$written = [HydraZip7z]::StreamEntry($env:HYDRA_ZIP_SOURCE,$item.Name,$target,$item.Length,($declared - $total),$reserve,$prefix)
+      [long]$written = [HydraZip7z]::StreamEntry($env:HYDRA_ZIP_SOURCE,$item.Name,$target,$item.Length,($declared - $total),$reserve,$prefix,$total,$declared)
       if ($written -eq -4) { throw 'HYDRA_DISK_CHECK_FAILED' }
       if ($written -eq -5) { throw 'HYDRA_DISK_FULL' }
       if ($written -ne $item.Length) { throw 'HYDRA_ZIP64_INTEGRITY' }
@@ -247,6 +275,7 @@ try {
             $nextSpaceCheck = $total + 256MB
           }
           $outputStream.Write($buffer,0,$read)
+           [HydraZipProgress]::Report($total,$declared)
         }
         if ($written -ne $expected) {
           [Console]::WriteLine(('HYDRA_ZIP_SIZE entry {0} {1}' -f $written,$expected))
@@ -256,6 +285,7 @@ try {
     } finally { $inputStream.Dispose() }
   }
   if ($total -ne $declared) { throw 'Archive size mismatch' }
+  [HydraZipProgress]::Report($total,$declared)
 } catch {
   switch ($_.Exception.Message) {
     'HYDRA_DISK_FULL' { exit 23 }
@@ -326,36 +356,59 @@ function sizeDiagnostic(output: string, code: number | null): string {
   return "";
 }
 class ZipExtractionError extends Error {}
-async function extractZip(source: string, destination: string) {
+type ExtractionProgress = (written: number, total: number) => void;
+const cancelledMessage = "Extraction cancelled. The original archive was kept.";
+async function extractZip(source: string, destination: string, onProgress?: ExtractionProgress, signal?: AbortSignal) {
   const root = process.env.SystemRoot;
   if (!root || !isAbsolute(root)) throw new Error("Windows PowerShell unavailable");
   const powershell = join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   const sevenZip = app.isPackaged ? join(process.resourcesPath,"7z.exe") : join(app.getAppPath(),"binaries","7z.exe");
-  await new Promise<void>((resolvePromise, reject) => {
+  const cancelDirectory = await mkdtemp(join(tmpdir(), "hydra-extract-"));
+  const cancelFile = join(cancelDirectory,"cancel");
+  const cancel = () => { try { writeFileSync(cancelFile,"", {flag:"w"}); } catch { /* The post-extraction abort check still prevents registration. */ } };
+  signal?.addEventListener("abort",cancel,{once:true});
+  if (signal?.aborted) cancel();
+  try { await new Promise<void>((resolvePromise, reject) => {
     // Send the fixed script through stdin, avoiding Windows' command-line length limit.
     const decode = "& ([ScriptBlock]::Create([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))))";
     const child = spawn(powershell, ["-NoProfile", "-NonInteractive", "-Command", decode], {
       shell: false, windowsHide: true, stdio: ["pipe","pipe","ignore"],
-      env: { ...process.env, HYDRA_ZIP_SOURCE: source, HYDRA_ZIP_DEST: destination, HYDRA_ZIP_7Z: sevenZip, HYDRA_ZIP_MAX_ARCHIVE: String(MAX_ZIP_ARCHIVE_BYTES), HYDRA_ZIP_MAX_EXPANDED: String(MAX_ZIP_EXPANDED_BYTES) },
+      env: { ...process.env, HYDRA_ZIP_SOURCE: source, HYDRA_ZIP_DEST: destination, HYDRA_ZIP_7Z: sevenZip, HYDRA_ZIP_CANCEL: cancelFile, HYDRA_ZIP_MAX_ARCHIVE: String(MAX_ZIP_ARCHIVE_BYTES), HYDRA_ZIP_MAX_EXPANDED: String(MAX_ZIP_EXPANDED_BYTES) },
     });
     child.stdin?.on("error",()=>{});
     child.stdin?.end(Buffer.from(EXTRACT,"utf16le").toString("base64"));
     let diagnostic = "";
-    child.stdout?.on("data",(chunk: Buffer)=>{ if (diagnostic.length < 4096) diagnostic += chunk.toString("utf8").slice(0,4096-diagnostic.length); });
+    let pending = "";
+    child.stdout?.on("data",(chunk: Buffer)=>{
+      pending += chunk.toString("utf8");
+      const lines = pending.split(/\r?\n/);
+      pending = (lines.pop() ?? "").slice(0,4096);
+      for (const line of lines) {
+        const match = /^HYDRA_ZIP_PROGRESS (\d{1,16}) (\d{1,16})$/.exec(line);
+        if (match) {
+          const written = Number(match[1]), total = Number(match[2]);
+          if (Number.isSafeInteger(written) && Number.isSafeInteger(total) && written <= total && total <= MAX_ZIP_EXPANDED_BYTES) onProgress?.(written,total);
+        } else if (diagnostic.length < 4096) diagnostic += (line+"\n").slice(0,4096-diagnostic.length);
+      }
+    });
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; child.kill(); }, ZIP_EXTRACTION_TIMEOUT_MS);
     child.once("error", () => { clearTimeout(timer); reject(new Error("Could not start ZIP extraction")); });
     child.once("close", code => {
       clearTimeout(timer);
-      if (timedOut) reject(new ZipExtractionError("ZIP extraction exceeded the two-hour time limit."));
+      if (signal?.aborted) reject(new ZipExtractionError(cancelledMessage));
+      else if (timedOut) reject(new ZipExtractionError("ZIP extraction exceeded the two-hour time limit."));
       else if (code === 0) resolvePromise();
       else reject(new ZipExtractionError((extractionErrors[code ?? -1] ?? "Windows ZIP extractor failed (code " + (code ?? "terminated") + "). Check archive integrity and permissions.") + sizeDiagnostic(diagnostic,code)));
     });
-  });
+  }); } finally {
+    signal?.removeEventListener("abort",cancel);
+    await rm(cancelDirectory,{recursive:true,force:true}).catch(()=>{});
+  }
 }
 
 let busy = false;
-export async function prepareItchZip(downloadedPath?: string, onPhase?: (phase: "confirming" | "extracting" | "detecting" | "registering") => void) {
+export async function prepareItchZip(downloadedPath?: string, onPhase?: (phase: "confirming" | "extracting" | "detecting" | "registering") => void, onProgress?: ExtractionProgress, signal?: AbortSignal) {
   if (process.platform !== "win32") return { ok: false as const, message: "This archive installer currently supports Windows only." };
   if (busy) return { ok: false as const, message: "Another archive installation is running." };
   busy = true;
@@ -394,18 +447,20 @@ export async function prepareItchZip(downloadedPath?: string, onPhase?: (phase: 
     onPhase?.("extracting");
     const canonicalSource = await realpath(source);
     const extension = extname(source).toLowerCase();
-    if (extension === ".zip") await extractZip(canonicalSource,destination);
+    if (extension === ".zip") await extractZip(canonicalSource,destination,onProgress,signal);
     else {
       const sevenZip = app.isPackaged ? join(process.resourcesPath,"7z.exe") : join(app.getAppPath(),"binaries","7z.exe");
       try {
-        await extractSevenZip(sevenZip,canonicalSource,destination,extension===".rar"?"rar":"7z",MAX_ZIP_ARCHIVE_BYTES,MAX_ZIP_EXPANDED_BYTES,ZIP_EXTRACTION_TIMEOUT_MS);
+        await extractSevenZip(sevenZip,canonicalSource,destination,extension===".rar"?"rar":"7z",MAX_ZIP_ARCHIVE_BYTES,MAX_ZIP_EXPANDED_BYTES,ZIP_EXTRACTION_TIMEOUT_MS,onProgress,signal);
       } catch(error) {
+        if (signal?.aborted) throw new ZipExtractionError(cancelledMessage);
         // Only our fixed validation errors may be shown. Native errors can
         // contain local paths; do not forward raw process output.
         const message = error instanceof Error && /^(Archive |7-Zip |Not enough free disk space|Bundled 7-Zip|Multi-part|Password-protected|Could not write extracted file)/.test(error.message) ? error.message : "Could not extract the archive. Check its integrity, free space and permissions.";
         throw new ZipExtractionError(message);
       }
     }
+    if (signal?.aborted) throw new ZipExtractionError(cancelledMessage);
     onPhase?.("detecting");
     const detected = await scanZipExecutables(destination);
     let selectedPath: string | undefined;
@@ -441,7 +496,7 @@ export async function prepareItchZip(downloadedPath?: string, onPhase?: (phase: 
     await rememberInstallParent(preferenceFile, parent);
     return { ok: true as const, message: "Game extracted. Ready to register in Hydra.", executablePath: resolve(executable), title: basename(source, extname(source)).slice(0, 200) };
   } catch (error) {
-    const safe = error instanceof ZipExtractionError ? error.message : "Could not install this archive. Check available disk space, archive integrity and permissions.";
+    const safe = signal?.aborted ? cancelledMessage : error instanceof ZipExtractionError ? error.message : "Could not install this archive. Check available disk space, archive integrity and permissions.";
     return {ok:false as const,message:safe};
   }
   finally { if (destination && !keep) await rm(destination, { recursive: true, force: true }).catch(() => {}); busy = false; }

@@ -5,6 +5,7 @@ export type BrowserDownloadPhase = "downloading" | "interrupted" | "downloaded" 
 export type BrowserDownload = {
   id: string; title: string; phase: BrowserDownloadPhase; message: string;
   received: number; total: number; bps: number; eta: number | null;
+  extracted?: number; expandedTotal?: number;
   zipReady: boolean; objectId?: string; cover?: string; listingUrl?: string;
 };
 
@@ -125,8 +126,25 @@ export class BrowserDownloadState {
   setPhase(id: string, phase: BrowserDownloadPhase, message: string, extra: Partial<Pick<BrowserDownload,"title"|"zipReady"|"objectId">> = {}) {
     const task = this.current;
     if (!task || task.id !== id) return;
+    if (phase === "extracting" && task.phase !== "extracting") {
+      task.extracted = 0; task.expandedTotal = 0;
+      this.sample = undefined;
+    }
+    if (phase !== "extracting") { delete task.extracted; delete task.expandedTotal; }
     Object.assign(task,{phase,message,bps:0,eta:null},extra);
     this.persist(true);
+  }
+  updateExtraction(id: string, written: number, total: number, time = Date.now()) {
+    const task = this.current;
+    if (!task || task.id !== id || task.phase !== "extracting" || task.message.startsWith("Cancelling") || !Number.isSafeInteger(written) || !Number.isSafeInteger(total) || written < (task.extracted ?? 0) || written < 0 || total < written || total > 100 * 1024**3 || (task.expandedTotal && task.expandedTotal !== total)) return;
+    task.extracted = written; task.expandedTotal = total;
+    if (!this.sample) this.sample = {time,received:written};
+    const elapsed = (time-this.sample.time)/1000;
+    if (elapsed >= 0.25) {
+      task.bps = count((written-this.sample.received)/elapsed);
+      this.sample = {time,received:written};
+    }
+    task.eta = total > written && task.bps > 0 ? Math.ceil((total-written)/task.bps) : null;
   }
   dismiss(id: string) {
     const task = this.entries.find(entry => entry.id === id);

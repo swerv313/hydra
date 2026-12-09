@@ -113,6 +113,7 @@ export class WindowManager {
   private static completedItchZip: string | undefined;
   private static readonly autoZipInstall = new BrowserZipAutoInstall();
   private static preparingItchZip = false;
+  private static itchExtractionAbort: AbortController | undefined;
   private static itchDownloadHistory: BrowserDownloadState | undefined;
   private static get itchDownloads() {
     // Initialise lazily, after Electron has established the current userData path.
@@ -145,11 +146,13 @@ export class WindowManager {
       this.notifyEmbeddedBrowserState();
     };
     phase("confirming");
+    const extractionAbort = new AbortController();
+    this.itchExtractionAbort = extractionAbort;
     try {
-      const result = await prepareItchZip(source,phase);
+      const result = await prepareItchZip(source,phase,(written,total)=>this.itchDownloads.updateExtraction(task.id,written,total),extractionAbort.signal);
       if (!result.ok) {
         this.itchDownloadMessage = result.message + " You can retry with Install downloaded archive.";
-        this.itchDownloads.setPhase(task.id,"downloaded",this.itchDownloadMessage,{zipReady:true});
+        this.itchDownloads.setPhase(task.id,extractionAbort.signal.aborted?"cancelled":"downloaded",this.itchDownloadMessage,{zipReady:true});
         return result;
       }
       phase("registering");
@@ -166,6 +169,7 @@ export class WindowManager {
       this.itchDownloads.setPhase(task.id,"failed",this.itchDownloadMessage,{zipReady:Boolean(this.completedItchZip)});
       return {ok:false as const,message:this.itchDownloadMessage};
     } finally {
+      this.itchExtractionAbort = undefined;
       this.preparingItchZip = false;
       this.notifyEmbeddedBrowserState();
       if (this.browserHiddenForDownload && !this.itchDownload) this.closeEmbeddedBrowser();
@@ -215,6 +219,16 @@ export class WindowManager {
     return { ok: true, message: this.itchDownloadMessage };
   }
   public static cancelEmbeddedItchDownload() {
+    const task = this.itchDownloads.current;
+    if (this.preparingItchZip) {
+      if (task?.phase === "extracting" && this.itchExtractionAbort && !this.itchExtractionAbort.signal.aborted) {
+        this.itchExtractionAbort.abort();
+        this.itchDownloadMessage = "Cancelling extraction…";
+        this.itchDownloads.setPhase(task.id,"extracting",this.itchDownloadMessage);
+        this.notifyEmbeddedBrowserState();
+      }
+      return;
+    }
     ++this.itchPermissionEpoch;
     this.scopedItchPermission = false;
     this.preferredDownloadPlatform = undefined;

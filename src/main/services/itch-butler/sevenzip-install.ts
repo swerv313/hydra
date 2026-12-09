@@ -94,7 +94,8 @@ function crcUpdate(crc:number,chunk:Buffer) {
   return crc;
 }
 
-async function runStream(executable:string,args:string[],deadline:number,consume:(chunk:Buffer)=>Promise<void>) {
+async function runStream(executable:string,args:string[],deadline:number,consume:(chunk:Buffer)=>Promise<void>,signal?:AbortSignal) {
+  signal?.throwIfAborted();
   const remaining=deadline-Date.now();
   if(remaining<=0) bad("Archive extraction exceeded its time limit.");
   const child=spawn(executable,args,{shell:false,windowsHide:true,cwd:dirname(executable),stdio:["ignore","pipe","ignore"]});
@@ -102,18 +103,24 @@ async function runStream(executable:string,args:string[],deadline:number,consume
     child.once("error",()=>resolve(null));
     child.once("close",resolve);
   });
+  const abort=()=>child.kill();
+  signal?.addEventListener("abort",abort,{once:true});
+  if(signal?.aborted) abort();
   const timer=setTimeout(()=>child.kill(),remaining);
   try {
-    for await(const chunk of child.stdout) await consume(Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk));
+    for await(const chunk of child.stdout) { signal?.throwIfAborted(); await consume(Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk)); }
+    signal?.throwIfAborted();
     if(await done!==0) bad("7-Zip could not verify this archive or entry. Password-protected, damaged and multi-part archives are unsupported.");
   } finally {
+    signal?.removeEventListener("abort",abort);
     clearTimeout(timer);
     if(child.exitCode===null&&child.signalCode===null) child.kill();
     await done;
   }
 }
 
-export async function extractSevenZip(executable:string,source:string,destination:string,format:SevenZipFormat,maxArchive:number,maxExpanded:number,timeout:number) {
+export async function extractSevenZip(executable:string,source:string,destination:string,format:SevenZipFormat,maxArchive:number,maxExpanded:number,timeout:number,onProgress?:(written:number,total:number)=>void,signal?:AbortSignal) {
+  signal?.throwIfAborted();
   if(!win32.isAbsolute(executable)||!(await lstat(executable)).isFile()) bad("Bundled 7-Zip is unavailable.");
   const input=await open(source,"r");
   try {
@@ -131,7 +138,7 @@ export async function extractSevenZip(executable:string,source:string,destinatio
       length+=chunk.length;
       if(length>MAX_LIST_BYTES) bad("Archive listing exceeds the safety limit.");
       chunks.push(chunk);
-    });
+    },signal);
     const items=parseArchiveListing(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks)),format,maxExpanded);
     const total=items.reduce((sum,item)=>sum+item.size,0);
     const reserve=1024**3+items.length*65536;
@@ -141,7 +148,10 @@ export async function extractSevenZip(executable:string,source:string,destinatio
       if(disk.bavail*disk.bsize<BigInt(total-written+reserve)) bad("Not enough free disk space to extract this archive.");
     };
     await checkSpace();
+    onProgress?.(0,total);
+    let lastReport=Date.now();
     for(const item of items) {
+      signal?.throwIfAborted();
       if(Date.now()>=deadline) bad("Archive extraction exceeded its time limit.");
       const target=join(destination,...item.name.split("/"));
       if(item.directory) {await mkdir(target,{recursive:true});continue;}
@@ -164,11 +174,15 @@ export async function extractSevenZip(executable:string,source:string,destinatio
           }
           crc=crcUpdate(crc,chunk);
           count+=chunk.length;written+=chunk.length;
-        });
+          const now=Date.now();
+          if(now-lastReport>=250 || written===total) { lastReport=now;onProgress?.(written,total); }
+        },signal);
         if(count!==item.size) bad("Archive entry does not match its declared size.");
         if(item.crc!==undefined&&((crc^0xffffffff)>>>0)!==item.crc) bad("Archive entry failed its CRC32 integrity check.");
       } finally {await output.close();}
     }
+    signal?.throwIfAborted();
     if(written!==total) bad("Archive expanded size does not match its metadata.");
+    onProgress?.(written,total);
   } finally {await input.close();}
 }

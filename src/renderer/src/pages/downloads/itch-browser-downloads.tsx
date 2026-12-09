@@ -75,12 +75,17 @@ export function ItchBrowserDownloads({jobs,runningGameIds}: {jobs: Job[];running
             <progress max={1} value={progress} aria-label="Game download progress"/>
             <p>{progress !== undefined ? Math.floor(progress*100)+"% · " : ""}{formatBytes(job.received)}{job.total>0 ? " / "+formatBytes(job.total):""} · {formatBytes(job.bps)}/s{job.eta!==null ? " · "+job.eta+"s remaining":""}</p>
           </>}
-          {installing(job) && <progress aria-label={labels[job.phase]}/>}
+          {job.phase === "extracting" && <>
+            <progress max={1} value={job.expandedTotal ? Math.min(1,(job.extracted ?? 0)/job.expandedTotal) : undefined} aria-label="Game extraction progress"/>
+            {job.expandedTotal ? <p>{Math.floor((job.extracted ?? 0)/job.expandedTotal*100)}% · {formatBytes(job.extracted ?? 0)} / {formatBytes(job.expandedTotal)} · {formatBytes(job.bps)}/s{job.eta!==null ? " · "+job.eta+"s remaining":""}</p> : <p>{job.message.startsWith("Cancelling") ? "Stopping safely…" : "Checking archive and free disk space…"}</p>}
+          </>}
+          {installing(job) && job.phase !== "extracting" && <progress aria-label={labels[job.phase]}/>}
           <div className="itch-downloads__actions">
             {active(job) && <>
               <Link className="hydra-custom-button hydra-custom-button--secondary" to="/browser" state={{returnTo:"/itch-catalogue"}}>Return to browser</Link>
               <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={working!==null} onClick={()=>void action(job.id,()=>window.electron.cancelItchBrowserDownload(job.id))}>Cancel download</button>
             </>}
+            {job.phase === "extracting" && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={job.message.startsWith("Cancelling")} onClick={()=>void window.electron.cancelItchBrowserDownload(job.id).catch(()=>showErrorToast("itch.io download","Could not cancel extraction."))}>Cancel extraction</button>}
             {job.zipReady && <button type="button" className="hydra-custom-button" disabled={busy||working!==null} onClick={()=>void action(job.id,async()=>{const result=await window.electron.installDownloadedItchZip(job.id);if(!result.ok)throw Error(result.message);await updateLibrary();})}>{working===job.id?"Installing…":"Install downloaded archive"}</button>}
             {job.phase==="installed" && game?.executablePath && <>
               <button type="button" className="hydra-custom-button" disabled={working!==null||runningGameIds===null||!!isRunning} onClick={()=>void action(job.id,()=>window.electron.openGame("custom",game.objectId,game.executablePath!,game.launchOptions))}>{isRunning?"Running":"Play"}</button>

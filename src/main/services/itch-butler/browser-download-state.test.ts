@@ -143,3 +143,34 @@ test("history is bounded and rejects malformed records, untrusted URLs and unsup
     assert.equal(new BrowserDownloadState(file).snapshot.length,0);
   } finally {rmSync(root,{recursive:true,force:true});}
 });
+
+
+test("extraction progress is separate from download history and rejects stale updates", () => {
+  const jobs = new BrowserDownloadState();
+  const id = jobs.begin("Game.zip",100,0);
+  jobs.update(id,100,100,false,1000);
+  jobs.setPhase(id,"extracting","Extracting");
+  jobs.updateExtraction(id,0,1000,2000);
+  jobs.updateExtraction(id,200,1000,3000);
+  assert.equal(jobs.current?.received,100);
+  assert.equal(jobs.current?.total,100);
+  assert.equal(jobs.current?.extracted,200);
+  assert.equal(jobs.current?.expandedTotal,1000);
+  assert.equal(jobs.current?.bps,200);
+  assert.equal(jobs.current?.eta,4);
+  jobs.updateExtraction(id,100,1000,4000);
+  jobs.updateExtraction(id,800,900,4000);
+  assert.equal(jobs.current?.extracted,200);
+  jobs.setPhase(id,"extracting","Cancelling extraction…");
+  jobs.updateExtraction(id,900,1000,4500);
+  assert.equal(jobs.current?.extracted,200);
+  jobs.setPhase(id,"cancelled","Cancelled",{zipReady:true});
+  jobs.updateExtraction(id,900,1000,5000);
+  assert.equal(jobs.current?.extracted,undefined);
+  assert.equal(jobs.current?.received,100);
+  assert.equal(jobs.current?.zipReady,true);
+  assert.equal(jobs.current?.bps,0);
+  jobs.setPhase(id,"extracting","Retry");
+  jobs.updateExtraction(id,0,1000,6000);
+  assert.equal(jobs.current?.extracted,0);
+});

@@ -132,13 +132,13 @@ export class WindowManager {
   }
   public static async installDownloadedItchZip(id?: unknown, autoId?: unknown) {
     const task = this.itchDownloads.current;
-    if (!task || (id !== undefined && id !== task.id) || this.itchDownload || !this.completedItchZip) return { ok: false as const, message: "Download a ZIP game first." };
-    if (this.preparingItchZip) return { ok: false as const, message: "A ZIP installation is already in progress." };
-    if (!this.autoZipInstall.claim(autoId)) return { ok: false as const, message: "Automatic installation request expired. Use Install downloaded ZIP." };
+    if (!task || (id !== undefined && id !== task.id) || this.itchDownload || !this.completedItchZip) return { ok: false as const, message: "Download a game archive first." };
+    if (this.preparingItchZip) return { ok: false as const, message: "An archive installation is already in progress." };
+    if (!this.autoZipInstall.claim(autoId)) return { ok: false as const, message: "Automatic installation request expired. Use Install downloaded archive." };
     const source = this.completedItchZip;
     this.preparingItchZip = true;
     this.itchDownloadUntil = 0;
-    const phaseMessages = {confirming:"Confirm installation folder.",extracting:"Extracting ZIP archive…",detecting:"Detecting and confirming game executable…",registering:"Preparing library registration…"};
+    const phaseMessages = {confirming:"Confirm installation folder.",extracting:"Extracting game archive…",detecting:"Detecting and confirming game executable…",registering:"Preparing library registration…"};
     const phase = (value: keyof typeof phaseMessages) => {
       this.itchDownloadMessage = phaseMessages[value];
       this.itchDownloads.setPhase(task.id,value,phaseMessages[value],{zipReady:false});
@@ -148,7 +148,7 @@ export class WindowManager {
     try {
       const result = await prepareItchZip(source,phase);
       if (!result.ok) {
-        this.itchDownloadMessage = result.message + " You can retry with Install downloaded ZIP.";
+        this.itchDownloadMessage = result.message + " You can retry with Install downloaded archive.";
         this.itchDownloads.setPhase(task.id,"downloaded",this.itchDownloadMessage,{zipReady:true});
         return result;
       }
@@ -194,7 +194,7 @@ export class WindowManager {
     this.autoZipInstall.arm(autoInstall && platform === "windows");
     this.itchDownloadUntil = Date.now() + 5 * 60 * 1000;
     this.itchDownloadMessage = autoInstall && platform === "windows"
-      ? "Download and install enabled for one file (5 minutes). Click the itch.io download, save the ZIP, then confirm installation when it finishes."
+      ? "Download and install enabled for one file (5 minutes). Click the itch.io download, save the archive, then confirm installation when it finishes."
       : "One download enabled for 5 minutes. Click the file download on itch.io, then choose where to save it.";
     this.notifyEmbeddedBrowserState();
     if (direct && scoped && metadata && listingUrl(originalPage) === metadata.url) {
@@ -395,11 +395,11 @@ export class WindowManager {
           if (this.itchDownload !== item) return;
           this.itchDownload = null;
           const saved = state === "completed" ? item.getSavePath() : "";
-          this.completedItchZip = saved && (!platform || platform === "windows") && path.extname(saved).toLowerCase() === ".zip" ? saved : undefined;
+          this.completedItchZip = saved && (!platform || platform === "windows") && [".zip",".rar",".7z"].includes(path.extname(saved).toLowerCase()) ? saved : undefined;
           this.itchDownloads.update(jobId,item.getReceivedBytes(),item.getTotalBytes());
           if (!this.completedItchZip) this.completedItchListing = undefined;
           this.autoZipInstall.finish(Boolean(this.completedItchZip));
-          this.itchDownloadMessage = state === "completed" ? (this.completedItchZip ? (this.autoZipInstall.pendingId ? "ZIP downloaded. Opening installation confirmation…" : "ZIP downloaded. Click Install downloaded ZIP to extract and add it to your library.") : (platform && platform !== "windows" ? "File saved. Install or use it on the selected platform; Hydra does not run it on Windows." : "File downloaded. Automatic installation currently supports ZIP archives only.")) : "Download " + state + ".";
+          this.itchDownloadMessage = state === "completed" ? (this.completedItchZip ? (this.autoZipInstall.pendingId ? "Archive downloaded. Opening installation confirmation…" : "Archive downloaded. Click Install downloaded archive to extract and add it to your library.") : (platform && platform !== "windows" ? "File saved. Install or use it on the selected platform; Hydra does not run it on Windows." : "File downloaded. Automatic installation currently supports ZIP, RAR and 7z archives.")) : "Download " + state + ".";
           this.itchDownloads.setPhase(jobId,state === "completed" ? "downloaded" : state === "cancelled" ? "cancelled" : "failed",this.itchDownloadMessage,{zipReady:Boolean(this.completedItchZip)});
           this.notifyEmbeddedBrowserState();
           const autoId = this.autoZipInstall.pendingId;

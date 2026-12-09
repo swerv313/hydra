@@ -331,10 +331,14 @@ async function extractZip(source: string, destination: string) {
   const powershell = join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   const sevenZip = app.isPackaged ? join(process.resourcesPath,"7z.exe") : join(app.getAppPath(),"binaries","7z.exe");
   await new Promise<void>((resolvePromise, reject) => {
-    const child = spawn(powershell, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(EXTRACT, "utf16le").toString("base64")], {
-      shell: false, windowsHide: true, stdio: ["ignore","pipe","ignore"],
+    // Send the fixed script through stdin, avoiding Windows' command-line length limit.
+    const decode = "& ([ScriptBlock]::Create([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))))";
+    const child = spawn(powershell, ["-NoProfile", "-NonInteractive", "-Command", decode], {
+      shell: false, windowsHide: true, stdio: ["pipe","pipe","ignore"],
       env: { ...process.env, HYDRA_ZIP_SOURCE: source, HYDRA_ZIP_DEST: destination, HYDRA_ZIP_7Z: sevenZip, HYDRA_ZIP_MAX_ARCHIVE: String(MAX_ZIP_ARCHIVE_BYTES), HYDRA_ZIP_MAX_EXPANDED: String(MAX_ZIP_EXPANDED_BYTES) },
     });
+    child.stdin?.on("error",()=>{});
+    child.stdin?.end(Buffer.from(EXTRACT,"utf16le").toString("base64"));
     let diagnostic = "";
     child.stdout?.on("data",(chunk: Buffer)=>{ if (diagnostic.length < 4096) diagnostic += chunk.toString("utf8").slice(0,4096-diagnostic.length); });
     let timedOut = false;

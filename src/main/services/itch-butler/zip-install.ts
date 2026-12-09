@@ -19,12 +19,56 @@ $prefix = $root.TrimEnd('\') + '\'
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
+using System.IO;
+using System.IO.Compression;
+using System.Reflection;
+
+// Windows PowerShell's older ZIP reader can report the 32-bit sentinel
+// instead of a valid ZIP64 length. Recover only that case, by reading the
+// complete entry without writing files and checking its stored CRC32.
+// No ordinary size mismatch is relaxed.
+public static class HydraZip64Recovery {
+  private static readonly uint[] Table = MakeTable();
+  private static uint[] MakeTable() {
+    var table = new uint[256];
+    for (uint i = 0; i < table.Length; i++) {
+      uint value = i;
+      for (int bit = 0; bit < 8; bit++) value = (value & 1) != 0 ? 0xedb88320U ^ (value >> 1) : value >> 1;
+      table[i] = value;
+    }
+    return table;
+  }
+  public static long Measure(ZipArchiveEntry entry, long remaining) {
+    if (entry.Length != 4294967295L || remaining < 4294967295L) return -2;
+    var flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+    var property = typeof(ZipArchiveEntry).GetProperty("Crc32", flags);
+    var field = typeof(ZipArchiveEntry).GetField("_crc32", flags);
+    object stored = property != null ? property.GetValue(entry, null) : (field != null ? field.GetValue(entry) : null);
+    if (!(stored is uint)) return -3;
+    uint expected = (uint)stored;
+    uint crc = 0xffffffffU;
+    long size = 0;
+    var buffer = new byte[1024 * 1024];
+    using (Stream input = entry.Open()) {
+      int read;
+      while ((read = input.Read(buffer, 0, buffer.Length)) != 0) {
+        if (read > remaining - size) return -2;
+        size += read;
+        for (int i = 0; i < read; i++) crc = Table[(crc ^ buffer[i]) & 255] ^ (crc >> 8);
+      }
+    }
+    // A genuine sentinel-sized entry is allowed; smaller/mismatching streams
+    // are not repaired, even if their checksum happens to match.
+    if (size < 4294967295L || (crc ^ 0xffffffffU) != expected) return -1;
+    return size;
+  }
+}
 public static class HydraZipDisk {
   [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
   [return: MarshalAs(UnmanagedType.Bool)]
   public static extern bool GetDiskFreeSpaceEx(string directory, out ulong available, out ulong capacity, out ulong free);
 }
-'@
+'@ -ReferencedAssemblies System.IO.Compression
 function Assert-FreeSpace([long]$needed) {
   [UInt64]$available = 0
   [UInt64]$capacity = 0
@@ -70,6 +114,12 @@ try {
     if ($directory -and $entry.Length -ne 0) { throw 'Invalid directory entry' }
     [long]$entryLength = $entry.Length
     if ($entryLength -lt 0) { throw 'Invalid archive length' }
+    if (!$directory -and $entryLength -eq 4294967295L) {
+      [long]$recovered = [HydraZip64Recovery]::Measure($entry,($limit - $declared))
+      if ($recovered -eq -2) { throw 'HYDRA_EXPANSION_LIMIT' }
+      if ($recovered -lt 0) { throw 'HYDRA_ZIP64_INTEGRITY' }
+      $entryLength = $recovered
+    }
     if ($entryLength -gt ($limit - $declared)) {
       [Console]::WriteLine(('HYDRA_ZIP_SIZE declared {0} {1} {2}' -f $declared,$entryLength,$limit))
       throw 'HYDRA_EXPANSION_LIMIT'
@@ -127,6 +177,7 @@ try {
     'HYDRA_DISK_CHECK_FAILED' { exit 24 }
     'HYDRA_EXPANSION_LIMIT' { exit 25 }
     'HYDRA_ARCHIVE_LIMIT' { exit 37 }
+    'HYDRA_ZIP64_INTEGRITY' { exit 39 }
     'Invalid archive length' { exit 38 }
     'HYDRA_PATH_LENGTH' { exit 26 }
     'Unsafe archive path' { exit 27 }
@@ -161,6 +212,7 @@ const extractionErrors: Record<number,string> = {
   25:"ZIP exceeds the 100 GiB expanded-size limit.",
   37:"ZIP exceeds the 50 GiB compressed archive limit.",
   38:"ZIP has invalid length metadata. The archive may be corrupt or incompatible with the Windows extractor.",
+  39:"ZIP64 length recovery could not verify the full entry and its checksum. The original archive was kept; try verifying it with a current archive utility.",
   26:"ZIP contains a path that is too long for the Windows extractor. Try a shorter installation folder. Archive paths over 240 characters remain unsupported.",
   27:"ZIP contains a prohibited path or filename. The archive cannot be extracted safely.",
   28:"ZIP contains a symbolic link, reparse point or special file. Extraction refused.",

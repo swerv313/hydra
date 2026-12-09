@@ -6,6 +6,7 @@ $match = [regex]::Match($source, '(?s)const EXTRACT = String\.raw\x60(.*?)\x60;'
 if (!$match.Success) { throw 'ZIP extractor script missing' }
 $extractor = $match.Groups[1].Value
 $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($extractor))
+$decodeCommand = '& ([ScriptBlock]::Create([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))))'
 # Simulate a full drive without allocating huge files or altering the real production script.
 $lowSpace = $extractor.Replace('if ($available -lt $needed)', 'if ($true)')
 if ($lowSpace -eq $extractor) { throw 'Disk check fixture anchor missing' }
@@ -33,7 +34,7 @@ try {
     } finally { $zip.Dispose() }
     $env:HYDRA_ZIP_SOURCE = $archive
     $env:HYDRA_ZIP_DEST = $dest
-    & $powershell -NoProfile -NonInteractive -EncodedCommand $command
+    $command | & $powershell -NoProfile -NonInteractive -Command $decodeCommand
     $code = $LASTEXITCODE
     if ($success -and $code -ne 0) { throw "Expected $name to extract" }
     if (!$success -and $code -eq 0) { throw "Expected $name to be rejected" }
@@ -126,7 +127,7 @@ public static class HydraZip64Fixture {
   [HydraZip64Fixture]::Create($largeArchive,$largeLength)
   $env:HYDRA_ZIP_SOURCE = $largeArchive
   $env:HYDRA_ZIP_DEST = $largeDest
-  & $powershell -NoProfile -NonInteractive -EncodedCommand $encoded
+  $encoded | & $powershell -NoProfile -NonInteractive -Command $decodeCommand
   if ($LASTEXITCODE -ne 0) { throw 'ZIP64 extraction failed' }
   if ((Get-Item -LiteralPath (Join-Path $largeDest 'game/data.bin')).Length -ne $largeLength) { throw 'ZIP64 output length mismatch' }
   Remove-Item -LiteralPath $largeDest -Recurse -Force
@@ -141,18 +142,18 @@ public static class HydraZip64Fixture {
   } finally { $inspect.Dispose() }
   New-Item -ItemType Directory -Path $largeDest | Out-Null
   $env:HYDRA_ZIP_SOURCE = $sentinelArchive
-  & $powershell -NoProfile -NonInteractive -EncodedCommand $encoded
+  $encoded | & $powershell -NoProfile -NonInteractive -Command $decodeCommand
   if ($LASTEXITCODE -ne 0) { throw 'Sentinel recovery failed' }
   if ((Get-Item -LiteralPath (Join-Path $largeDest 'game/data.bin')).Length -ne $largeLength) { throw 'Sentinel recovery output length mismatch' }
   Remove-Item -LiteralPath $largeDest -Recurse -Force
   New-Item -ItemType Directory -Path $largeDest | Out-Null
   $env:HYDRA_ZIP_SOURCE = $badCrcArchive
-  & $powershell -NoProfile -NonInteractive -EncodedCommand $encoded
+  $encoded | & $powershell -NoProfile -NonInteractive -Command $decodeCommand
   if ($LASTEXITCODE -ne 39) { throw 'Sentinel recovery accepted invalid CRC or failed unexpectedly' }
   if (@(Get-ChildItem -LiteralPath $largeDest -Force).Count -ne 0) { throw 'Sentinel CRC failure wrote extracted files' }
   $env:HYDRA_ZIP_SOURCE = $sentinelArchive
   $env:HYDRA_ZIP_MAX_EXPANDED = [string](3GB)
-  & $powershell -NoProfile -NonInteractive -EncodedCommand $encoded
+  $encoded | & $powershell -NoProfile -NonInteractive -Command $decodeCommand
   if ($LASTEXITCODE -ne 25) { throw 'Sentinel recovery ignored expansion cap' }
   if (@(Get-ChildItem -LiteralPath $largeDest -Force).Count -ne 0) { throw 'Sentinel cap failure wrote extracted files' }
   $env:HYDRA_ZIP_MAX_EXPANDED = [string](100GB)
@@ -166,13 +167,13 @@ public static class HydraZip64Fixture {
   if ($fallback -eq $extractor -or !$fallback.Contains('[long]$recovered = -1')) { throw 'Fallback fixture anchors missing' }
   $fallbackEncoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($fallback))
   $env:HYDRA_ZIP_SOURCE = $largeArchive
-  & $powershell -NoProfile -NonInteractive -EncodedCommand $fallbackEncoded
+  $fallbackEncoded | & $powershell -NoProfile -NonInteractive -Command $decodeCommand
   if ($LASTEXITCODE -ne 0) { throw "Bundled 7-Zip streaming fallback failed (exit $LASTEXITCODE)" }
   if ((Get-Item -LiteralPath (Join-Path $largeDest 'game/data.bin')).Length -ne $largeLength) { throw '7-Zip fallback output length mismatch' }
   Remove-Item -LiteralPath $largeDest -Recurse -Force
   New-Item -ItemType Directory -Path $largeDest | Out-Null
   $env:HYDRA_ZIP_MAX_EXPANDED = [string](4GB)
-  & $powershell -NoProfile -NonInteractive -EncodedCommand $fallbackEncoded
+  $fallbackEncoded | & $powershell -NoProfile -NonInteractive -Command $decodeCommand
   if ($LASTEXITCODE -ne 25) { throw '7-Zip fallback ignored expansion cap' }
   if (@(Get-ChildItem -LiteralPath $largeDest -Force).Count -ne 0) { throw '7-Zip cap failure wrote extracted files' }
   $env:HYDRA_ZIP_MAX_EXPANDED = [string](100GB)

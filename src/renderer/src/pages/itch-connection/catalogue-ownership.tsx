@@ -34,7 +34,7 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
   }
   async function importZip() {
     if (locked.current) return;
-    locked.current = true; setImporting(true); setMessage("Preparing ZIP installation…");
+    locked.current = true; setImporting(true); setMessage("Preparing archive installation…");
     try {
       const result = await window.electron.importItchListingZip(listing);
       if (!result.ok) { setMessage(result.message); return; }
@@ -50,7 +50,7 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
   const disabled = starting || working || importing || accountBusy || operation.busy || installState.busy;
   const primaryDisabled = starting || working || importing || operation.busy || (installState.busy && installState.kind !== "downloading" && installState.kind !== "installing" && installState.kind !== "play");
   const [advanced,setAdvanced] = useState(false);
-  const primaryLabel = starting ? "Preparing download…" : installState.kind === "downloading" ? "Downloading…" : installState.kind === "installing" || importing ? "Installing…" : installState.kind === "ready" ? "Install downloaded ZIP" : installState.kind === "play" || game?.installed ? "Play" : preferences.platform==="windows" ? "Install" : "Download";
+  const primaryLabel = starting ? "Preparing download…" : installState.kind === "downloading" ? "Downloading…" : installState.kind === "installing" || importing ? "Installing…" : installState.kind === "ready" ? "Install downloaded archive" : installState.kind === "play" || game?.installed ? "Play" : preferences.platform==="windows" ? "Install" : "Download";
   async function primaryAction() {
     if (locked.current || primaryDisabled) return;
     if (installState.kind === "downloading" || installState.kind === "installing") { navigate("/downloads"); return; }
@@ -61,7 +61,7 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
         if (!result.ok) {setMessage(result.message);return;}
         await updateLibrary();
         navigate(buildGameDetailsPath({shop:"custom",objectId:result.objectId,title:result.title}));
-      } catch {setMessage("Could not install this ZIP. Check Downloads for details.");}
+      } catch {setMessage("Could not install this archive. Check Downloads for details.");}
       finally {setImporting(false);locked.current=false;}
       return;
     }
@@ -125,7 +125,7 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
       <button type="button" className="hydra-custom-button hydra-custom-button--secondary" aria-expanded={advanced} onClick={()=>setAdvanced(value=>!value)}>{advanced ? "Hide installation options" : "Installation options"}</button>
     </div>
     {installState.job && <p role="status">{installState.job.message}</p>}
-    {installState.kind === "install" && !game?.installed && <p>Preferred platform: {preferences.platform}. {preferences.background ? "Eligible downloads start without opening the browser." : "Hydra opens the official listing."} {preferences.platform==="windows" ? "Windows ZIPs can be installed automatically." : "Files are saved for use on the selected platform."}</p>}
+    {installState.kind === "install" && !game?.installed && <p>Preferred platform: {preferences.platform}. {preferences.background ? "Eligible downloads start without opening the browser." : "Hydra opens the official listing."} {preferences.platform==="windows" ? "Windows ZIP, RAR and 7z archives can be installed automatically." : "Files are saved for use on the selected platform."}</p>}
     {installState.kind === "ready" && <p>The archive is ready. Confirm installation to continue.</p>}
     {installState.kind === "play" && <span className="itch-connection__tag is-installed">Installed</span>}
     {advanced && <>
@@ -146,8 +146,8 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
         {operation.cancellable && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>void window.electron.cancelItchOperation().then(result=>setMessage(result.message)).catch(()=>setMessage("Could not cancel."))}>Cancel installation</button>}
       </>}
     </>}
-    <div className="itch-connection__actions"><button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={importing || working || operation.busy || installState.busy} onClick={()=>void importZip()}>{importing ? "Installing ZIP…" : "Install downloaded ZIP"}</button></div>
-    <p>For files you have legitimately downloaded, the Windows ZIP installer can extract and register the game without Butler.</p>
+    <div className="itch-connection__actions"><button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={importing || working || operation.busy || installState.busy} onClick={()=>void importZip()}>{importing ? "Installing archive…" : "Install downloaded archive"}</button></div>
+    <p>For files you have legitimately downloaded, the Windows archive installer can extract and register the game without Butler.</p>
     <p>Free public downloads do not require ownership. Paid or restricted games must be purchased or claimed on their official listing.</p>
     </>}
     {message && <p role="status">{message}</p>}

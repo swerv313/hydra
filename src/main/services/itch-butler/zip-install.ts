@@ -39,7 +39,11 @@ try {
   [long]$archiveLimit = $env:HYDRA_ZIP_MAX_ARCHIVE
   [long]$limit = $env:HYDRA_ZIP_MAX_EXPANDED
   if ($archiveLimit -le 0 -or $limit -le 0) { throw 'Invalid extraction policy' }
-  if ($sourceStream.Length -le 0 -or $sourceStream.Length -gt $archiveLimit) { throw 'HYDRA_EXPANSION_LIMIT' }
+  if ($sourceStream.Length -le 0) { throw 'Invalid archive length' }
+  if ($sourceStream.Length -gt $archiveLimit) {
+    [Console]::WriteLine(('HYDRA_ZIP_SIZE archive {0} {1}' -f $sourceStream.Length,$archiveLimit))
+    throw 'HYDRA_ARCHIVE_LIMIT'
+  }
   $zip = [IO.Compression.ZipArchive]::new($sourceStream,[IO.Compression.ZipArchiveMode]::Read,$true)
   if ($zip.Entries.Count -gt 50000) { throw 'Too many entries' }
   [long]$total = 0
@@ -64,9 +68,14 @@ try {
     $target = [IO.Path]::GetFullPath([IO.Path]::Combine($root, $name.Replace('/','\')))
     if (!$target.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -or !$seen.Add($target)) { throw 'Unsafe or duplicate archive entry' }
     if ($directory -and $entry.Length -ne 0) { throw 'Invalid directory entry' }
-    if ($entry.Length -lt 0 -or $entry.Length -gt ($limit - $declared)) { throw 'HYDRA_EXPANSION_LIMIT' }
-    $declared += $entry.Length
-    $plan.Add([PSCustomObject]@{ Entry=$entry; Target=$target; Directory=$directory })
+    [long]$entryLength = $entry.Length
+    if ($entryLength -lt 0) { throw 'Invalid archive length' }
+    if ($entryLength -gt ($limit - $declared)) {
+      [Console]::WriteLine(('HYDRA_ZIP_SIZE declared {0} {1} {2}' -f $declared,$entryLength,$limit))
+      throw 'HYDRA_EXPANSION_LIMIT'
+    }
+    $declared = [long]($declared + $entryLength)
+    $plan.Add([PSCustomObject]@{ Entry=$entry; Target=$target; Directory=$directory; Length=$entryLength })
   }
   # Entire archive and destination capacity checked before creating any extracted files.
   Assert-FreeSpace ($declared + $reserve)
@@ -80,17 +89,34 @@ try {
       $outputStream = [IO.File]::Open($target,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
       try {
         [long]$written = 0
+        [long]$expected = $item.Length
         while (($read = $inputStream.Read($buffer,0,$buffer.Length)) -gt 0) {
-          $written += $read
-          $total += $read
-          if ($written -gt $entry.Length -or $total -gt $declared -or $total -gt $limit) { throw 'HYDRA_EXPANSION_LIMIT' }
+          # Compare the next chunk against remaining bytes before writing.
+          # Use Int64 for ZIP64 entry sizes and cumulative byte counts.
+          if ([long]$read -gt ($expected - $written)) {
+            [Console]::WriteLine(('HYDRA_ZIP_SIZE entry {0} {1}' -f ($written+[long]$read),$expected))
+            throw 'Archive size mismatch'
+          }
+          if ([long]$read -gt ($declared - $total)) {
+            [Console]::WriteLine(('HYDRA_ZIP_SIZE entry {0} {1}' -f ($total+[long]$read),$declared))
+            throw 'Archive size mismatch'
+          }
+          if ([long]$read -gt ($limit - $total)) {
+            [Console]::WriteLine(('HYDRA_ZIP_SIZE streamed {0} {1}' -f ($total+[long]$read),$limit))
+            throw 'HYDRA_EXPANSION_LIMIT'
+          }
+          $written = [long]($written + [long]$read)
+          $total = [long]($total + [long]$read)
           if ($total -ge $nextSpaceCheck) {
             Assert-FreeSpace ($declared - $total + $reserve + $read)
             $nextSpaceCheck = $total + 256MB
           }
           $outputStream.Write($buffer,0,$read)
         }
-        if ($written -ne $entry.Length) { throw 'Archive size mismatch' }
+        if ($written -ne $expected) {
+          [Console]::WriteLine(('HYDRA_ZIP_SIZE entry {0} {1}' -f $written,$expected))
+          throw 'Archive size mismatch'
+        }
       } finally { $outputStream.Dispose() }
     } finally { $inputStream.Dispose() }
   }
@@ -100,6 +126,8 @@ try {
     'HYDRA_DISK_FULL' { exit 23 }
     'HYDRA_DISK_CHECK_FAILED' { exit 24 }
     'HYDRA_EXPANSION_LIMIT' { exit 25 }
+    'HYDRA_ARCHIVE_LIMIT' { exit 37 }
+    'Invalid archive length' { exit 38 }
     'HYDRA_PATH_LENGTH' { exit 26 }
     'Unsafe archive path' { exit 27 }
     'Special archive entry' { exit 28 }
@@ -130,7 +158,9 @@ try {
 const extractionErrors: Record<number,string> = {
   23:"Not enough free disk space for this game. Choose a larger drive and retry. The ZIP is kept.",
   24:"Could not verify free space on the installation drive. Choose a different folder and retry.",
-  25:"ZIP exceeds the archive or 100 GiB expanded-size limit.",
+  25:"ZIP exceeds the 100 GiB expanded-size limit.",
+  37:"ZIP exceeds the 50 GiB compressed archive limit.",
+  38:"ZIP has invalid length metadata. The archive may be corrupt or incompatible with the Windows extractor.",
   26:"ZIP contains a path that is too long for the Windows extractor. Try a shorter installation folder. Archive paths over 240 characters remain unsupported.",
   27:"ZIP contains a prohibited path or filename. The archive cannot be extracted safely.",
   28:"ZIP contains a symbolic link, reparse point or special file. Extraction refused.",
@@ -143,6 +173,21 @@ const extractionErrors: Record<number,string> = {
   35:"Another program has locked a file needed for extraction. Close it and retry.",
   36:"Windows reported an I/O error while reading or writing the archive. Check the drive and archive.",
 };
+// Accept only fixed diagnostic kinds and integer byte counts from our own extractor.
+function sizeDiagnostic(output: string, code: number | null): string {
+  const match = /(?:^|\r?\n)HYDRA_ZIP_SIZE (archive|declared|entry|streamed) (\d{1,20}) (\d{1,20})(?: (\d{1,20}))?(?=\r?\n|$)/.exec(output);
+  if (!match) return "";
+  const [,kind,first,second,third] = match;
+  const format = (raw: string) => {
+    const bytes = Number(raw);
+    return bytes < 1024 ** 3 ? bytes.toLocaleString("en-US")+" bytes" : (bytes/1024**3).toFixed(3)+" GiB ("+bytes.toLocaleString("en-US")+" bytes)";
+  };
+  if (code===25 && kind==="declared" && third) return " Preflight: "+format(first)+" already declared; next entry "+format(second)+"; limit "+format(third)+".";
+  if (code===25 && kind==="streamed" && !third) return " During extraction: "+format(first)+" written; limit "+format(second)+".";
+  if (code===37 && kind==="archive" && !third) return " Compressed size "+format(first)+"; limit "+format(second)+".";
+  if (code===31 && kind==="entry" && !third) return " Streamed "+format(first)+"; declared "+format(second)+".";
+  return "";
+}
 class ZipExtractionError extends Error {}
 async function extractZip(source: string, destination: string) {
   const root = process.env.SystemRoot;
@@ -150,9 +195,11 @@ async function extractZip(source: string, destination: string) {
   const powershell = join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   await new Promise<void>((resolvePromise, reject) => {
     const child = spawn(powershell, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(EXTRACT, "utf16le").toString("base64")], {
-      shell: false, windowsHide: true, stdio: "ignore",
+      shell: false, windowsHide: true, stdio: ["ignore","pipe","ignore"],
       env: { ...process.env, HYDRA_ZIP_SOURCE: source, HYDRA_ZIP_DEST: destination, HYDRA_ZIP_MAX_ARCHIVE: String(MAX_ZIP_ARCHIVE_BYTES), HYDRA_ZIP_MAX_EXPANDED: String(MAX_ZIP_EXPANDED_BYTES) },
     });
+    let diagnostic = "";
+    child.stdout?.on("data",(chunk: Buffer)=>{ if (diagnostic.length < 4096) diagnostic += chunk.toString("utf8").slice(0,4096-diagnostic.length); });
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; child.kill(); }, ZIP_EXTRACTION_TIMEOUT_MS);
     child.once("error", () => { clearTimeout(timer); reject(new Error("Could not start ZIP extraction")); });
@@ -160,7 +207,7 @@ async function extractZip(source: string, destination: string) {
       clearTimeout(timer);
       if (timedOut) reject(new ZipExtractionError("ZIP extraction exceeded the two-hour time limit."));
       else if (code === 0) resolvePromise();
-      else reject(new ZipExtractionError(extractionErrors[code ?? -1] ?? "Windows ZIP extractor failed (code " + (code ?? "terminated") + "). Check archive integrity and permissions."));
+      else reject(new ZipExtractionError((extractionErrors[code ?? -1] ?? "Windows ZIP extractor failed (code " + (code ?? "terminated") + "). Check archive integrity and permissions.") + sizeDiagnostic(diagnostic,code)));
     });
   });
 }

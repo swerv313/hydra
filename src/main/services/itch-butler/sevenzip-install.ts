@@ -3,7 +3,7 @@ import { open, mkdir, statfs, lstat } from "node:fs/promises";
 import { win32, dirname, join } from "node:path";
 
 export type SevenZipFormat = "rar" | "7z";
-export type ArchiveItem = {name:string;size:number;directory:boolean};
+export type ArchiveItem = {name:string;size:number;directory:boolean;crc?:number};
 const MAX_LIST_BYTES = 32*1024*1024;
 const MAX_ENTRIES = 50000;
 const bad = (message:string): never => { throw new Error(message); };
@@ -41,7 +41,7 @@ export function parseArchiveListing(listing:string,format:SevenZipFormat,maxExpa
   const header=normalized.slice(0,at);
   const types=[...header.matchAll(/^Type = (.+)$/gm)].map(m=>m[1]);
   if(types.length!==1||(format==="7z"?types[0]!=="7z":!["Rar","Rar5"].includes(types[0]))) bad("Archive contents do not match the selected format.");
-  if(/^Volumes = (?!1$).+$/m.test(header)||/^Multivolume = \+$/m.test(header)||/^Offset = (?!0$).+$/m.test(header)||/^Tail Size = (?!0$).+$/m.test(header)) bad("Multi-part, embedded or trailing-data archives are unsupported.");
+  if(/^Characteristics = .*\b(?:Volume|FirstVolume)\b.*$/mi.test(header)||/^Volumes = (?!1$).+$/m.test(header)||/^Multivolume = \+$/m.test(header)||/^Offset = (?!0$).+$/m.test(header)||/^Tail Size = (?!0$).+$/m.test(header)) bad("Multi-part, embedded or trailing-data archives are unsupported.");
   const body=normalized.slice(at+separator.length).replace(/\n+$/,"");
   if(!body) invalid();
   const blocks=body.split(/\n\n+/);
@@ -74,13 +74,24 @@ export function parseArchiveListing(listing:string,format:SevenZipFormat,maxExpa
     seen.set(key,directory);
     if(bytes>maxExpanded-total) bad("Archive exceeds the 100 GiB expanded-size limit.");
     total+=bytes;
-    items.push({name,size:bytes,directory});
+    const crc=meta.get("CRC");
+    items.push({name,size:bytes,directory,crc:crc&&/^[0-9A-Fa-f]{8}$/.test(crc)?Number.parseInt(crc,16):undefined});
   }
   for(const item of items) {
     const parts=item.name.toLowerCase().split("/");
     for(let i=1;i<parts.length;i++) if(seen.get(parts.slice(0,i).join("/"))===false) bad("Archive contains conflicting file and folder paths.");
   }
   return items;
+}
+
+const crcTable=Uint32Array.from({length:256},(_,index)=>{
+  let value=index;
+  for(let i=0;i<8;i++) value=(value&1)?(0xedb88320^(value>>>1)):(value>>>1);
+  return value>>>0;
+});
+function crcUpdate(crc:number,chunk:Buffer) {
+  for(let i=0;i<chunk.length;i++) crc=crcTable[(crc^chunk[i])&255]^(crc>>>8);
+  return crc;
 }
 
 async function runStream(executable:string,args:string[],deadline:number,consume:(chunk:Buffer)=>Promise<void>) {
@@ -137,6 +148,7 @@ export async function extractSevenZip(executable:string,source:string,destinatio
       await mkdir(dirname(target),{recursive:true});
       const output=await open(target,"wx");
       let count=0;
+      let crc=0xffffffff;
       let nextCheck=0;
       try {
         // Never allow the external decoder to create paths, links or files.
@@ -150,9 +162,11 @@ export async function extractSevenZip(executable:string,source:string,destinatio
             if(!result.bytesWritten) bad("Could not write extracted file.");
             offset+=result.bytesWritten;
           }
+          crc=crcUpdate(crc,chunk);
           count+=chunk.length;written+=chunk.length;
         });
         if(count!==item.size) bad("Archive entry does not match its declared size.");
+        if(item.crc!==undefined&&((crc^0xffffffff)>>>0)!==item.crc) bad("Archive entry failed its CRC32 integrity check.");
       } finally {await output.close();}
     }
     if(written!==total) bad("Archive expanded size does not match its metadata.");

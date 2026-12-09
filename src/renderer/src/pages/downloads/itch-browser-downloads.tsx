@@ -81,7 +81,7 @@ export function ItchBrowserDownloads({jobs,runningGameIds}: {jobs: Job[];running
               <Link className="hydra-custom-button hydra-custom-button--secondary" to="/browser" state={{returnTo:"/itch-catalogue"}}>Return to browser</Link>
               <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={working!==null} onClick={()=>void action(job.id,()=>window.electron.cancelItchBrowserDownload(job.id))}>Cancel download</button>
             </>}
-            {job.zipReady && <button type="button" className="hydra-custom-button" disabled={busy||working!==null} onClick={()=>void action(job.id,async()=>{const result=await window.electron.installDownloadedItchZip(job.id);if(!result.ok)throw Error(result.message);await updateLibrary();})}>{working===job.id?"Installing…":"Install downloaded ZIP"}</button>}
+            {job.zipReady && <button type="button" className="hydra-custom-button" disabled={busy||working!==null} onClick={()=>void action(job.id,async()=>{const result=await window.electron.installDownloadedItchZip(job.id);if(!result.ok)throw Error(result.message);await updateLibrary();})}>{working===job.id?"Installing…":"Install downloaded archive"}</button>}
             {job.phase==="installed" && game?.executablePath && <>
               <button type="button" className="hydra-custom-button" disabled={working!==null||runningGameIds===null||!!isRunning} onClick={()=>void action(job.id,()=>window.electron.openGame("custom",game.objectId,game.executablePath!,game.launchOptions))}>{isRunning?"Running":"Play"}</button>
               <Link className="hydra-custom-button hydra-custom-button--secondary" to={buildGameDetailsPath(game)}>Game details</Link>

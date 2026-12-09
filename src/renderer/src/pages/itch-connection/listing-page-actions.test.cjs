@@ -63,8 +63,11 @@ test("verify actual download filename and archive size before automatic installa
   assert.equal(automaticZipRejection("Puzzle.zip",14*1024**3),undefined);
   assert.equal(automaticZipRejection("Puzzle.zip",50*1024**3),undefined);
   assert.match(automaticZipRejection("Puzzle.zip",50*1024**3+1),/50 GiB/);
-  assert.match(automaticZipRejection("Puzzle.7z",500),/not a ZIP/);
-  assert.match(automaticZipRejection("Puzzle",500),/not a ZIP/);
+  assert.equal(automaticZipRejection("Puzzle.7z",500),undefined);
+  assert.equal(automaticZipRejection("Puzzle.RAR",500),undefined);
+  assert.match(automaticZipRejection("Puzzle.rar",50*1024**3+1),/50 GiB/);
+  assert.match(automaticZipRejection("Puzzle.7z.001",500),/not a supported archive/);
+  assert.match(automaticZipRejection("Puzzle",500),/not a supported archive/);
 });
 
 test("prefer highest explicit stable version in the same file family", async () => {
@@ -158,6 +161,15 @@ test("equal displayed versions or disagreement with filename version stay manual
   for(const body of [row("Puzzle.zip","Windows","<span>Version 1.0</span>")+row("Puzzle.zip","Windows","<span>Version 1.0</span>"),row("Puzzle-v1.0.zip","Windows","<span>Version 2.0</span>")+row("Puzzle-v2.0.zip","Windows","<span>Version 2.0</span>")]){
     const f=fixture(body);
     try {assert.equal(f.win.eval(directDownloadScript(url,"windows",true,"original")),"choose");assert.equal(f.clicks(),0);}
+    finally {f.close();}
+  }
+});
+
+test("eligible Windows RAR and 7z releases use the official download button", async () => {
+  const {directDownloadScript,preferredFileRejection} = await import("../../../../main/services/itch-butler/listing-page-actions.ts");
+  for(const filename of ["Puzzle.rar","Puzzle.7z"]){
+    const f=fixture(row(filename));
+    try {assert.equal(f.win.eval(directDownloadScript(url,"windows",true)),"clicked");assert.equal(f.clicks(),1);assert.equal(preferredFileRejection("windows",filename,500),undefined);}
     finally {f.close();}
   }
 });

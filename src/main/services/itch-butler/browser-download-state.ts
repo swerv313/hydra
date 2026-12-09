@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { lstatSync, readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
 
 export type BrowserDownloadPhase = "downloading" | "interrupted" | "downloaded" | "confirming" | "extracting" | "detecting" | "registering" | "installed" | "cancelled" | "failed";
 export type BrowserDownload = {
@@ -9,21 +10,105 @@ export type BrowserDownload = {
 
 const count = (value: number) => Number.isFinite(value) ? Math.max(0,value) : 0;
 
+const HISTORY_LIMIT = 20;
+const HISTORY_BYTES = 512 * 1024;
+const HISTORY_PROGRESS_INTERVAL = 5000;
+const terminalPhases = ["downloaded","installed","cancelled","failed"] as const;
+const livePhases = ["downloading","interrupted","confirming","extracting","detecting","registering"] as const;
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const cleanText = (value: unknown, limit: number) => typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g," ").trim().slice(0,limit) : "";
+function historyUrl(value: unknown, cover = false): string | undefined {
+  if (typeof value !== "string" || value.length > 4096) return undefined;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password || url.port || url.search || url.hash) return undefined;
+    if (cover) return url.hostname === "img.itch.zone" ? url.href : undefined;
+    if (!/^[a-z0-9-]+\.itch\.io$/i.test(url.hostname) || !/^\/[a-z0-9][a-z0-9-]*\/?$/i.test(url.pathname)) return undefined;
+    return url.origin + url.pathname.replace(/\/$/,"");
+  } catch { return undefined; }
+}
+function historyCount(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+function historyEntry(value: unknown, restore: boolean): BrowserDownload | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const data = value as Record<string,unknown>;
+  if (typeof data.id !== "string" || !uuid.test(data.id)) return undefined;
+  if (typeof data.phase !== "string" || ![...terminalPhases,...livePhases].some(phase=>phase===data.phase)) return undefined;
+  let phase = data.phase as BrowserDownloadPhase;
+  let message = cleanText(data.message,1000);
+  if (restore && livePhases.some(value=>value===phase)) {
+    message = phase === "downloading" || phase === "interrupted"
+      ? "Download interrupted by Hydra closing. Start a new download from the catalogue."
+      : "Installation interrupted by Hydra closing. If you kept the ZIP, select it again with Install downloaded ZIP in the catalogue.";
+    phase = "failed";
+  } else if (restore && (phase === "downloaded" || phase === "failed") && data.zipReady === true) {
+    message = (message ? message+" " : "") + "To install the saved ZIP after restarting, select it again under Installation options in the catalogue.";
+  }
+  return {
+    id:data.id,title:cleanText(data.title,200)||"itch.io download",phase,
+    message:message||"Saved download history.",
+    received:historyCount(data.received),total:historyCount(data.total),bps:0,eta:null,
+    // Never restore an executable installation permission or path from disk.
+    zipReady:!restore && data.zipReady === true,
+    objectId:phase==="installed" && typeof data.objectId==="string" && uuid.test(data.objectId) ? data.objectId : undefined,
+    cover:historyUrl(data.cover,true),listingUrl:historyUrl(data.listingUrl),
+  };
+}
+function readHistory(file: string): BrowserDownload[] {
+  try {
+    const info = lstatSync(file);
+    if (!info.isFile() || info.isSymbolicLink() || info.size > HISTORY_BYTES) return [];
+    const data = JSON.parse(readFileSync(file,"utf8")) as {version?:unknown;entries?:unknown};
+    if (data?.version !== 1 || !Array.isArray(data.entries)) return [];
+    const result: BrowserDownload[] = [];
+    const ids = new Set<string>();
+    for (const value of data.entries.slice(0,HISTORY_LIMIT)) {
+      const entry = historyEntry(value,true);
+      if (!entry || ids.has(entry.id)) continue;
+      ids.add(entry.id);
+      result.push(entry);
+    }
+    return result;
+  } catch { return []; }
+}
+
 export class BrowserDownloadState {
   private entries: BrowserDownload[] = [];
   private sample: { time: number; received: number } | undefined;
+  private historyFile: string | undefined;
+  private lastSaved = 0;
+  constructor(historyFile?: string) {
+    this.historyFile = historyFile;
+    if (historyFile) this.entries = readHistory(historyFile);
+  }
+  private persist(force: boolean) {
+    const file = this.historyFile;
+    const now = Date.now();
+    if (!file || (!force && now-this.lastSaved < HISTORY_PROGRESS_INTERVAL)) return;
+    this.lastSaved = now;
+    const temp = file+"."+randomUUID()+".tmp";
+    try {
+      const entries = this.entries.slice(0,HISTORY_LIMIT).map(entry=>historyEntry(entry,false)).filter(Boolean);
+      writeFileSync(temp,JSON.stringify({version:1,entries}),{flag:"wx",mode:0o600});
+      renameSync(temp,file);
+    } catch { /* A history storage failure must not interrupt a live download. */ }
+    finally { try {unlinkSync(temp);} catch { /* Atomic rename already removed it. */ } }
+  }
   get current() { return this.entries[0]; }
   get snapshot() { return this.entries.map(entry => ({...entry})); }
   begin(title: string, total: number, time = Date.now(), cover?: string, listingUrl?: string) {
     if (this.current) this.current.zipReady = false;
     this.entries.unshift({id:randomUUID(),title:title.trim().slice(0,200) || "itch.io download",phase:"downloading",message:"Choose where to save the download.",received:0,total:count(total),bps:0,eta:null,zipReady:false,cover,listingUrl});
-    this.entries.length = Math.min(this.entries.length,20);
+    this.entries.length = Math.min(this.entries.length,HISTORY_LIMIT);
     this.sample = {time,received:0};
+    this.persist(true);
     return this.current!.id;
   }
   update(id: string, received: number, total: number, interrupted = false, time = Date.now()) {
     const task = this.current;
     if (!task || task.id !== id || !["downloading","interrupted"].includes(task.phase)) return;
+    const changedPhase = (task.phase === "interrupted") !== interrupted;
     task.received = count(received);
     task.total = count(total);
     task.phase = interrupted ? "interrupted" : "downloading";
@@ -35,16 +120,19 @@ export class BrowserDownloadState {
       this.sample = {time,received:task.received};
     }
     task.eta = task.total > task.received && task.bps > 0 ? Math.ceil((task.total-task.received)/task.bps) : null;
+    this.persist(changedPhase);
   }
   setPhase(id: string, phase: BrowserDownloadPhase, message: string, extra: Partial<Pick<BrowserDownload,"title"|"zipReady"|"objectId">> = {}) {
     const task = this.current;
     if (!task || task.id !== id) return;
     Object.assign(task,{phase,message,bps:0,eta:null},extra);
+    this.persist(true);
   }
   dismiss(id: string) {
     const task = this.entries.find(entry => entry.id === id);
     if (!task || !["downloaded","installed","failed","cancelled"].includes(task.phase) || task.zipReady) return false;
     this.entries = this.entries.filter(entry => entry.id !== id);
+    this.persist(true);
     return true;
   }
 }

@@ -94,6 +94,7 @@ public static class HydraZip7z {
     info.RedirectStandardOutput = true;
     info.RedirectStandardError = true;
     info.RedirectStandardInput = true;
+    bool writing = !String.IsNullOrEmpty(target);
     using (var child = new Process()) {
       child.StartInfo = info;
       child.ErrorDataReceived += delegate { };
@@ -102,7 +103,7 @@ public static class HydraZip7z {
       child.StandardInput.Close();
       try {
         using (var watchdog = new Timer(delegate(object state) { try { if (!child.HasExited) child.Kill(); } catch {} }, null, 7200000, Timeout.Infinite))
-        using (Stream output = target == null ? Stream.Null : new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+        using (Stream output = !writing ? Stream.Null : new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
           long size = 0;
           long nextCheck = 0;
           byte[] buffer = new byte[1024 * 1024];
@@ -110,7 +111,7 @@ public static class HydraZip7z {
           int read;
           while ((read = input.Read(buffer, 0, buffer.Length)) > 0) {
             if (read > cap - size) return -2;
-            if (target != null && size >= nextCheck) {
+            if (writing && size >= nextCheck) {
               ulong available, capacity, free;
               if (!HydraZipDisk.GetDiskFreeSpaceEx(root, out available, out capacity, out free)) return -4;
               if (available < (ulong)(remaining - size + reserve)) return -5;
@@ -135,7 +136,7 @@ public static class HydraZipDisk {
   [return: MarshalAs(UnmanagedType.Bool)]
   public static extern bool GetDiskFreeSpaceEx(string directory, out ulong available, out ulong capacity, out ulong free);
 }
-'@ -ReferencedAssemblies System.IO.Compression
+'@ -ReferencedAssemblies System.IO.Compression,System
 function Assert-FreeSpace([long]$needed) {
   [UInt64]$available = 0
   [UInt64]$capacity = 0
@@ -188,7 +189,7 @@ try {
       if ($recovered -lt 0) {
         # Use a second, independent decoder when Windows cannot read/verify ZIP64.
         # A successful 7-Zip stream must be at least the sentinel size.
-        $recovered = [HydraZip7z]::StreamEntry($env:HYDRA_ZIP_SOURCE,$name,$null,($limit - $declared),0,0,$prefix)
+        $recovered = [HydraZip7z]::StreamEntry($env:HYDRA_ZIP_SOURCE,$name,"",($limit - $declared),0,0,$prefix)
         if ($recovered -eq -2) { throw 'HYDRA_EXPANSION_LIMIT' }
         if ($recovered -lt 4294967295L) { throw 'HYDRA_ZIP64_INTEGRITY' }
         $use7z = $true

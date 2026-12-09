@@ -1,5 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 import { BrowserDownloadState, matchingDownloadListing, backgroundDownloadStatus } from "./browser-download-state.ts";
 
 test("download progress, speed and ETA derive from received bytes", () => {
@@ -64,4 +68,78 @@ test("background startup waits for delayed file offers and only accepts a new ma
   assert.equal(backgroundDownloadStatus(old,"previous",listing,false,true,true,100,60000),"fallback");
   assert.equal(backgroundDownloadStatus(old,"previous",listing,true,false,true,100,60000),"fallback");
   assert.equal(backgroundDownloadStatus(old,"previous",listing,true,true,false,100,60000),"fallback");
+});
+
+test("download history survives restart, preserves installed identity and supports persistent dismissal", () => {
+  const root = mkdtempSync(join(tmpdir(),"hydra-history-"));
+  const file = join(root,"history.json");
+  try {
+    const jobs = new BrowserDownloadState(file);
+    const objectId = randomUUID();
+    const first = jobs.begin("Installed game",100,Date.now(),"https://img.itch.zone/game.png","https://creator.itch.io/game");
+    jobs.update(first,100,100);
+    jobs.setPhase(first,"installed","Ready",{objectId});
+    const cancelled = jobs.begin("Cancelled game",500);
+    jobs.setPhase(cancelled,"cancelled","Cancelled");
+    const failed = jobs.begin("Failed game",500);
+    jobs.setPhase(failed,"failed","Download failed");
+    const restored = new BrowserDownloadState(file);
+    assert.deepEqual(restored.snapshot.map(job=>job.phase),["failed","cancelled","installed"]);
+    assert.equal(restored.snapshot[2].objectId,objectId);
+    assert.equal(restored.snapshot[2].cover,"https://img.itch.zone/game.png");
+    assert.equal(restored.snapshot[2].listingUrl,"https://creator.itch.io/game");
+    assert.equal(restored.snapshot[2].received,100);
+    assert.equal(restored.dismiss(cancelled),true);
+    assert.deepEqual(new BrowserDownloadState(file).snapshot.map(job=>job.id),[failed,first]);
+  } finally {rmSync(root,{recursive:true,force:true});}
+});
+
+test("restoring live or ready jobs never resumes downloading or restores installation permission", () => {
+  const root = mkdtempSync(join(tmpdir(),"hydra-history-"));
+  const file = join(root,"history.json");
+  try {
+    for (const phase of ["downloading","interrupted","confirming","extracting","detecting","registering","downloaded","failed"] as const) {
+      const jobs = new BrowserDownloadState(file);
+      const id = jobs.begin("Game",200);
+      jobs.update(id,50,200);
+      jobs.setPhase(id,phase,"Last status",{zipReady:phase==="downloaded"||phase==="failed"});
+      const restored = new BrowserDownloadState(file).current!;
+      assert.equal(restored.phase,phase==="downloaded"?"downloaded":"failed");
+      assert.equal(restored.zipReady,false);
+      assert.equal(restored.bps,0);
+      assert.equal(restored.eta,null);
+      assert.equal(restored.received,50);
+      assert.match(restored.message,/closing|restarting/);
+    }
+  } finally {rmSync(root,{recursive:true,force:true});}
+});
+
+test("history is bounded and rejects malformed records, untrusted URLs and unsupported fields", () => {
+  const root = mkdtempSync(join(tmpdir(),"hydra-history-"));
+  const file = join(root,"history.json");
+  try {
+    const jobs = new BrowserDownloadState(file);
+    for(let i=0;i<25;i++) {
+      const id = jobs.begin("Game "+i,100);
+      jobs.setPhase(id,"cancelled","Cancelled");
+    }
+    assert.equal(new BrowserDownloadState(file).snapshot.length,20);
+    const valid = {id:randomUUID(),title:"Saved",phase:"downloaded",message:"Complete",received:100,total:100,zipReady:true,cover:"https://untrusted.example/a.png",listingUrl:"https://creator.itch.io/game?token=secret",archivePath:"C:/private/archive.zip",token:"secret"};
+    writeFileSync(file,JSON.stringify({version:1,entries:[valid,valid,{...valid,id:"bad"},{...valid,id:randomUUID(),phase:"unknown"}]}));
+    const restored = new BrowserDownloadState(file);
+    assert.equal(restored.snapshot.length,1);
+    assert.equal(restored.current?.cover,undefined);
+    assert.equal(restored.current?.listingUrl,undefined);
+    assert.equal(restored.current?.zipReady,false);
+    assert.equal("archivePath" in restored.current!,false);
+    const id = restored.begin("New",1);
+    restored.setPhase(id,"cancelled","Cancelled");
+    assert.doesNotMatch(readFileSync(file,"utf8"),/archivePath|token=secret|untrusted\.example/);
+    writeFileSync(file,"{broken");
+    assert.equal(new BrowserDownloadState(file).snapshot.length,0);
+    writeFileSync(file,JSON.stringify({version:999,entries:[valid]}));
+    assert.equal(new BrowserDownloadState(file).snapshot.length,0);
+    writeFileSync(file," ".repeat(600*1024));
+    assert.equal(new BrowserDownloadState(file).snapshot.length,0);
+  } finally {rmSync(root,{recursive:true,force:true});}
 });

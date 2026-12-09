@@ -60,6 +60,48 @@ using System;
 using System.IO;
 using System.IO.Compression;
 public static class HydraZip64Fixture {
+  // Make the central directory expose the unresolved ZIP32 sentinel while
+  // retaining the correct compressed length, local data and original CRC.
+  // This is a deliberately malformed test archive, not a repair of user data.
+  public static void MakeSentinelFixture(string archive, string output, bool corruptCrc) {
+    long compressed;
+    using (var input = File.OpenRead(archive))
+    using (var zip = new ZipArchive(input, ZipArchiveMode.Read)) {
+      compressed = zip.GetEntry("game/data.bin").CompressedLength;
+    }
+    var bytes = File.ReadAllBytes(archive);
+    int end = bytes.Length - 22;
+    if (BitConverter.ToUInt32(bytes, end) != 0x06054b50U || compressed >= uint.MaxValue) throw new InvalidDataException("Fixture layout");
+    int offset = checked((int)BitConverter.ToUInt32(bytes, end + 16));
+    int entries = BitConverter.ToUInt16(bytes, end + 10);
+    bool patched = false;
+    for (int i = 0; i < entries; i++) {
+      if (BitConverter.ToUInt32(bytes, offset) != 0x02014b50U) throw new InvalidDataException("Fixture directory");
+      int nameLength = BitConverter.ToUInt16(bytes, offset + 28);
+      int extraLength = BitConverter.ToUInt16(bytes, offset + 30);
+      int commentLength = BitConverter.ToUInt16(bytes, offset + 32);
+      string name = System.Text.Encoding.UTF8.GetString(bytes, offset + 46, nameLength);
+      if (name == "game/data.bin") {
+        Buffer.BlockCopy(BitConverter.GetBytes((uint)compressed), 0, bytes, offset + 20, 4);
+        Buffer.BlockCopy(BitConverter.GetBytes(uint.MaxValue), 0, bytes, offset + 24, 4);
+        int extra = offset + 46 + nameLength;
+        int extraEnd = extra + extraLength;
+        while (extra + 4 <= extraEnd) {
+          int length = BitConverter.ToUInt16(bytes, extra + 2);
+          if (extra + 4 + length > extraEnd) throw new InvalidDataException("Fixture extra");
+          if (BitConverter.ToUInt16(bytes, extra) == 1) {
+            bytes[extra] = 255; bytes[extra + 1] = 255;
+            patched = true;
+          }
+          extra += 4 + length;
+        }
+        if (corruptCrc) bytes[offset + 16] ^= 1;
+      }
+      offset += 46 + nameLength + extraLength + commentLength;
+    }
+    if (!patched) throw new InvalidDataException("Fixture ZIP64 field missing");
+    File.WriteAllBytes(output, bytes);
+  }
   public static void Create(string archive, long length) {
     using (var file = new FileStream(archive, FileMode.CreateNew))
     using (var zip = new ZipArchive(file, ZipArchiveMode.Create)) {
@@ -86,8 +128,35 @@ public static class HydraZip64Fixture {
   & $powershell -NoProfile -NonInteractive -EncodedCommand $encoded
   if ($LASTEXITCODE -ne 0) { throw 'ZIP64 extraction failed' }
   if ((Get-Item -LiteralPath (Join-Path $largeDest 'game/data.bin')).Length -ne $largeLength) { throw 'ZIP64 output length mismatch' }
-  Remove-Item -LiteralPath $largeDest,$largeArchive -Recurse -Force
+  Remove-Item -LiteralPath $largeDest -Recurse -Force
   Write-Output 'Real ZIP64 entry larger than 4 GiB extracted successfully.'
+  $sentinelArchive = Join-Path $root 'sentinel.zip'
+  $badCrcArchive = Join-Path $root 'sentinel-bad-crc.zip'
+  [HydraZip64Fixture]::MakeSentinelFixture($largeArchive,$sentinelArchive,$false)
+  [HydraZip64Fixture]::MakeSentinelFixture($largeArchive,$badCrcArchive,$true)
+  $inspect = [IO.Compression.ZipFile]::OpenRead($sentinelArchive)
+  try {
+    if ($inspect.GetEntry('game/data.bin').Length -ne 4294967295L) { throw 'Sentinel fixture did not reproduce the unresolved length' }
+  } finally { $inspect.Dispose() }
+  New-Item -ItemType Directory -Path $largeDest | Out-Null
+  $env:HYDRA_ZIP_SOURCE = $sentinelArchive
+  & $powershell -NoProfile -NonInteractive -EncodedCommand $encoded
+  if ($LASTEXITCODE -ne 0) { throw 'Sentinel recovery failed' }
+  if ((Get-Item -LiteralPath (Join-Path $largeDest 'game/data.bin')).Length -ne $largeLength) { throw 'Sentinel recovery output length mismatch' }
+  Remove-Item -LiteralPath $largeDest -Recurse -Force
+  New-Item -ItemType Directory -Path $largeDest | Out-Null
+  $env:HYDRA_ZIP_SOURCE = $badCrcArchive
+  & $powershell -NoProfile -NonInteractive -EncodedCommand $encoded
+  if ($LASTEXITCODE -ne 39) { throw 'Sentinel recovery accepted invalid CRC or failed unexpectedly' }
+  if (@(Get-ChildItem -LiteralPath $largeDest -Force).Count -ne 0) { throw 'Sentinel CRC failure wrote extracted files' }
+  $env:HYDRA_ZIP_SOURCE = $sentinelArchive
+  $env:HYDRA_ZIP_MAX_EXPANDED = [string](3GB)
+  & $powershell -NoProfile -NonInteractive -EncodedCommand $encoded
+  if ($LASTEXITCODE -ne 25) { throw 'Sentinel recovery ignored expansion cap' }
+  if (@(Get-ChildItem -LiteralPath $largeDest -Force).Count -ne 0) { throw 'Sentinel cap failure wrote extracted files' }
+  $env:HYDRA_ZIP_MAX_EXPANDED = [string](100GB)
+  Remove-Item -LiteralPath $largeDest,$largeArchive,$sentinelArchive,$badCrcArchive -Recurse -Force
+  Write-Output 'Unresolved ZIP64 sentinel recovered with valid CRC; invalid CRC and excess expansion rejected.'
   if (Test-Path (Join-Path $root 'escaped.txt')) { throw 'Archive escaped destination' }
   Write-Output 'ZIP extraction regression tests passed.'
 } finally {

@@ -63,7 +63,7 @@ export function directDownloadScript(expectedUrl: string, platform: DownloadPlat
     function languageOf(name) {
       const normalized = name.toLowerCase().replace(/[_-]+/g," ").replace(/\\s+/g," ").trim();
       const translation = /(?:^|[^a-z])(?:translations?|translated|locali[sz]ations?|fan translations?|language packs?)(?:[^a-z]|$)/i.test(normalized) || /(?:^|[^a-z])(?:translati|translatio|locali[sz]atio)(?:\\.{3}|…)(?:$|\\s)/i.test(normalized);
-      const stem = normalized.replace(/\\.(?:zip|apk|dmg|tar\\.gz|tar\\.xz|tgz|appimage)$/i,"").trim();
+      const stem = normalized.replace(/\\.(?:zip|rar|7z|apk|dmg|tar\\.gz|tar\\.xz|tgz|appimage)$/i,"").trim();
       const matches = [];
       for (const [lang,words] of Object.entries(languageWords)) {
         if (words.some(word=>{
@@ -98,7 +98,7 @@ export function directDownloadScript(expectedUrl: string, platform: DownloadPlat
       const button = buttons[0];
       if (button.tagName === "A" && !/^javascript:void\\(0\\);?$/i.test(button.getAttribute("href") || "") && button.getAttribute("href") !== "#") continue;
       if (button.tagName === "BUTTON" && button.getAttribute("type") !== "button") continue;
-      const extensions = {windows:/\\.zip$/i,android:/\\.apk$/i,macos:/\\.(zip|dmg)$/i,linux:/\\.(zip|tar\\.gz|tar\\.xz|tgz|appimage)$/i};
+      const extensions = {windows:/\\.(zip|rar|7z)$/i,android:/\\.apk$/i,macos:/\\.(zip|dmg)$/i,linux:/\\.(zip|tar\\.gz|tar\\.xz|tgz|appimage)$/i};
       const supported = !/\\.[a-z0-9]{1,8}$/i.test(filename.trim()) || extensions[platform].test(filename.trim()) || /\\bv(?:ersion)?\\s*\\d+(?:\\.\\d+)+$/i.test(filename.trim());
       const label = [filename, name?.textContent || ""].filter(Boolean).join(" ");
       const info = languageOf(filename.trim());
@@ -155,8 +155,8 @@ export function directDownloadScript(expectedUrl: string, platform: DownloadPlat
 
 /** The browser's response filename is authoritative, not the creator's display label. */
 export function automaticZipRejection(filename: string, bytes: number): string | undefined {
-  if (!/\.zip$/i.test(filename)) return "The offered file is not a ZIP. Use manual download if you want to save it.";
-  if (Number.isFinite(bytes) && bytes > MAX_ZIP_ARCHIVE_BYTES) return "This ZIP exceeds the current " + MAX_ZIP_ARCHIVE_GIB + " GiB installation limit. Use manual download to save it without automatic installation.";
+  if (!/\.(zip|rar|7z)$/i.test(filename)) return "The offered file is not a supported archive (ZIP, RAR or 7z). Use manual download to save it.";
+  if (Number.isFinite(bytes) && bytes > MAX_ZIP_ARCHIVE_BYTES) return "This archive exceeds the current " + MAX_ZIP_ARCHIVE_GIB + " GiB installation limit. Use manual download to save it without automatic installation.";
   return undefined;
 }
 

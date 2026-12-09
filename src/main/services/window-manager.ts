@@ -125,6 +125,11 @@ export class WindowManager {
   private static completedItchListing: ItchListingMetadata | undefined;
   private static browserHiddenForDownload = false;
   private static backgroundPreparing = false;
+  private static pendingItchDownloads: Array<{id:string;metadata:ItchListingMetadata;platform:DownloadPlatform;preferLatest:boolean;language:DownloadLanguage}> = [];
+  private static startingQueuedItchId: string | undefined;
+  private static preparingItchListingUrl: string | undefined;
+  private static drainingItchQueue = false;
+  private static stoppingItchQueue = false;
   private static backgroundOutcome: "idle" | "requested" | "manual" | "rejected" = "idle";
   private static preferredDownloadPlatform: DownloadPlatform | undefined;
   public static get itchBrowserDownloads() { return this.itchDownloads.snapshot; }
@@ -173,6 +178,7 @@ export class WindowManager {
       this.preparingItchZip = false;
       this.notifyEmbeddedBrowserState();
       if (this.browserHiddenForDownload && !this.itchDownload) this.closeEmbeddedBrowser();
+      this.scheduleItchQueue();
     }
   }
 
@@ -183,6 +189,7 @@ export class WindowManager {
 
   public static async enableEmbeddedItchDownload(autoInstall = false, listing?: unknown, scoped = false, direct = false, platform: DownloadPlatform = "windows", preferLatest = false, language: DownloadLanguage = "original") {
     const contents = this.embeddedBrowserView?.webContents;
+    if (this.completedItchZip) return {ok:false,message:"Install the saved archive or choose Keep archive in Downloads before starting another download."};
     if (!contents || contents.isDestroyed() || !this.isItchDownloadPage(contents.getURL()) || this.itchDownload || this.preparingItchZip) return { ok: false, message: "Open the official itch.io download page first, and finish any active installation." };
     const epoch = ++this.itchPermissionEpoch;
     const originalPage = contents.getURL();
@@ -218,7 +225,27 @@ export class WindowManager {
     }
     return { ok: true, message: this.itchDownloadMessage };
   }
-  public static cancelEmbeddedItchDownload() {
+  public static cancelEmbeddedItchDownload(id?: unknown) {
+    if (id !== undefined) {
+      if (typeof id !== "string") return;
+      const waiting = this.pendingItchDownloads.findIndex(job=>job.id===id);
+      if (waiting>=0) {
+        this.pendingItchDownloads.splice(waiting,1);
+        this.itchDownloads.setQueuedPhase(id,"cancelled","Removed from the download queue.");
+        return;
+      }
+      if (this.itchDownloads.current?.id!==id) return;
+      if (!this.itchDownload && !this.preparingItchZip && this.completedItchZip && this.itchDownloads.current?.zipReady) {
+        this.completedItchZip = undefined;
+        this.completedItchListing = undefined;
+        this.autoZipInstall.reset();
+        this.itchDownloadMessage = "Archive kept on disk. Automatic installation cleared.";
+        this.itchDownloads.setPhase(id,"downloaded",this.itchDownloadMessage,{zipReady:false});
+        this.notifyEmbeddedBrowserState();
+        this.scheduleItchQueue();
+        return;
+      }
+    }
     const task = this.itchDownloads.current;
     if (this.preparingItchZip) {
       if (task?.phase === "extracting" && this.itchExtractionAbort && !this.itchExtractionAbort.signal.aborted) {
@@ -287,8 +314,47 @@ export class WindowManager {
   public static async startBackgroundItchDownload(listing: unknown, platform: unknown, preferLatest: unknown, language: unknown = "original") {
     const metadata = parseListingMetadata(listing);
     if (!metadata || !validDownloadPlatform(platform)) return {ok:false, fallback:false,message:"Invalid listing or download preference."};
+    if (this.stoppingItchQueue) return {ok:false,fallback:false,message:"Hydra is closing."};
+    const normalizedLanguage = normalizeDownloadLanguage(language);
+    if (this.backgroundPreparing || this.itchDownload || this.preparingItchZip || this.completedItchZip || this.drainingItchQueue || this.pendingItchDownloads.length) {
+      const current = this.itchDownloads.current;
+      if (this.preparingItchListingUrl===metadata.url || (current?.listingUrl===metadata.url && (this.itchDownload || this.preparingItchZip || this.completedItchZip)) || this.pendingItchDownloads.some(job=>job.metadata.url===metadata.url) || (this.startingQueuedItchId && this.itchDownloads.snapshot.some(job=>job.id===this.startingQueuedItchId && job.listingUrl===metadata.url))) return {ok:false,fallback:false,message:"This game already has a pending download or installation."};
+      const id = this.itchDownloads.enqueue(metadata.title,metadata.cover,metadata.url);
+      if (!id) return {ok:false,fallback:false,message:"The itch.io download queue is full (five waiting games)."};
+      this.pendingItchDownloads.push({id,metadata,platform,preferLatest:preferLatest===true,language:normalizedLanguage});
+      this.scheduleItchQueue();
+      return {ok:true,fallback:false,message:"Game added to the download queue. See Downloads for its status."};
+    }
+    return this.launchBackgroundItchDownload(metadata,platform,preferLatest===true,normalizedLanguage);
+  }
+
+  private static scheduleItchQueue() {
+    queueMicrotask(()=>void this.drainItchQueue());
+  }
+
+  private static async drainItchQueue() {
+    if (this.stoppingItchQueue || this.drainingItchQueue || this.backgroundPreparing || this.getEmbeddedBrowserView() || this.itchDownload || this.preparingItchZip || this.completedItchZip) return;
+    const next = this.pendingItchDownloads.shift();
+    if (!next) return;
+    this.drainingItchQueue = true;
+    this.startingQueuedItchId = next.id;
+    this.itchDownloads.setQueuedPhase(next.id,"starting","Opening the official listing and preparing the download…");
+    try {
+      const result = await this.launchBackgroundItchDownload(next.metadata,next.platform,next.preferLatest,next.language);
+      if (!result.ok) this.itchDownloads.setQueuedPhase(next.id,"failed",result.message+" Use Find in catalogue to try again.");
+    } catch {
+      this.itchDownloads.setQueuedPhase(next.id,"failed","Could not start this queued download. Use Find in catalogue to try again.");
+    } finally {
+      this.startingQueuedItchId = undefined;
+      this.drainingItchQueue = false;
+      this.scheduleItchQueue();
+    }
+  }
+
+  private static async launchBackgroundItchDownload(metadata: ItchListingMetadata, platform: DownloadPlatform, preferLatest: boolean, language: DownloadLanguage) {
     if (this.backgroundPreparing || this.getEmbeddedBrowserView() || this.itchDownload || this.preparingItchZip) return {ok:false,fallback:false,message:"Close the existing browser or finish the current download first."};
     this.backgroundPreparing = true;
+    this.preparingItchListingUrl = metadata.url;
     this.backgroundOutcome = "idle";
     const previous = this.itchDownloads.current?.id;
     let view: WebContentsView | null = null;
@@ -320,11 +386,13 @@ export class WindowManager {
     finally {
       clearTimeout(loadingTimer);
       this.backgroundPreparing = false;
+      this.preparingItchListingUrl = undefined;
       this.backgroundOutcome = "idle";
       if (view && this.getEmbeddedBrowserView() === view) {
         if (this.itchDownload || this.preparingItchZip) this.browserHiddenForDownload = true;
         else this.closeEmbeddedBrowser();
       }
+      this.scheduleItchQueue();
     }
   }
 
@@ -392,7 +460,7 @@ export class WindowManager {
         this.completedItchZip = undefined;
         this.completedItchListing = metadata;
         this.itchDownloadListing = undefined;
-        const jobId = this.itchDownloads.begin(metadata?.title || item.getFilename(),item.getTotalBytes(),Date.now(),metadata?.cover,metadata?.url);
+        const jobId = this.itchDownloads.begin(metadata?.title || item.getFilename(),item.getTotalBytes(),Date.now(),metadata?.cover,metadata?.url,this.backgroundPreparing ? this.startingQueuedItchId : undefined);
         item.setSaveDialogOptions({ title: "Save itch.io game download" });
         this.itchDownloadMessage = "Choose a destination for the game file. Keep Hydra running until the download finishes.";
         this.notifyEmbeddedBrowserState();
@@ -419,6 +487,7 @@ export class WindowManager {
           const autoId = this.autoZipInstall.pendingId;
           if (autoId) void this.installDownloadedItchZip(jobId,autoId);
           else if (this.browserHiddenForDownload) this.closeEmbeddedBrowser();
+          this.scheduleItchQueue();
         });
       };
       browserSession.on("will-download", onDownload);
@@ -543,6 +612,11 @@ export class WindowManager {
     this.embeddedBrowserView?.setBounds(this.embeddedBrowserBounds);
   }
   public static closeEmbeddedBrowser(force = false) {
+    if (force) {
+      this.stoppingItchQueue = true;
+      for (const job of this.pendingItchDownloads.splice(0)) this.itchDownloads.setQueuedPhase(job.id,"cancelled","Download queue cleared when Hydra closed.");
+      if (this.startingQueuedItchId) this.itchDownloads.setQueuedPhase(this.startingQueuedItchId,"cancelled","Download queue cleared when Hydra closed.");
+    }
     // A stale renderer cleanup must not destroy a newly preparing hidden view.
     if (!force && this.backgroundPreparing && !this.itchDownload && !this.preparingItchZip) return;
     ++this.itchPermissionEpoch;
@@ -574,6 +648,7 @@ export class WindowManager {
     this.embeddedBrowserLoading = false;
     this.embeddedBrowserError = "";
     this.notifyEmbeddedBrowserState();
+    if (!force) this.scheduleItchQueue();
   }
 
   private static authWindow: Electron.BrowserWindow | null = null;
@@ -853,6 +928,7 @@ export class WindowManager {
       webPreferences: this.getDecoratedWindowWebPreferences(),
     });
     this.mainWindowInstance = mainWindow;
+    this.stoppingItchQueue = false;
 
     this.deferredMainMaximize = false;
 

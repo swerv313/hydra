@@ -65,7 +65,7 @@ ipcMain.handle("itch:dismiss-browser-download", (event, id: unknown) => { assert
 ipcMain.handle("itch:import-zip", event => { assertItchSender(event); return prepareItchZip(); });
 ipcMain.handle("itch:import-listing-zip", (event, listing: unknown) => { assertItchSender(event); return importListingZip(listing); });
 ipcMain.handle("itch:enable-browser-download", (event, autoInstall?: unknown, listing?: unknown, scoped?: unknown, direct?: unknown, platform?: unknown, preferLatest?: unknown, language?: unknown) => { assertItchSender(event); const selected = platform === "android" || platform === "macos" || platform === "linux" ? platform : "windows"; return WindowManager.enableEmbeddedItchDownload(autoInstall === true,listing,scoped === true,direct === true,selected,preferLatest === true,normalizeDownloadLanguage(language)); });
-ipcMain.handle("itch:cancel-browser-download", (event, id?: unknown) => { assertItchSender(event); if (id !== undefined && WindowManager.itchBrowserDownloads[0]?.id !== id) return; return WindowManager.cancelEmbeddedItchDownload(); });
+ipcMain.handle("itch:cancel-browser-download", (event, id?: unknown) => { assertItchSender(event); return WindowManager.cancelEmbeddedItchDownload(id); });
 ipcMain.handle("browser:open", browserHandler((url: string) => WindowManager.openEmbeddedBrowser(url)));
 ipcMain.handle("browser:navigate", browserHandler((url: string) => WindowManager.openEmbeddedBrowser(url)));
 ipcMain.handle("browser:back", browserHandler(() => WindowManager.embeddedBrowserBack()));

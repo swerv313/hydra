@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
 
-export type BrowserDownloadPhase = "downloading" | "interrupted" | "downloaded" | "confirming" | "extracting" | "detecting" | "registering" | "installed" | "cancelled" | "failed";
+export type BrowserDownloadPhase = "queued" | "starting" | "downloading" | "interrupted" | "downloaded" | "confirming" | "extracting" | "detecting" | "registering" | "installed" | "cancelled" | "failed";
 export type BrowserDownload = {
   id: string; title: string; phase: BrowserDownloadPhase; message: string;
   received: number; total: number; bps: number; eta: number | null;
@@ -15,7 +15,7 @@ const HISTORY_LIMIT = 20;
 const HISTORY_BYTES = 512 * 1024;
 const HISTORY_PROGRESS_INTERVAL = 5000;
 const terminalPhases = ["downloaded","installed","cancelled","failed"] as const;
-const livePhases = ["downloading","interrupted","confirming","extracting","detecting","registering"] as const;
+const livePhases = ["queued","starting","downloading","interrupted","confirming","extracting","detecting","registering"] as const;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const cleanText = (value: unknown, limit: number) => typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g," ").trim().slice(0,limit) : "";
 function historyUrl(value: unknown, cover = false): string | undefined {
@@ -39,7 +39,7 @@ function historyEntry(value: unknown, restore: boolean): BrowserDownload | undef
   let phase = data.phase as BrowserDownloadPhase;
   let message = cleanText(data.message,1000);
   if (restore && livePhases.some(value=>value===phase)) {
-    message = phase === "downloading" || phase === "interrupted"
+    message = phase === "queued" || phase === "starting" ? "Queued download interrupted by Hydra closing. Start it again from the catalogue." : phase === "downloading" || phase === "interrupted"
       ? "Download interrupted by Hydra closing. Start a new download from the catalogue."
       : "Installation interrupted by Hydra closing. If you kept the archive, select it again with Install downloaded archive in the catalogue.";
     phase = "failed";
@@ -96,12 +96,46 @@ export class BrowserDownloadState {
     } catch { /* A history storage failure must not interrupt a live download. */ }
     finally { try {unlinkSync(temp);} catch { /* Atomic rename already removed it. */ } }
   }
-  get current() { return this.entries[0]; }
+  get current() { return this.entries.find(entry=>entry.phase !== "queued" && entry.phase !== "starting"); }
   get snapshot() { return this.entries.map(entry => ({...entry})); }
-  begin(title: string, total: number, time = Date.now(), cover?: string, listingUrl?: string) {
+  enqueue(title: string, cover?: string, listingUrl?: string) {
+    if (this.entries.filter(entry=>entry.phase==="queued"||entry.phase==="starting").length >= 5) return undefined;
+    const id = randomUUID();
+    const entry: BrowserDownload = {id,title:title.trim().slice(0,200)||"itch.io download",phase:"queued",message:"Waiting for the current download and installation to finish.",received:0,total:0,bps:0,eta:null,zipReady:false,cover,listingUrl};
+    // Preserve the existing active job as current. Pending entries cannot be evicted by history trimming.
+    const lastWaiting = this.entries.reduce((last,job,index)=>job.phase==="queued"||job.phase==="starting"?index:last,-1);
+    this.entries.splice(Math.max(this.current ? this.entries.indexOf(this.current)+1 : 0,lastWaiting+1),0,entry);
+    this.trim();
+    this.persist(true);
+    return id;
+  }
+  setQueuedPhase(id: string, phase: "queued"|"starting"|"cancelled"|"failed", message: string) {
+    const entry = this.entries.find(job=>job.id===id);
+    if (!entry || (entry.phase!=="queued" && entry.phase!=="starting")) return false;
+    entry.phase = phase;
+    entry.message = message;
+    // Terminal queue failures must not replace the current active job.
+    if (phase === "cancelled" || phase === "failed") {
+      this.entries = this.entries.filter(job=>job!==entry);
+      this.entries.push(entry);
+    }
+    this.persist(true);
+    return true;
+  }
+  private trim() {
+    while (this.entries.length > HISTORY_LIMIT) {
+      let index = this.entries.length-1;
+      while(index>=0 && (this.entries[index].phase==="queued" || this.entries[index].phase==="starting" || this.entries[index]===this.current)) index--;
+      if(index<0) break;
+      this.entries.splice(index,1);
+    }
+  }
+  begin(title: string, total: number, time = Date.now(), cover?: string, listingUrl?: string, queuedId?: string) {
     if (this.current) this.current.zipReady = false;
-    this.entries.unshift({id:randomUUID(),title:title.trim().slice(0,200) || "itch.io download",phase:"downloading",message:"Choose where to save the download.",received:0,total:count(total),bps:0,eta:null,zipReady:false,cover,listingUrl});
-    this.entries.length = Math.min(this.entries.length,HISTORY_LIMIT);
+    const pending = this.entries.find(entry=>entry.id===queuedId&&entry.phase==="starting");
+    if (pending) this.entries = this.entries.filter(entry=>entry!==pending);
+    this.entries.unshift({id:pending?.id ?? randomUUID(),title:title.trim().slice(0,200) || "itch.io download",phase:"downloading",message:"Choose where to save the download.",received:0,total:count(total),bps:0,eta:null,zipReady:false,cover,listingUrl});
+    this.trim();
     this.sample = {time,received:0};
     this.persist(true);
     return this.current!.id;

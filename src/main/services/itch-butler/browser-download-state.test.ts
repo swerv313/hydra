@@ -174,3 +174,44 @@ test("extraction progress is separate from download history and rejects stale up
   jobs.updateExtraction(id,0,1000,6000);
   assert.equal(jobs.current?.extracted,0);
 });
+
+
+test("queue preserves active progress, waiting identity, order and bounded history", () => {
+  const jobs = new BrowserDownloadState();
+  const active = jobs.begin("Active",1000,1000);
+  const first = jobs.enqueue("First")!;
+  const second = jobs.enqueue("Second")!;
+  assert.deepEqual(jobs.snapshot.map(job=>job.id),[active,first,second]);
+  jobs.update(active,200,1000,false,2000);
+  assert.equal(jobs.current?.received,200);
+  assert.equal(jobs.dismiss(first),false);
+  assert.equal(jobs.setQueuedPhase(second,"cancelled","Removed"),true);
+  assert.equal(jobs.current?.id,active);
+  jobs.setPhase(active,"installed","Ready");
+  assert.equal(jobs.setQueuedPhase(first,"starting","Preparing"),true);
+  assert.equal(jobs.begin("First",100,3000,undefined,undefined,first),first);
+  assert.equal(jobs.current?.phase,"downloading");
+  assert.equal(jobs.snapshot.filter(job=>job.id===first).length,1);
+  jobs.setPhase(first,"downloaded","Ready",{zipReady:true});
+  const waiting=Array.from({length:5},(_,i)=>jobs.enqueue("Waiting "+i));
+  assert.ok(waiting.every(Boolean));
+  assert.equal(jobs.enqueue("Overflow"),undefined);
+  assert.equal(jobs.current?.zipReady,true);
+  assert.equal(jobs.snapshot.length,8);
+});
+
+test("queued requests are recorded but never automatically resumed after restart", () => {
+  const root=mkdtempSync(join(tmpdir(),"hydra-queue-"));
+  try {
+    const file=join(root,"history.json");
+    const jobs=new BrowserDownloadState(file);
+    const waiting=jobs.enqueue("Waiting")!;
+    const starting=jobs.enqueue("Starting")!;
+    jobs.setQueuedPhase(starting,"starting","Opening");
+    const restored=new BrowserDownloadState(file);
+    assert.equal(restored.snapshot.length,2);
+    assert.ok(restored.snapshot.every(job=>job.phase==="failed"&&!job.zipReady));
+    assert.ok(restored.snapshot.some(job=>job.id===waiting));
+    assert.ok(restored.snapshot.some(job=>job.id===starting));
+  } finally {rmSync(root,{recursive:true,force:true});}
+});

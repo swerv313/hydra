@@ -9,9 +9,10 @@ import "./itch-downloads.css";
 
 type Job = Awaited<ReturnType<typeof window.electron.getItchBrowserDownloads>>[number];
 const active = (job: Job) => ["downloading","interrupted"].includes(job.phase);
+const waiting = (job: Job) => job.phase === "queued" || job.phase === "starting";
 const installing = (job: Job) => ["confirming","extracting","detecting","registering"].includes(job.phase);
 const labels: Record<Job["phase"],string> = {
-  downloading:"Downloading",interrupted:"Interrupted",downloaded:"Downloaded",confirming:"Awaiting confirmation",
+  queued:"Queued",starting:"Preparing download",downloading:"Downloading",interrupted:"Interrupted",downloaded:"Downloaded",confirming:"Awaiting confirmation",
   extracting:"Extracting",detecting:"Detecting executable",registering:"Registering game",installed:"Installed",cancelled:"Cancelled",failed:"Failed",
 };
 
@@ -60,7 +61,7 @@ export function ItchBrowserDownloads({jobs,runningGameIds}: {jobs: Job[];running
   if (!jobs.length) return null;
   return <section className="itch-downloads" aria-label="itch.io browser downloads">
     <div className="itch-downloads__header"><h2>itch.io game downloads</h2><Link className="hydra-custom-button hydra-custom-button--secondary" to="/itch-catalogue">Browse itch.io</Link></div>
-    <p>Recent itch.io downloads are saved across restarts (up to 20). Dismiss removes the history entry, not downloaded files or installed games.</p>
+    <p>Queue up to five waiting games. Downloads and installations run one at a time. Recent history is saved across restarts; waiting downloads must be requested again after closing Hydra.</p>
     {jobs.map(job=>{
       const game = library.find(game=>game.shop==="custom" && game.objectId===job.objectId && !game.isDeleted);
       const isRunning = !!game && runningGameIds?.has(game.id);
@@ -85,14 +86,16 @@ export function ItchBrowserDownloads({jobs,runningGameIds}: {jobs: Job[];running
               <Link className="hydra-custom-button hydra-custom-button--secondary" to="/browser" state={{returnTo:"/itch-catalogue"}}>Return to browser</Link>
               <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={working!==null} onClick={()=>void action(job.id,()=>window.electron.cancelItchBrowserDownload(job.id))}>Cancel download</button>
             </>}
+            {job.phase === "queued" && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={working!==null} onClick={()=>void action(job.id,()=>window.electron.cancelItchBrowserDownload(job.id))}>Cancel queued download</button>}
             {job.phase === "extracting" && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={job.message.startsWith("Cancelling")} onClick={()=>void window.electron.cancelItchBrowserDownload(job.id).catch(()=>showErrorToast("itch.io download","Could not cancel extraction."))}>Cancel extraction</button>}
             {job.zipReady && <button type="button" className="hydra-custom-button" disabled={busy||working!==null} onClick={()=>void action(job.id,async()=>{const result=await window.electron.installDownloadedItchZip(job.id);if(!result.ok)throw Error(result.message);await updateLibrary();})}>{working===job.id?"Installing…":"Install downloaded archive"}</button>}
+            {job.zipReady && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={busy||working!==null} onClick={()=>void action(job.id,()=>window.electron.cancelItchBrowserDownload(job.id))}>Keep archive and skip installation</button>}
             {job.phase==="installed" && game?.executablePath && <>
               <button type="button" className="hydra-custom-button" disabled={working!==null||runningGameIds===null||!!isRunning} onClick={()=>void action(job.id,()=>window.electron.openGame("custom",game.objectId,game.executablePath!,game.launchOptions))}>{isRunning?"Running":"Play"}</button>
               <Link className="hydra-custom-button hydra-custom-button--secondary" to={buildGameDetailsPath(game)}>Game details</Link>
             </>}
-            {!active(job)&&!installing(job)&&!job.zipReady && job.phase!=="installed" && job.listingUrl && <Link className="hydra-custom-button hydra-custom-button--secondary" to="/itch-catalogue" state={{reopenListing:job.listingUrl}}>Find in catalogue</Link>}
-            {!active(job)&&!installing(job)&&!job.zipReady && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={working!==null} onClick={()=>void action(job.id,()=>window.electron.dismissItchBrowserDownload(job.id))}>Dismiss</button>}
+            {!active(job)&&!installing(job)&&!waiting(job)&&!job.zipReady && job.phase!=="installed" && job.listingUrl && <Link className="hydra-custom-button hydra-custom-button--secondary" to="/itch-catalogue" state={{reopenListing:job.listingUrl}}>Find in catalogue</Link>}
+            {!active(job)&&!installing(job)&&!waiting(job)&&!job.zipReady && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={working!==null} onClick={()=>void action(job.id,()=>window.electron.dismissItchBrowserDownload(job.id))}>Dismiss</button>}
           </div>
         </div>
       </article>;

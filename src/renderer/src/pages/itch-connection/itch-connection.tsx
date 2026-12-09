@@ -218,7 +218,7 @@ export function ItchConnection() {
         <h2>Download preferences</h2>
         <div className="itch-connection__filters">
           <label>Preferred download platform <select aria-label="Preferred download platform" value={downloadPreferences.platform} onChange={event=>changeDownloadPreferences({platform:event.target.value as DownloadPlatform})}>
-            <option value="windows">Windows PC (ZIP, install)</option><option value="android">Android (APK, save only)</option><option value="macos">macOS (ZIP/DMG, save only)</option><option value="linux">Linux (archive/AppImage, save only)</option>
+            <option value="windows">Windows PC (ZIP/RAR/7z, install)</option><option value="android">Android (APK, save only)</option><option value="macos">macOS (ZIP/DMG, save only)</option><option value="linux">Linux (archive/AppImage, save only)</option>
           </select></label>
         </div>
         <div className="itch-connection__filters">

@@ -113,7 +113,11 @@ export class WindowManager {
   private static completedItchZip: string | undefined;
   private static readonly autoZipInstall = new BrowserZipAutoInstall();
   private static preparingItchZip = false;
-  private static readonly itchDownloads = new BrowserDownloadState();
+  private static itchDownloadHistory: BrowserDownloadState | undefined;
+  private static get itchDownloads() {
+    // Initialise lazily, after Electron has established the current userData path.
+    return this.itchDownloadHistory ??= new BrowserDownloadState(path.join(app.getPath("userData"),"itch-download-history.json"));
+  }
   private static itchDownloadListing: ItchListingMetadata | undefined;
   private static scopedItchPermission = false;
   private static itchPermissionEpoch = 0;

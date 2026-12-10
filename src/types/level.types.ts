@@ -67,7 +67,7 @@ export interface ItchInstalledRelease {
   version: string;
   family: string;
   language: string;
-  source: "archive" | "confirmed";
+  source: "archive" | "confirmed" | "recovered";
 }
 export interface ItchGameUpdate {
   status: "available" | "current" | "unknown" | "unavailable";

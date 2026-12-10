@@ -47,6 +47,7 @@ import "./screenshot-input";
 
 // General-purpose browser commands, restricted to Hydra's main renderer.
 import { WindowManager } from "@main/services/window-manager";
+import { chooseOriginalItchArchive } from "@main/services/itch-butler/recover-installed-release";
 import { checkItchGameUpdates, setItchInstalledRelease } from "@main/services/itch-butler/game-updates";
 
 const trustedBrowserSender = (event: Electron.IpcMainInvokeEvent) =>
@@ -57,6 +58,7 @@ const browserHandler = (action: (...args: any[]) => unknown) =>
     return action(...args);
   };
 ipcMain.handle("itch:check-game-updates",(event,objectId?:unknown)=>{assertItchSender(event);return checkItchGameUpdates(true,objectId);});
+ipcMain.handle("itch:choose-original-archive",async(event,objectId:unknown)=>{assertItchSender(event);if(typeof objectId!=="string"||!/^[0-9a-f-]{36}$/i.test(objectId))return {ok:false,message:"Invalid game."};const result=await chooseOriginalItchArchive();if(!result.ok||!result.release)return {ok:false,message:result.message,filename:result.filename};const saved=await setItchInstalledRelease(objectId,result.release.archiveName,result.release.version,result.release.language);return {...saved,filename:result.release.archiveName};});
 ipcMain.handle("itch:set-installed-release",(event,objectId:unknown,filename:unknown,version:unknown,language:unknown)=>{assertItchSender(event);return setItchInstalledRelease(objectId,filename,version,language);});
 ipcMain.handle("itch:refresh-installed-screenshots", (event, objectId: unknown) => { assertItchSender(event); return WindowManager.refreshInstalledItchScreenshots(objectId); });
 ipcMain.handle("itch:has-managed-zip", (event, objectId: unknown) => { assertItchSender(event); return hasManagedItchZip(objectId); });

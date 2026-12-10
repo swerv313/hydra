@@ -7,19 +7,19 @@ import { gamesSublevel, levelKeys } from "@main/level";
 import { removeLibraryGame } from "@main/helpers/remove-library-game";
 import { isGameRunning } from "@main/services/game-running-state";
 
-type Receipt = { folder: string; executable: string; token: string };
+type Receipt = { folder: string; executable: string; token: string; archiveName?: string };
 const receiptDir = () => join(app.getPath("userData"), "itch-zip-receipts");
 const receiptPath = (exe: string) => join(receiptDir(), createHash("sha256").update(exe.toLowerCase()).digest("hex") + ".json");
 const markerName = (token: string) => ".hydra-itch-install-" + token;
 const validToken = (token: unknown): token is string => typeof token === "string" && /^[0-9a-f-]{36}$/.test(token);
-export async function recordZipInstallation(folder: string, executable: string) {
+export async function recordZipInstallation(folder: string, executable: string, archiveName?:string) {
   const root = await realpath(folder);
   const exe = await realpath(executable);
   if (!isManagedZipRoot(root,exe)) throw new Error("Invalid installation root");
   const token = randomUUID();
   await mkdir(receiptDir(), { recursive: true });
   await writeFile(join(root,markerName(token)),token,{flag:"wx"});
-  await writeFile(receiptPath(exe),JSON.stringify({folder:root,executable:exe,token}),{flag:"wx"});
+  await writeFile(receiptPath(exe),JSON.stringify({folder:root,executable:exe,token,archiveName}),{flag:"wx"});
 }
 export async function verifiedReceipt(exe: string): Promise<Receipt | null> {
   if (process.platform !== "win32") return null;
@@ -35,7 +35,7 @@ export async function verifiedReceipt(exe: string): Promise<Receipt | null> {
     const markerStat = await lstat(marker);
     if (!markerStat.isFile() || markerStat.isSymbolicLink() || markerStat.size !== raw.token.length ||
       await readFile(marker,"utf8") !== raw.token) return null;
-    return {folder:raw.folder,executable:raw.executable,token:raw.token};
+    return {folder:raw.folder,executable:raw.executable,token:raw.token,archiveName:typeof raw.archiveName==="string"&&raw.archiveName.length<=240&&!/[\\/:]/.test(raw.archiveName)?raw.archiveName:undefined};
   } catch { return null; }
 }
 export async function moveZipReceipt(receipt: Receipt, folder: string, executable: string) {
@@ -45,7 +45,7 @@ export async function moveZipReceipt(receipt: Receipt, folder: string, executabl
   const marker = join(root,markerName(receipt.token));
   const info = await lstat(marker);
   if (!info.isFile() || info.isSymbolicLink() || info.size !== receipt.token.length || await readFile(marker,"utf8") !== receipt.token) throw new Error("Installation marker missing");
-  await writeFile(receiptPath(exe),JSON.stringify({folder:root,executable:exe,token:receipt.token}),{flag:"wx"});
+  await writeFile(receiptPath(exe),JSON.stringify({folder:root,executable:exe,token:receipt.token,archiveName:receipt.archiveName}),{flag:"wx"});
   return exe;
 }
 export async function forgetZipReceipt(exe: string) { await unlink(receiptPath(exe)).catch(()=>{}); }

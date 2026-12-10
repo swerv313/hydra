@@ -492,7 +492,7 @@ export async function prepareItchZip(downloadedPath?: string, onPhase?: (phase: 
     }
     keep = true;
     onPhase?.("registering");
-    await recordZipInstallation(root, executable);
+    await recordZipInstallation(root, executable, basename(source));
     await rememberInstallParent(preferenceFile, parent);
     return { ok: true as const, message: "Game extracted. Ready to register in Hydra.", executablePath: resolve(executable), title: basename(source, extname(source)).slice(0, 200), archiveName:basename(source) };
   } catch (error) {

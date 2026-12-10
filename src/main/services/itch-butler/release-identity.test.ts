@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { captureRelease, confirmRelease, evaluateRelease, compareVersions, safeReleaseNotes } from "./release-identity.ts";
+import { captureRelease, confirmRelease, evaluateRelease, compareVersions, safeReleaseNotes, archiveSlug, recoverLegacyRelease, localVersionFromText } from "./release-identity.ts";
 const row=(name:string,version?:string,language?:string)=>({name,version,translated:!!language,languages:language?[language]:[]});
 test("new archive versions compare numerically and keep matching release families",()=>{
   const installed=captureRelease("Puzzle-v1.9-win.zip")!;
@@ -42,4 +42,30 @@ test("language variants remain separate and notes cannot point outside the listi
   assert.deepEqual(safeReleaseNotes(url,{title:"Release notes",url:url+"/devlog/123/release"}),{title:"Release notes",url:url+"/devlog/123/release"});
   assert.equal(safeReleaseNotes(url,{title:"Bad",url:"https://example.com/devlog/123"}),undefined);
   assert.equal(safeReleaseNotes(url,{title:"Bad",url:url+"-other/devlog/123"}),undefined);
+});
+
+test("older installations recover a retained original archive without using the current public version",()=>{
+  const archive="Puzzle-v1.2-win.zip";
+  const root="itch-"+archiveSlug(archive)+"-abc123";
+  const recovered=recoverLegacyRelease(root,[archive],[],[],[row("Puzzle-v2.0-win.zip")]);
+  assert.equal(recovered?.version,"1.2");
+  assert.equal(recovered?.source,"recovered");
+  assert.equal(evaluateRelease(recovered,[row("Puzzle-v2.0-win.zip")]).status,"available");
+});
+test("truncated root needs local corroboration, and conflicting version evidence stays unknown",()=>{
+  const archive="download-VeryLongGameName-v1.2-win.zip";
+  const root="itch-"+archiveSlug(archive)+"-abc123";
+  assert.equal(recoverLegacyRelease(root,[archive],[],[],[row("VeryLongGameName-v3.0-win.zip")]),undefined);
+  assert.equal(recoverLegacyRelease(root,[archive],[],["1.2"],[])?.version,"1.2");
+  assert.equal(recoverLegacyRelease(root,[archive],[],["1.2","2.0"],[]),undefined);
+  assert.equal(recoverLegacyRelease(root,[],["VeryLongGameName-v1.2-win"],[],[])?.version,"1.2");
+  assert.equal(recoverLegacyRelease(root,[],[],[],[row("VeryLongGameName-v3.0-win.zip")]),undefined);
+});
+test("static version files are parsed without executing code; unknown installed version can show a public latest release",()=>{
+  assert.equal(localVersionFromText('define config.version = "1.2.3" # release',true),"1.2.3");
+  assert.equal(localVersionFromText('define config.version = get_version()',true),undefined);
+  assert.equal(localVersionFromText('Version: 1.2.3',false),"1.2.3");
+  const status=evaluateRelease(undefined,[row("Puzzle-v2.0-win.zip")]);
+  assert.equal(status.status,"unknown");
+  assert.equal(status.latestVersion,"2.0");
 });

@@ -57,7 +57,14 @@ export function confirmRelease(filename:unknown,version:unknown,language:unknown
 }
 export function evaluateRelease(installed:ItchInstalledRelease|undefined,raw:unknown,now=Date.now()):ItchGameUpdate{
   const unknown=(message:string):ItchGameUpdate=>({status:"unknown",checkedAt:now,message});
-  if(!installed)return unknown("Installed version is not recorded. Confirm the original archive and version.");
+  if(!installed){
+    const publicRows=candidates(raw).filter(row=>candidateLanguage(row)==="original").flatMap(row=>{const release=identity(row.name,row.version);return release?[release]:[];});
+    const families=new Set(publicRows.map(row=>row.family));
+    publicRows.sort((a,b)=>compareVersions(b.version,a.version));
+    const latest=publicRows[0];
+    const unique=latest&&families.size===1&&publicRows.filter(row=>compareVersions(row.version,latest.version)===0).length===1;
+    return {...unknown("Hydra could not verify the installed version from local evidence. You can optionally select the original archive."),...(unique?{latestVersion:latest.version}:{})};
+  }
   const validated=confirmRelease(installed.archiveName,installed.version,installed.language);
   if(!validated||validated.family!==installed.family)return unknown("Installed release identity could not be verified.");
   const matching=candidates(raw).filter(row=>candidateLanguage(row)===installed.language)
@@ -80,4 +87,66 @@ export function safeReleaseNotes(listing:string,value:unknown){
     const title=row.title.replace(/[\x00-\x1f\x7f]/g," ").trim().slice(0,160);
     return title?{title,url:url.href}:undefined;
   }catch{return;}
+}
+
+// Hydra's old installer retained at most 20 characters of the original archive stem.
+export const archiveSlug=(filename:string)=>filename.replace(/\.(zip|rar|7z)$/i,"").replace(/[^a-z0-9-]+/gi,"-").slice(0,20).toLowerCase();
+export const legacyRootSlug=(root:string)=>/^itch-(.+)-[a-z0-9]{6}$/i.exec(root)?.[1].toLowerCase();
+const stripDownload=(name:string)=>name.replace(/^download-/i,"");
+const versionKey=(version:string)=>version.split(".").map(Number).concat([0,0,0,0]).slice(0,4).join(".");
+export function localVersionFromText(text:string,renpy:boolean){
+  if(renpy){
+    const matches=[...text.matchAll(/^\s*(?:define\s+)?config\.version\s*=\s*["'](\d{1,6}(?:\.\d{1,6}){0,3})["']\s*(?:#.*)?$/gm)];
+    const values=[...new Set(matches.map(match=>match[1]))];
+    return values.length===1?values[0]:undefined;
+  }
+  const match=/^\s*(?:version\s*[:=]?\s*)?v?(\d{1,6}(?:\.\d{1,6}){0,3})\s*$/i.exec(text);
+  return match?.[1];
+}
+/** No online version is ever used as evidence of the locally installed version. */
+export function recoverLegacyRelease(rootName:string,archiveNames:string[],localNames:string[],versions:string[],rows:unknown):ItchInstalledRelease|undefined{
+  const slug=legacyRootSlug(rootName);
+  if(!slug)return;
+  const matchingLocalNames=localNames.map(name=>name.replace(/\.(exe|zip|rar|7z)$/i,"")+".zip").filter(name=>archiveSlug(name)===slug||archiveSlug("download-"+name)===slug);
+  const nestedVersions=matchingLocalNames.flatMap(name=>{const release=captureRelease(name);return release?[release.version]:[];});
+  const localVersions=[...new Map([...versions,...nestedVersions].filter(v=>versionPattern.test(v)).map(v=>[versionKey(v),v])).values()];
+  if(localVersions.length>1)return;
+  const explicit=localVersions[0];
+  const options:ItchInstalledRelease[]=[];
+  const add=(name:string,version?:string)=>{
+    const release=captureRelease(stripDownload(name));
+    if(release&&(!version||compareVersions(release.version,version)===0))options.push(release);
+  };
+  for(const raw of archiveNames){
+    if(archiveSlug(raw)!==slug)continue;
+    // A truncated name is not a unique archive identity unless a local version corroborates it.
+    if(slug.length===20&&!explicit)continue;
+    add(raw,explicit);
+  }
+  // Nested extracted folders sometimes retain the full release name even if the outer folder was truncated.
+  for(const archive of matchingLocalNames)add(archive,explicit);
+  if(options.length){
+    const keys=new Set(options.map(r=>r.family+"|"+versionKey(r.version)+"|"+r.language));
+    if(keys.size!==1)return;
+    const release=options[0];
+    return {...release,source:"recovered"};
+  }
+  if(!explicit)return;
+  // A verified local version plus a uniquely identifiable public filename family can
+  // recover games whose archive name was truncated. Require a matching old slug,
+  // including the recorded version, and refuse competing release families.
+  const compatible=candidates(rows).flatMap(row=>{
+    const current=identity(row.name,row.version);
+    const language=candidateLanguage(row);
+    if(!current||!language)return [];
+    const stem=current.archiveName.replace(/\.(zip|rar|7z)$/i,"");
+    const oldName=stem.replace(/(?:^|[ _-])(?:v(?:ersion)?\s*)?\d{1,6}(?:\.\d{1,6}){0,3}(?=$|[ _-])/i,m=>m.replace(/\d+(?:\.\d+)*/,explicit))+".zip";
+    if(archiveSlug(oldName)!==slug&&archiveSlug("download-"+oldName)!==slug)return [];
+    if(variant.test(oldName)&&language==="original")return [];
+    const old=confirmRelease(oldName,explicit,language);
+    return old?[old]:[];
+  });
+  const keys=new Set(compatible.map(r=>r.family+"|"+r.language));
+  if(keys.size!==1)return;
+  return {...compatible[0],source:"recovered"};
 }

@@ -187,6 +187,7 @@ declare global {
   };
 
   interface Electron {
+    chooseOriginalItchArchive:(objectId:string)=>Promise<{ok:boolean;message:string;filename?:string}>;
     checkItchGameUpdates:(objectId?:string)=>Promise<{ok:boolean;message:string}>;
     setItchInstalledRelease:(objectId:string,filename:string,version:string,language:string)=>Promise<{ok:boolean;message:string}>;
     onItchGameUpdatesChanged:(callback:()=>void)=>()=>void;

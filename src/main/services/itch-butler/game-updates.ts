@@ -4,6 +4,7 @@ import { updateGameRecord } from "../game-record-updater";
 import { listingUrl } from "./listing-metadata";
 import { readReleaseScript } from "./listing-page-actions";
 import { confirmRelease, evaluateRelease, safeReleaseNotes } from "./release-identity";
+import { recoverInstalledRelease } from "./recover-installed-release";
 import type { Game, ItchGameUpdate } from "@types";
 
 const DAY=24*60*60*1000;
@@ -59,28 +60,26 @@ async function scan(force:boolean,only?:string){
     if(stopped||!canScan())break;
     if(!eligible(game)||only&&game.objectId!==only)continue;
     const url=listingUrl(game.itchListing?.url)!;
-    if(!force&&game.itchGameUpdate&&Date.now()-game.itchGameUpdate.checkedAt<DAY)continue;
+    if(!force&&game.itchGameUpdate&&Date.now()-game.itchGameUpdate.checkedAt<DAY&&game.itchGameUpdate.message!=="Installed version is not recorded. Confirm the original archive and version.")continue;
     let result:ItchGameUpdate;
-    if(!game.itchInstalledRelease)result=evaluateRelease(undefined,[]);
-    else{
-      try{
-        const data=await readPublicRelease(url);
-        result=evaluateRelease(game.itchInstalledRelease,data.rows);
-        const notes=safeReleaseNotes(url,data.notes);
-        if(notes)result={...result,notes};
-      }catch{
-        result={status:"unavailable",checkedAt:Date.now(),message:"Could not check the public listing. Try again later or open the official page."};
-      }
-      if(stopped)break;
-    }
+    let release=game.itchInstalledRelease;
+    let data:{rows?:unknown;notes?:unknown}|undefined;
+    try{data=await readPublicRelease(url);}catch{}
+    if(stopped||!canScan())break;
+    if(!release)try{release=await recoverInstalledRelease(game,data?.rows);}catch{}
+    if(data){
+      result=evaluateRelease(release,data.rows);
+      const notes=safeReleaseNotes(url,data.notes);
+      if(notes)result={...result,notes};
+    }else result={status:"unavailable",checkedAt:Date.now(),message:"Could not check the public listing. Local version recovery was attempted. Try again later."};
     let saved=false;
     await updateGameRecord(key,current=>{
       if(!eligible(current)||listingUrl(current.itchListing?.url)!==url||current.executablePath!==game.executablePath||JSON.stringify(current.itchInstalledRelease)!==JSON.stringify(game.itchInstalledRelease))return {};
       saved=true;
-      return {itchGameUpdate:result};
+      return {itchGameUpdate:result,...(release?{itchInstalledRelease:release}:{})};
     });
     if(saved){count++;if(result.status==="available")updates++;if(result.status==="unknown")unknown++;if(result.status==="unavailable")unavailable++;}
-    if(game.itchInstalledRelease)await pause(1000);
+    await pause(1000);
   }
   return {ok:true,message:"Checked "+count+" game(s): "+updates+" update(s), "+unknown+" unknown, "+unavailable+" unavailable."};
 }

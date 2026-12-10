@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import "./itch-connection.css";
+import { ItchOAuthSetupGuide } from "./itch-oauth-setup-guide";
 import { ItchUpdateFixturePanel } from "./itch-update-fixture-panel";
 import { ItchGameUpdatesPanel } from "./itch-game-updates";
 import { ItchDiscovery } from "./itch-discovery";
@@ -252,6 +253,7 @@ export function ItchConnection() {
           <p>Hydra automatically prepares the official Butler service on supported Windows PCs. Manual selection is available if setup fails.</p>
           {!connected && <button disabled={busy || operation.busy} onClick={() => setSetupAttempt(previous => previous + 1)}>{busy && !checking ? "Preparing Butler…" : "Retry automatic setup"}</button>}
           <button type="button" disabled={busy || operation.busy} onClick={check}>{checking ? "Checking connection…" : connected ? "Change Butler executable" : "Select Butler and test connection"}</button>
+          <ItchOAuthSetupGuide/>
         </div>}
         {connected && <>
           <p>Sign in on the official itch.io page. The beta uses a separate sandboxed sign-in window so it does not take over the other Hydra versions’ Windows login links. Saved account authorization remains local to Butler.</p>

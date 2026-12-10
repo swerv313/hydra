@@ -1,3 +1,4 @@
+import { app } from "electron";
 import { rm, lstat, realpath, unlink } from "node:fs/promises";
 import path from "node:path";
 import type { ItchInstalledRelease } from "@types";
@@ -53,6 +54,7 @@ export async function applyStagedUpdate(target:UpdateTarget,newExe:string,releas
   if(release.family!==target.installed.family||release.language!==target.installed.language||compareVersions(release.version,target.installed.version)<=0)throw Error("The downloaded release is not a matching newer version.");
   const data=await preserveUpdateData(old.folder,old.executable,staged.folder,staged.executable,signal);
   await verifyTarget(target);
+  const backup=await data.backup(path.join(app.getPath("userData"),"itch-update-save-backups",target.objectId));
   await data.verify();
   signal.throwIfAborted();
   const cleanup={oldExecutable:old.executable,oldToken:old.token,newExecutable:staged.executable};
@@ -75,9 +77,9 @@ export async function applyStagedUpdate(target:UpdateTarget,newExe:string,releas
     await rm(old.folder,{recursive:true,force:false});
     await forgetZipReceipt(old.executable);
     await updateGameRecord(key(target.objectId),g=>g.itchUpdateCleanup?.oldToken===old.token?{itchUpdateCleanup:undefined}:{});
-    return {ok:true as const,message:"Game updated. Local data preserved; old installation removed.",title:updated.title,objectId:updated.objectId,cleanupPending:false};
+    return {ok:true as const,message:"Game updated. Local data preserved; old installation removed."+(backup?" Verified local-data backup: "+backup:""),title:updated.title,objectId:updated.objectId,cleanupPending:false};
   }catch{
-    return {ok:true as const,message:"Game updated, but old installation cleanup needs attention. No further automatic deletion will occur.",title:updated.title,objectId:updated.objectId,cleanupPending:true};
+    return {ok:true as const,message:"Game updated, but old installation cleanup needs attention. No further automatic deletion will occur."+(backup?" Local-data backup: "+backup:""),title:updated.title,objectId:updated.objectId,cleanupPending:true};
   }
 }
 export async function discardStagedUpdate(target:UpdateTarget,newExe:string){

@@ -211,8 +211,8 @@ export class ParallelItchDownloads {
       if(a.request.update)updateLock=await lockUpdate(a.request.update);
       const result=await prepareItchZip(a.file,phase,(written,total)=>this.state.updateExtraction(id,written,total),abort.signal,updateLock);
       if(result.ok&&a.request.update)stagedExe=result.executablePath;
-      if(!this.archives.has(id)){this.state.setPhase(id,"failed","Installation interrupted. If the archive or extracted files were kept, add them manually.",{zipReady:false});return failure("Installation interrupted.");}
-      if(!result.ok){this.state.setPhase(id,abort.signal.aborted?"cancelled":"downloaded",result.message+" You can retry with Install downloaded archive.",{zipReady:true});return result;}
+      if(!this.archives.has(id)){this.state.setPhase(id,"failed",a.request.update?"Update interrupted. Check Game details before retrying; do not add a duplicate installation.":"Installation interrupted. If the archive or extracted files were kept, add them manually.",{zipReady:false});return failure("Installation interrupted.");}
+      if(!result.ok){this.state.setPhase(id,abort.signal.aborted?"cancelled":"downloaded",result.message+(a.request.update?" Retry game update from Downloads.":" You can retry with Install downloaded archive."),{zipReady:true});return result;}
       phase("registering");
       if(a.request.update){
         if(!a.request.release)throw Error("Release identity is missing.");

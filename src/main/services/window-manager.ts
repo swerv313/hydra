@@ -33,6 +33,7 @@ import {
   Tray,
   WebContentsView,
   app,
+  dialog,
   nativeImage,
   nativeTheme,
   screen,
@@ -328,6 +329,12 @@ export class WindowManager {
     if(this.itchDownload||this.preparingItchZip||this.completedItchZip||this.itchDownloadUntil>Date.now())return {ok:false,message:"Finish or cancel the manual browser download or installation first."};
     const target=await getUpdateTarget(objectId);
     if(!target.ok)return target;
+    if(target.metadata.url!==FIXTURE_URL){
+      const main=this.mainWindow;
+      if(!main||main.isDestroyed())return {ok:false,message:"Main window unavailable."};
+      const confirm=await dialog.showMessageBox(main,{type:"warning",title:"Experimental game update",message:"Update "+target.metadata.title+"?",detail:"Hydra will replace the existing game installation. Standard Ren’Py saves and recognised local data are copied and backed up, but custom save locations, mods and save compatibility are not guaranteed. Back up important saves separately before continuing. The previous installation is removed only after verification. This is a beta feature.",buttons:["Cancel","Update game"],defaultId:0,cancelId:0,noLink:true});
+      if(confirm.response!==1)return {ok:false,message:"Update cancelled. No game files were changed."};
+    }
     if(limit!==undefined&&!this.parallelItch.setLimit(limit))return {ok:false,message:"Invalid simultaneous download limit."};
     return this.parallelItch.request(target.metadata,"windows",true,normalizeDownloadLanguage(target.target.installed.language),target.target);
   }

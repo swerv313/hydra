@@ -43,9 +43,10 @@ function historyEntry(value: unknown, restore: boolean): BrowserDownload | undef
     message = phase === "queued" || phase === "starting" ? "Queued download interrupted by Hydra closing. Start it again from the catalogue." : phase === "downloading" || phase === "paused" || phase === "interrupted"
       ? "Download interrupted by Hydra closing. Start a new download from the catalogue."
       : "Installation interrupted by Hydra closing. If you kept the archive, select it again with Install downloaded archive in the catalogue.";
+    if(data.isUpdate===true)message="Game update interrupted by Hydra closing. Check Game details and retry Update game; do not import the archive as a new installation.";
     phase = "failed";
   } else if (restore && (phase === "downloaded" || phase === "failed" || phase === "cancelled") && data.zipReady === true) {
-    message = (message ? message+" " : "") + "To install the saved archive after restarting, select it again under Installation options in the catalogue.";
+    message = (message ? message+" " : "") + (data.isUpdate===true?"Check Game details and retry Update game. Do not import this update archive as a new game.":"To install the saved archive after restarting, select it again under Installation options in the catalogue.");
   }
   return {
     id:data.id,title:cleanText(data.title,200)||"itch.io download",phase,

@@ -77,3 +77,19 @@ test("canonical ancestor aliases do not invalidate safe save copies",async()=>{
     }finally{await rm(alias,{recursive:true,force:true});}
   });
 });
+
+test("beta backup contains verified migrated data, not a second game installation",async()=>{
+  await fixture(async(oldRoot,oldExe,newRoot,newExe)=>{
+    const save=join(dirname(oldExe),"game","saves","slot.save");
+    await writeFile(save,"progress");
+    await writeFile(join(dirname(oldExe),"game","old.rpa"),"old assets");
+    const result=await preserveUpdateData(oldRoot,oldExe,newRoot,newExe,new AbortController().signal);
+    const backup=await result.backup(join(dirname(oldRoot),"backups"));
+    const manifest=JSON.parse(await readFile(join(backup,"manifest.json"),"utf8"));
+    assert.equal(manifest.entries.length,1);
+    assert.equal(await readFile(join(backup,manifest.entries[0].file),"utf8"),"progress");
+    assert.match(manifest.entries[0].sha256,/^[a-f0-9]{64}$/);
+    await assert.rejects(result.backup(join(oldRoot,"backup")),/overlaps/);
+    await result.verify();
+  });
+});

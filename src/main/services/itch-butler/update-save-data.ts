@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { copyFile, lstat, mkdir, readFile, realpath, statfs } from "node:fs/promises";
+import { createReadStream, constants } from "node:fs";
+import { copyFile, lstat, mkdir, mkdtemp, readFile, realpath, statfs, writeFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { planZipTransfer } from "./zip-transfer-files.ts";
 
@@ -96,7 +96,39 @@ export async function preserveUpdateData(oldRoot:string,oldExe:string,newRoot:st
     if(after.mtimeMs!==before.mtimeMs||after.size!==before.size||file.digest!==await sha(file.target))throw Error("Could not verify copied local data.");
   }
   signal.throwIfAborted();
-  return {preserved:preserve.length,verify:async()=>{
+  return {preserved:preserve.length,backup:async(parent:string)=>{
+    // Save a separate, verified copy of migrated local data before the old game is removed.
+    // Never retain a second full game installation. Unknown save layouts remain unsupported.
+    signal.throwIfAborted();
+    if(preserve.length>10000||bytes>1024**3)throw Error("Local data exceeds the beta backup limit (1 GiB or 10,000 files). Back up the game manually; automatic replacement was stopped.");
+    const requested=path.resolve(parent);
+    if(within(oldRoot,requested)||within(newRoot,requested)||within(requested,oldRoot)||within(requested,newRoot))throw Error("Save backup folder overlaps a game installation.");
+    await mkdir(parent,{recursive:true});
+    const info=await lstat(parent);
+    if(!info.isDirectory()||info.isSymbolicLink())throw Error("Unsafe save backup folder.");
+    const root=await realpath(parent);
+    if(within(oldRoot,root)||within(newRoot,root)||within(root,oldRoot)||within(root,newRoot))throw Error("Save backup folder overlaps a game installation.");
+    const capacity=await statfs(root);
+    if(bytes>capacity.bavail*capacity.bsize)throw Error("Not enough space for the local save backup.");
+    const folder=await mkdtemp(path.join(root,"update-"));
+    try{
+      const entries=[] as {original:string;file:string;sha256:string;bytes:number}[];
+      for(const file of preserve){
+        signal.throwIfAborted();
+        const rel=path.relative(oldRoot,file.source),dst=path.join(folder,"files",rel);
+        if(!within(folder,dst)||!file.digest)throw Error("Unsafe save backup path.");
+        const current=await lstat(file.source);
+        if(!current.isFile()||current.isSymbolicLink()||current.size!==file.size||current.mtimeMs!==file.mtime||!within(oldRoot,await realpath(file.source)))throw Error("Local data changed before backup.");
+        await mkdir(path.dirname(dst),{recursive:true});
+        await copyFile(file.source,dst,constants.COPYFILE_EXCL);
+        if(await sha(dst)!==file.digest||await sha(file.source)!==file.digest)throw Error("Save backup verification failed.");
+        entries.push({original:rel,file:path.relative(folder,dst),sha256:file.digest,bytes:file.size});
+      }
+      await writeFile(path.join(folder,"manifest.json"),JSON.stringify({version:1,createdAt:new Date().toISOString(),entries},null,2),{flag:"wx"});
+      signal.throwIfAborted();
+      return folder;
+    }catch(error){await rm(folder,{recursive:true,force:true}).catch(()=>{});throw error;}
+  },verify:async()=>{
     const latest=await planZipTransfer(oldRoot,signal);
     const names=plan.files.map(f=>f.relativePath+":"+f.size).sort();
     if(JSON.stringify(names)!==JSON.stringify(latest.files.map(f=>f.relativePath+":"+f.size).sort()))throw Error("Original installation changed during update.");

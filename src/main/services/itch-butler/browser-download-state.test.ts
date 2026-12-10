@@ -268,3 +268,20 @@ test("history trimming keeps active and ready archives",()=>{
   assert.equal(jobs.get(active)?.phase,"downloading");
   assert.equal(jobs.get(ready)?.zipReady,true);
 });
+
+test("interrupted updates never instruct users to install a duplicate game",()=>{
+  const root=mkdtempSync(join(tmpdir(),"hydra-update-history-"));
+  try{
+    const file=join(root,"history.json"),jobs=new BrowserDownloadState(file);
+    const id=jobs.enqueue("Update",undefined,"https://creator.itch.io/game",true,true)!;
+    jobs.setQueuedPhase(id,"starting","Preparing");
+    jobs.begin("Update",100,Date.now(),undefined,"https://creator.itch.io/game",id,true);
+    jobs.setPhase(id,"extracting","Extracting");
+    const restored=new BrowserDownloadState(file).get(id)!;
+    assert.equal(restored.phase,"failed");
+    assert.equal(restored.isUpdate,true);
+    assert.equal(restored.zipReady,false);
+    assert.match(restored.message,/retry Update game/);
+    assert.doesNotMatch(restored.message,/Install downloaded archive/);
+  }finally{rmSync(root,{recursive:true,force:true});}
+});

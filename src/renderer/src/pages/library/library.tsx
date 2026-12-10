@@ -52,6 +52,7 @@ import {
   sortLibraryGames,
 } from "@renderer/helpers";
 import { useSearchParams } from "react-router-dom";
+import { ItchGameUpdatesPanel } from "../itch-connection/itch-game-updates";
 import { LibraryGameCard } from "./library-game-card";
 import { LibraryGameCardLarge } from "./library-game-card-large";
 import {
@@ -179,6 +180,8 @@ const SORT_OPTIONS: SortOption[] = [
 
 export default function Library() {
   const { library, updateLibrary } = useLibrary();
+  const [showItchUpdates,setShowItchUpdates]=useState(false);
+  const itchUpdateCount=library.filter(game=>game.shop==="custom"&&!game.isDeleted&&game.executablePath&&game.itchListing&&game.itchGameUpdate?.status==="available").length;
   const itchLibrary = useItchInstalledLibrary();
   const [librarySource, setLibrarySource] = useState<"all" | "hydra" | "itch">("all");
   const { showErrorToast, showSuccessToast } = useToast();
@@ -1293,6 +1296,7 @@ export default function Library() {
           )}
 
           <div className="library__actions">
+            <button type="button" className="hydra-custom-button hydra-custom-button--secondary" aria-expanded={showItchUpdates} onClick={()=>setShowItchUpdates(old=>!old)}>Game updates ({itchUpdateCount})</button>
             <button type="button" className={"hydra-custom-button" + (librarySource === "all" ? "" : " hydra-custom-button--secondary")} aria-pressed={librarySource === "all"} onClick={() => { setLibrarySource("all"); setHeaderHidden(false); gamesScrollRef.current?.scrollTo({ top: 0 }); }}>All games</button>
             <button type="button" className={"hydra-custom-button" + (librarySource === "hydra" ? "" : " hydra-custom-button--secondary")} aria-pressed={librarySource === "hydra"} onClick={() => { setLibrarySource("hydra"); setHeaderHidden(false); gamesScrollRef.current?.scrollTo({ top: 0 }); }}>Hydra library</button>
             <button type="button" className={"hydra-custom-button" + (showingItch ? "" : " hydra-custom-button--secondary")} aria-pressed={showingItch} onClick={() => { setLibrarySource("itch"); setHeaderHidden(false); gamesScrollRef.current?.scrollTo({ top: 0 }); }}>itch.io library</button>
@@ -1344,6 +1348,7 @@ export default function Library() {
         </div>
       </div>
 
+      {showItchUpdates&&<ItchGameUpdatesPanel/>}
       {!showItchSection && !itchGridGames.length && !itchLibrary.loading && !hasGames && !shouldShowClassicsImporting && !isLibraryLoading && (
         <div className="library__no-games">
           <div className="library__telescope-icon">

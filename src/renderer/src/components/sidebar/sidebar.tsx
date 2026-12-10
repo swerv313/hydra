@@ -375,6 +375,8 @@ export function Sidebar() {
     updateLibrary();
   }, [lastPacket?.gameId, updateLibrary]);
 
+  useEffect(()=>window.electron.onItchGameUpdatesChanged(()=>{void updateLibrary().catch(()=>{});}),[updateLibrary]);
+
   useEffect(() => {
     const handlePinToggled = () => {
       void updateLibrary();

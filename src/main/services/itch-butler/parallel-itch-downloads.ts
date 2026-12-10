@@ -1,14 +1,15 @@
 import { app, WebContentsView, type BrowserWindow } from "electron";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import path from "node:path";
-import type { ItchListingMetadata } from "@types";
+import { captureRelease } from "./release-identity";
+import type { ItchListingMetadata, ItchInstalledRelease } from "@types";
 import { BrowserDownloadState } from "./browser-download-state";
 import { listingUrl, matchListingMetadata, mergeListingScreenshots } from "./listing-metadata";
-import { directDownloadScript, screenshotScript, preferredFileRejection, type DownloadPlatform, type DownloadLanguage } from "./listing-page-actions";
+import { directDownloadScript, readReleaseScript, screenshotScript, preferredFileRejection, type DownloadPlatform, type DownloadLanguage } from "./listing-page-actions";
 import { prepareItchZip } from "./zip-install";
 import { registerListingZip } from "./install-listing-zip";
 
-type Request = {id:string;metadata:ItchListingMetadata;platform:DownloadPlatform;preferLatest:boolean;language:DownloadLanguage};
+type Request = {id:string;metadata:ItchListingMetadata;platform:DownloadPlatform;preferLatest:boolean;language:DownloadLanguage;release?:ItchInstalledRelease;releaseRows?:unknown};
 type Transfer = {request:Request;view?:WebContentsView;owner?:BrowserWindow;item?:Electron.DownloadItem;armed:boolean;paused:boolean;timer?:ReturnType<typeof setTimeout>;detach?:()=>void};
 type Archive = {request:Request;file:string;auto:boolean};
 const failure = (message:string) => ({ok:false as const,message});
@@ -104,6 +105,10 @@ export class ParallelItchDownloads {
           if(!filename)throw Error("Invalid file name");
           item.setSavePath(path.join(folder,"download-"+filename));
         }catch{event.preventDefault();this.failStart(t,"Could not create the download destination.");return;}
+        if(r.platform==="windows"){
+          const release=captureRelease(item.getFilename(),r.releaseRows);
+          if(release&&(r.language==="original"&&release.language==="original"||r.language!=="manual"&&release.language===r.language))r.release=release;
+        }
         t.item=item;clearTimeout(t.timer);
         this.state.begin(r.metadata.title,item.getTotalBytes(),Date.now(),r.metadata.cover,r.metadata.url,r.id,true);
         this.state.setCanResume(r.id,item.canResume());
@@ -136,6 +141,10 @@ export class ParallelItchDownloads {
         if(this.transfers.get(r.id)!==t||c.isDestroyed()||listingUrl(c.getURL())!==r.metadata.url){this.failStart(t,"Official listing changed.");return;}
         try{const result:unknown=await timeout(c.executeJavaScriptInIsolatedWorld(999,[{code:screenshotScript}]),5000);r.metadata=mergeListingScreenshots(r.metadata,c.getURL(),result);}catch{}
         if(!r.metadata.screenshots.length&&i<3)await new Promise(resolve=>setTimeout(resolve,400));
+      }
+      if(this.transfers.get(r.id)!==t||c.isDestroyed()||listingUrl(c.getURL())!==r.metadata.url){this.failStart(t,"Official listing changed.");return;}
+      if(r.platform==="windows"){
+        try{const probe=await timeout(c.executeJavaScriptInIsolatedWorld(999,[{code:readReleaseScript(r.metadata.url)}]),5000) as {rows?:unknown};r.releaseRows=probe?.rows;}catch{}
       }
       if(this.transfers.get(r.id)!==t||c.isDestroyed()||listingUrl(c.getURL())!==r.metadata.url){this.failStart(t,"Official listing changed.");return;}
       t.armed=true;t.timer=setTimeout(()=>this.failStart(t,"The official download did not respond within 60 seconds."),60000);
@@ -187,7 +196,7 @@ export class ParallelItchDownloads {
       if(!this.archives.has(id)){this.state.setPhase(id,"failed","Installation interrupted. If the archive or extracted files were kept, add them manually.",{zipReady:false});return failure("Installation interrupted.");}
       if(!result.ok){this.state.setPhase(id,abort.signal.aborted?"cancelled":"downloaded",result.message+" You can retry with Install downloaded archive.",{zipReady:true});return result;}
       phase("registering");
-      const game=await registerListingZip(result.title,result.executablePath,a.request.metadata);
+      const game=await registerListingZip(result.title,result.executablePath,a.request.metadata,a.request.release);
       this.archives.delete(id);
       this.state.setPhase(id,"installed","Game installed and ready to play.",{zipReady:false,title:game.title,objectId:game.objectId});
       return {ok:true as const,message:"Game installed and ready to play.",objectId:game.objectId,title:game.title};

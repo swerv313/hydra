@@ -61,9 +61,26 @@ export interface ItchListingMetadata {
   screenshots: string[];
 }
 
+/** Local archive release identity, not a claim that a newer file is installed. */
+export interface ItchInstalledRelease {
+  archiveName: string;
+  version: string;
+  family: string;
+  language: string;
+  source: "archive" | "confirmed";
+}
+export interface ItchGameUpdate {
+  status: "available" | "current" | "unknown" | "unavailable";
+  checkedAt: number;
+  latestVersion?: string;
+  message: string;
+  notes?: { title: string; url: string };
+}
 export interface Game extends LibraryCatalogueMetadata {
   title: string;
   itchListing?: ItchListingMetadata;
+  itchInstalledRelease?: ItchInstalledRelease;
+  itchGameUpdate?: ItchGameUpdate;
   iconUrl: string | null;
   libraryHeroImageUrl: string | null;
   logoImageUrl: string | null;

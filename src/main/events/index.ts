@@ -47,6 +47,7 @@ import "./screenshot-input";
 
 // General-purpose browser commands, restricted to Hydra's main renderer.
 import { WindowManager } from "@main/services/window-manager";
+import { checkItchGameUpdates, setItchInstalledRelease } from "@main/services/itch-butler/game-updates";
 
 const trustedBrowserSender = (event: Electron.IpcMainInvokeEvent) =>
   WindowManager.mainWindow?.webContents === event.sender;
@@ -55,6 +56,8 @@ const browserHandler = (action: (...args: any[]) => unknown) =>
     if (!trustedBrowserSender(event)) throw new Error("Untrusted browser IPC");
     return action(...args);
   };
+ipcMain.handle("itch:check-game-updates",(event,objectId?:unknown)=>{assertItchSender(event);return checkItchGameUpdates(true,objectId);});
+ipcMain.handle("itch:set-installed-release",(event,objectId:unknown,filename:unknown,version:unknown,language:unknown)=>{assertItchSender(event);return setItchInstalledRelease(objectId,filename,version,language);});
 ipcMain.handle("itch:refresh-installed-screenshots", (event, objectId: unknown) => { assertItchSender(event); return WindowManager.refreshInstalledItchScreenshots(objectId); });
 ipcMain.handle("itch:has-managed-zip", (event, objectId: unknown) => { assertItchSender(event); return hasManagedItchZip(objectId); });
 ipcMain.handle("itch:uninstall-zip", (event, objectId: unknown) => { assertItchSender(event); return uninstallItchZip(objectId); });

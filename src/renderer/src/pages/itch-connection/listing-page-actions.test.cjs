@@ -173,3 +173,14 @@ test("eligible Windows RAR and 7z releases use the official download button", as
     finally {f.close();}
   }
 });
+
+test("update probe reads only public compatible upload rows and never clicks a download",async()=>{
+  const {readReleaseScript}=await import("../../../../main/services/itch-butler/listing-page-actions.ts");
+  const f=fixture(row("Puzzle-v1.2-win.zip","Windows","<span>Version 1.2</span>")+row("Puzzle-v2.0-mac.zip","macOS")+row("Puzzle-v2.0-win.zip","Windows",'<span class="price">$5</span>')+'<div class="devlog_list"><a href="/puzzle/devlog/42/release">Release 1.2</a></div>');
+  try{
+    const result=JSON.parse(JSON.stringify(f.win.eval(readReleaseScript(url))));
+    assert.equal(f.clicks(),0);
+    assert.deepEqual(result.rows,[{name:"Puzzle-v1.2-win.zip",translated:false,languages:[],version:"1.2"}]);
+    assert.equal(result.notes.url,url+"/devlog/42/release");
+  }finally{f.close();}
+});

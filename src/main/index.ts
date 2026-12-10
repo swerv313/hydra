@@ -38,6 +38,7 @@ import { recompilationGameSessions } from "./services/game-running-state";
 import { refreshPortableShortcutLauncher } from "./helpers/shortcut-launch";
 import { lookupCachedPlatform } from "./events/library/get-library";
 import { loadState } from "./main";
+import { startItchUpdateChecks, stopItchUpdateChecks } from "./services/itch-butler/game-updates";
 import { handleItchCallback } from "./services/itch-butler/account";
 import {
   loadSocialWindowsBounds,
@@ -247,6 +248,7 @@ const initializeApp = async () => {
   }
 
   WindowManager.createSystemTray(language || "en");
+  startItchUpdateChecks(()=>{const main=WindowManager.mainWindow;if(main&&!main.isDestroyed())main.webContents.send("itch:game-updates-changed");},()=>{const main=WindowManager.mainWindow;return !!main&&!main.isDestroyed();});
 
   if (deepLinkArg) {
     handleDeepLinkPath(deepLinkArg);
@@ -506,6 +508,7 @@ app.on("before-quit", async (e) => {
 });
 
 app.on("will-quit", () => {
+  stopItchUpdateChecks();
   logger.info("Application will quit");
   stopWaylandFocusWatch();
 });

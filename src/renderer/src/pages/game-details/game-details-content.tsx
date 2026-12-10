@@ -10,6 +10,7 @@ import { PencilIcon } from "@primer/octicons-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
+import { ItchGameUpdateDetails } from "../itch-connection/itch-game-updates";
 import { HeroPanel } from "./hero";
 import { DescriptionHeader } from "./description-header/description-header";
 import { GallerySlider } from "./gallery-slider/gallery-slider";
@@ -529,6 +530,7 @@ export function GameDetailsContent() {
             <DescriptionHeader />
             {itchListing && <section className="game-details__itch-metadata" aria-label="itch.io game information">
               <div className="game-details__itch-heading"><div><span className="game-details__itch-label">itch.io</span><h2>{game?.title || itchListing.title}</h2><p>Creator: {itchListing.creator}</p></div><button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>navigate("/browser",{state:{url:itchListing.url,listing:itchListing,installedObjectId:game?.objectId,returnTo:"/itch-catalogue"}})}>Open official game page</button></div>
+              {game && <ItchGameUpdateDetails key={game.objectId} game={library.find(item=>item.objectId===game.objectId&&item.shop===game.shop)??game}/>}
               <div className="game-details__itch-tags">{[...new Set([itchListing.genre,...itchListing.platforms,...itchListing.tags].filter(Boolean))].map(tag=><span key={tag}>{tag}</span>)}</div>
             </section>}
 

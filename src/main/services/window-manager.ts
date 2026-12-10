@@ -55,6 +55,7 @@ import { BrowserDownloadState } from "./itch-butler/browser-download-state";
 import { listingUrl, matchListingMetadata, mergeListingScreenshots, parseListingMetadata } from "./itch-butler/listing-metadata";
 import { screenshotScript, directDownloadScript, automaticZipRejection, preferredFileRejection, validDownloadPlatform, normalizeDownloadLanguage, type DownloadLanguage, type DownloadPlatform } from "./itch-butler/listing-page-actions";
 import { updateGameRecord } from "./game-record-updater";
+import { captureRelease } from "./itch-butler/release-identity";
 import { registerListingZip } from "./itch-butler/install-listing-zip";
 import type { ItchListingMetadata } from "@types";
 import { getRetroAchievementsConnectionWindowLayout } from "./retroachievements-connection-window-layout";
@@ -171,7 +172,7 @@ export class WindowManager {
       phase("registering");
       const listing = this.completedItchListing;
       const enriched = listing && !listing.screenshots.length ? await this.readListingScreenshots(listing,3) : listing;
-      const game = await registerListingZip(result.title,result.executablePath,enriched);
+      const game = await registerListingZip(result.title,result.executablePath,enriched,captureRelease(result.archiveName));
       this.completedItchZip = undefined;
       this.completedItchListing = undefined;
       this.itchDownloadMessage = "Game installed and ready to play.";

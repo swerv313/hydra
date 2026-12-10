@@ -177,6 +177,9 @@ const invokeGameArtifactExport = async (
 };
 
 contextBridge.exposeInMainWorld("electron", {
+  checkItchGameUpdates:(objectId?:string)=>ipcRenderer.invoke("itch:check-game-updates",objectId),
+  setItchInstalledRelease:(objectId:string,filename:string,version:string,language:string)=>ipcRenderer.invoke("itch:set-installed-release",objectId,filename,version,language),
+  onItchGameUpdatesChanged:(callback:()=>void)=>{const listener=()=>callback();ipcRenderer.on("itch:game-updates-changed",listener);return ()=>ipcRenderer.removeListener("itch:game-updates-changed",listener);},
   refreshInstalledItchScreenshots: (objectId: string) => ipcRenderer.invoke("itch:refresh-installed-screenshots", objectId),
   hasManagedItchZip: (objectId: string) => ipcRenderer.invoke("itch:has-managed-zip", objectId),
   uninstallItchZip: (objectId: string) => ipcRenderer.invoke("itch:uninstall-zip", objectId),

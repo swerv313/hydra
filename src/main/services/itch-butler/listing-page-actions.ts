@@ -38,7 +38,7 @@ export type DownloadLanguage = typeof downloadLanguages[number];
 export function normalizeDownloadLanguage(value: unknown): DownloadLanguage {
   return downloadLanguages.find(language=>language===value) ?? "original";
 }
-export function directDownloadScript(expectedUrl: string, platform: DownloadPlatform = "windows", preferLatest = false, language: DownloadLanguage = "original") {
+export function directDownloadScript(expectedUrl: string, platform: DownloadPlatform = "windows", preferLatest = false, language: DownloadLanguage = "original", readOnly = false) {
   return `(() => {
     if (location.href.replace(/\\/$/,"") !== ${JSON.stringify(expectedUrl)}) return "unavailable";
     if (!/^games\\/\\d+$/.test(document.querySelector('meta[name="itch:path"]')?.getAttribute("content") || "")) return "unavailable";
@@ -115,6 +115,22 @@ export function directDownloadScript(expectedUrl: string, platform: DownloadPlat
       }
       eligible.push({button, supported, name: filename.trim(), translated:info.translated||displayInfo.translated, languages:[...new Set([...info.languages,...displayInfo.languages])], version:versions.size===1?[...versions][0]:null});
     }
+    if (${JSON.stringify(readOnly)}) {
+      const rows = eligible.filter(row=>row.supported).slice(0,100).map(({name,translated,languages,version})=>({name,translated,languages,version}));
+      const base = new URL(location.href);
+      const path = base.pathname.replace(/\\/$/,"")+"/devlog/";
+      let notes;
+      for (const link of document.querySelectorAll(".devlog_list a[href],.game_devlog a[href],.devlog_entry a[href]")) {
+        if (!visible(link)) continue;
+        try {
+          const url = new URL(link.getAttribute("href"),base);
+          if (url.origin!==base.origin||url.search||url.hash||!url.pathname.startsWith(path)||!/^\\d+(?:\\/[a-z0-9-]+)?\\/?$/i.test(url.pathname.slice(path.length))) continue;
+          const title=link.textContent.trim().slice(0,160);
+          if(title){notes={title,url:url.href};break;}
+        } catch {}
+      }
+      return {rows,notes};
+    }
     if (!eligible.length) return "unavailable";
     let candidates = eligible;
     if (language === "original") {
@@ -152,6 +168,8 @@ export function directDownloadScript(expectedUrl: string, platform: DownloadPlat
     return "clicked";
   })()`;
 }
+
+export const readReleaseScript = (expectedUrl:string) => directDownloadScript(expectedUrl,"windows",false,"manual",true);
 
 /** The browser's response filename is authoritative, not the creator's display label. */
 export function automaticZipRejection(filename: string, bytes: number): string | undefined {

@@ -1,7 +1,7 @@
 import { registerEvent } from "../register-event";
 import { gamesSublevel, gamesShopAssetsSublevel, levelKeys } from "@main/level";
 import { randomUUID } from "node:crypto";
-import type { GameShop, ItchListingMetadata } from "@types";
+import type { GameShop, ItchListingMetadata, ItchInstalledRelease } from "@types";
 
 export const addCustomGameToLibrary = async (
   title: string,
@@ -9,7 +9,8 @@ export const addCustomGameToLibrary = async (
   iconUrl?: string,
   logoImageUrl?: string,
   libraryHeroImageUrl?: string,
-  itchListing?: ItchListingMetadata
+  itchListing?: ItchListingMetadata,
+  itchInstalledRelease?: ItchInstalledRelease
 ) => {
   const objectId = randomUUID();
   const shop: GameShop = "custom";
@@ -44,6 +45,7 @@ export const addCustomGameToLibrary = async (
   const game = {
     title,
     ...(itchListing ? {itchListing} : {}),
+    ...(itchListing && itchInstalledRelease ? {itchInstalledRelease} : {}),
     iconUrl: iconUrl || null,
     logoImageUrl: logoImageUrl || null,
     libraryHeroImageUrl: libraryHeroImageUrl || null,

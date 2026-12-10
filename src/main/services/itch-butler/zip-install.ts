@@ -494,7 +494,7 @@ export async function prepareItchZip(downloadedPath?: string, onPhase?: (phase: 
     onPhase?.("registering");
     await recordZipInstallation(root, executable);
     await rememberInstallParent(preferenceFile, parent);
-    return { ok: true as const, message: "Game extracted. Ready to register in Hydra.", executablePath: resolve(executable), title: basename(source, extname(source)).slice(0, 200) };
+    return { ok: true as const, message: "Game extracted. Ready to register in Hydra.", executablePath: resolve(executable), title: basename(source, extname(source)).slice(0, 200), archiveName:basename(source) };
   } catch (error) {
     const safe = signal?.aborted ? cancelledMessage : error instanceof ZipExtractionError ? error.message : "Could not install this archive. Check available disk space, archive integrity and permissions.";
     return {ok:false as const,message:safe};

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import "./itch-connection.css";
+import { ItchGameUpdatesPanel } from "./itch-game-updates";
 import { ItchDiscovery } from "./itch-discovery";
 import { readDownloadPreferences, saveDownloadPreferences, downloadLanguageOptions, readDownloadLanguage, type DownloadPreferences, type DownloadPlatform } from "./download-preferences";
 
@@ -215,6 +216,7 @@ export function ItchConnection() {
         <button type="button" className="hydra-custom-button" onClick={() => navigate("/itch-catalogue")}>Browse catalogue</button>
       </header>
       <div className="itch-connection__library">
+      <ItchGameUpdatesPanel/>
       <section className="itch-connection__panel" aria-label="Download preferences">
         <h2>Download preferences</h2>
         <div className="itch-connection__filters">

@@ -1,0 +1,83 @@
+import type { ItchInstalledRelease, ItchGameUpdate } from "../../../types/level.types.ts";
+
+type Candidate = {name:string;version?:unknown;translated:boolean;languages:string[]};
+const versionPattern = /^\d{1,6}(?:\.\d{1,6}){0,3}$/;
+const languages = new Set(["original","english","chinese","spanish","french","german","russian","portuguese","japanese","korean","italian","polish","turkish"]);
+const unstable = /(?:^|[^a-z])(?:alpha|beta|rc\d*|preview|test|experimental|legacy|demo|trial|patch|soundtrack|source|bonus)(?:[^a-z]|$)/i;
+const variant = /(?:^|[\s_([\-])(?:translations?|translated|locali[sz]ations?|language packs?|english|chinese|spanish|french|german|russian|portuguese|japanese|korean|italian|polish|turkish)(?:$|[\s_)\].\-])/i;
+const cleanName = (name: unknown) => typeof name==="string" && name.length<=240 && !/[\\/:\x00-\x1f\x7f]/.test(name) && /\.(zip|rar|7z)$/i.test(name.trim()) ? name.trim() : undefined;
+export function compareVersions(a:string,b:string){
+  const left=a.split(".").map(Number),right=b.split(".").map(Number);
+  for(let i=0;i<4;i++){const diff=(left[i]??0)-(right[i]??0);if(diff)return Math.sign(diff);}
+  return 0;
+}
+function identity(raw:unknown,explicit?:unknown){
+  const archiveName=cleanName(raw);
+  if(!archiveName||unstable.test(archiveName))return;
+  const stem=archiveName.replace(/\.(zip|rar|7z)$/i,"");
+  // One unambiguous numeric version, delimited from the product name. No guessing dates or build IDs.
+  const matches=[...stem.matchAll(/(?:^|[ _-])(?:v(?:ersion)?\s*(\d{1,6}(?:\.\d{1,6}){0,3})|(\d{1,6}(?:\.\d{1,6}){1,3}))(?=$|[ _-])/gi)];
+  if(matches.length>1)return;
+  const label=typeof explicit==="string"&&versionPattern.test(explicit)?explicit:undefined;
+  const match=matches[0];
+  const embedded=match?.[1]??match?.[2];
+  if(label&&embedded&&compareVersions(label,embedded)!==0)return;
+  const version=label??embedded;
+  if(!version)return;
+  const family=(match?stem.slice(0,match.index)+ " "+stem.slice((match.index??0)+match[0].length):stem).toLowerCase().replace(/[ _-]+/g," ").trim();
+  if(!family||family.length>200)return;
+  return {archiveName,version,family};
+}
+function candidates(raw:unknown):Candidate[]{
+  if(!Array.isArray(raw))return [];
+  return raw.slice(0,100).flatMap(row=>{
+    if(!row||typeof row!=="object"||!cleanName(row.name)||typeof row.translated!=="boolean"||!Array.isArray(row.languages))return [];
+    return [{name:row.name,version:row.version,translated:row.translated,languages:row.languages.filter((x:unknown)=>typeof x==="string"&&languages.has(x)&&x!=="original")}];
+  });
+}
+function candidateLanguage(row:Candidate){
+  if(!row.translated)return variant.test(row.name)?undefined:"original";
+  return row.languages.length===1?row.languages[0]:undefined;
+}
+export function captureRelease(filename:unknown,rows?:unknown):ItchInstalledRelease|undefined{
+  const name=cleanName(filename);
+  if(!name)return;
+  const exact=candidates(rows).filter(row=>row.name.toLowerCase()===name.toLowerCase());
+  if(exact.length>1)return;
+  const row=exact[0];
+  const language=row?candidateLanguage(row):variant.test(name)||/[^\x00-\x7f]/.test(name)?undefined:"original";
+  const release=identity(name,row?.version);
+  if(!release||!language)return;
+  return {...release,language,source:"archive"};
+}
+export function confirmRelease(filename:unknown,version:unknown,language:unknown):ItchInstalledRelease|undefined{
+  if(typeof version!=="string"||!versionPattern.test(version)||typeof language!=="string"||!languages.has(language))return;
+  const release=identity(filename,version);
+  return release?{...release,language,source:"confirmed"}:undefined;
+}
+export function evaluateRelease(installed:ItchInstalledRelease|undefined,raw:unknown,now=Date.now()):ItchGameUpdate{
+  const unknown=(message:string):ItchGameUpdate=>({status:"unknown",checkedAt:now,message});
+  if(!installed)return unknown("Installed version is not recorded. Confirm the original archive and version.");
+  const validated=confirmRelease(installed.archiveName,installed.version,installed.language);
+  if(!validated||validated.family!==installed.family)return unknown("Installed release identity could not be verified.");
+  const matching=candidates(raw).filter(row=>candidateLanguage(row)===installed.language)
+    .flatMap(row=>{const release=identity(row.name,row.version);return release&&release.family===installed.family?[release]:[];});
+  if(!matching.length)return unknown("No clearly matching Windows release found on the public listing.");
+  matching.sort((a,b)=>compareVersions(b.version,a.version));
+  const newest=matching[0];
+  if(matching.filter(row=>compareVersions(row.version,newest.version)===0).length>1)return unknown("Multiple files share the latest version. Choose manually on the official page.");
+  const comparison=compareVersions(newest.version,installed.version);
+  if(comparison<0)return unknown("The public listing only shows an older matching version.");
+  return {status:comparison>0?"available":"current",latestVersion:newest.version,checkedAt:now,message:comparison>0?"A newer matching Windows release is available.":"Installed version matches the latest identifiable public release."};
+}
+export function safeReleaseNotes(listing:string,value:unknown){
+  if(!value||typeof value!=="object")return;
+  const row=value as {url?:unknown;title?:unknown};
+  if(typeof row.url!=="string"||typeof row.title!=="string"||row.url.length>2048)return;
+  try{
+    const base=new URL(listing),url=new URL(row.url);
+    if(url.origin!==base.origin||url.username||url.password||url.search||url.hash||!url.pathname.startsWith(base.pathname+"/devlog/")||!/^\d+(?:\/[a-z0-9-]+)?\/?$/i.test(url.pathname.slice((base.pathname+"/devlog/").length)))return;
+    const title=row.title.replace(/[\x00-\x1f\x7f]/g," ").trim().slice(0,160);
+    return title?{title,url:url.href}:undefined;
+  }catch{return;}
+}

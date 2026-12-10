@@ -184,3 +184,17 @@ test("update probe reads only public compatible upload rows and never clicks a d
     assert.equal(result.notes.url,url+"/devlog/42/release");
   }finally{f.close();}
 });
+
+test("confirmed game update clicks exactly the matching release, never a different variant",async()=>{
+  const {directDownloadScript}=await import("../../../../main/services/itch-butler/listing-page-actions.ts");
+  const f=fixture(row("Puzzle-v1.0-win.zip")+row("Puzzle-v1.1-win.zip")+row("Puzzle-v9.0-win-Chinese.zip"));
+  let chosen;
+  f.win.document.addEventListener("click",e=>{chosen=e.target.closest(".upload")?.querySelector(".name").textContent;});
+  try{
+    assert.equal(f.win.eval(directDownloadScript(url,"windows",true,"original",false,{name:"Puzzle-v1.1-win.zip",version:"1.1",language:"original"})),"clicked");
+    assert.equal(chosen,"Puzzle-v1.1-win.zip");
+    assert.equal(f.clicks(),1);
+    assert.equal(f.win.eval(directDownloadScript(url,"windows",true,"original",false,{name:"Puzzle-v2.0-win.zip",version:"2.0",language:"original"})),"choose");
+    assert.equal(f.clicks(),1);
+  }finally{f.close();}
+});

@@ -150,3 +150,15 @@ export function recoverLegacyRelease(rootName:string,archiveNames:string[],local
   if(keys.size!==1)return;
   return {...compatible[0],source:"recovered"};
 }
+
+/** Re-evaluate on the actual download page, not a stale cached update badge. */
+export function chooseMatchingUpdate(installed:ItchInstalledRelease,raw:unknown):ItchInstalledRelease|undefined{
+  const result=evaluateRelease(installed,raw);
+  if(result.status!=="available"||!result.latestVersion)return;
+  const matches=candidates(raw).flatMap(row=>{
+    const release=identity(row.name,row.version);
+    const language=candidateLanguage(row);
+    return release&&language===installed.language&&release.family===installed.family&&compareVersions(release.version,result.latestVersion!)===0?[{...release,language,source:"archive" as const}]:[];
+  });
+  return matches.length===1?matches[0]:undefined;
+}

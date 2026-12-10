@@ -6,7 +6,7 @@ export type BrowserDownload = {
   id: string; title: string; phase: BrowserDownloadPhase; message: string;
   received: number; total: number; bps: number; eta: number | null;
   extracted?: number; expandedTotal?: number;
-  background?: boolean; canResume?: boolean;
+  background?: boolean; canResume?: boolean; isUpdate?: boolean;
   zipReady: boolean; objectId?: string; cover?: string; listingUrl?: string;
 };
 
@@ -50,7 +50,7 @@ function historyEntry(value: unknown, restore: boolean): BrowserDownload | undef
   return {
     id:data.id,title:cleanText(data.title,200)||"itch.io download",phase,
     message:message||"Saved download history.",
-    received:historyCount(data.received),total:historyCount(data.total),bps:0,eta:null,
+    received:historyCount(data.received),total:historyCount(data.total),bps:0,eta:null,isUpdate:data.isUpdate===true,
     // Never restore an executable installation permission or path from disk.
     zipReady:!restore && data.zipReady === true,
     objectId:phase==="installed" && typeof data.objectId==="string" && uuid.test(data.objectId) ? data.objectId : undefined,
@@ -100,10 +100,10 @@ export class BrowserDownloadState {
   get current() { return this.entries.find(entry=>entry.phase !== "queued" && entry.phase !== "starting"); }
   get(id: string | undefined) { return id ? this.entries.find(entry=>entry.id===id) : undefined; }
   get snapshot() { return this.entries.map(entry => ({...entry})); }
-  enqueue(title: string, cover?: string, listingUrl?: string, background = false) {
+  enqueue(title: string, cover?: string, listingUrl?: string, background = false, isUpdate = false) {
     if (this.entries.filter(entry=>entry.phase==="queued"||(!background&&entry.phase==="starting")).length >= 5) return undefined;
     const id = randomUUID();
-    const entry: BrowserDownload = {id,title:title.trim().slice(0,200)||"itch.io download",phase:"queued",background,message:"Waiting for an available download slot.",received:0,total:0,bps:0,eta:null,zipReady:false,cover,listingUrl};
+    const entry: BrowserDownload = {id,title:title.trim().slice(0,200)||"itch.io download",phase:"queued",background,isUpdate,message:"Waiting for an available download slot.",received:0,total:0,bps:0,eta:null,zipReady:false,cover,listingUrl};
     // Preserve the existing active job as current. Pending entries cannot be evicted by history trimming.
     const lastWaiting = this.entries.reduce((last,job,index)=>job.phase==="queued"||job.phase==="starting"?index:last,-1);
     this.entries.splice(Math.max(this.current ? this.entries.indexOf(this.current)+1 : 0,lastWaiting+1),0,entry);
@@ -136,7 +136,7 @@ export class BrowserDownloadState {
   begin(title: string, total: number, time = Date.now(), cover?: string, listingUrl?: string, queuedId?: string, background = false) {
     const pending = this.entries.find(entry=>entry.id===queuedId&&entry.phase==="starting");
     if (pending) this.entries = this.entries.filter(entry=>entry!==pending);
-    this.entries.unshift({id:pending?.id ?? randomUUID(),title:title.trim().slice(0,200) || "itch.io download",phase:"downloading",background,message:background?"Downloading game…":"Choose where to save the download.",received:0,total:count(total),bps:0,eta:null,zipReady:false,cover,listingUrl});
+    this.entries.unshift({id:pending?.id ?? randomUUID(),title:title.trim().slice(0,200) || "itch.io download",phase:"downloading",background,isUpdate:pending?.isUpdate,message:background?"Downloading game…":"Choose where to save the download.",received:0,total:count(total),bps:0,eta:null,zipReady:false,cover,listingUrl});
     this.trim();
     this.samples.set(this.current!.id,{time,received:0});
     this.persist(true);

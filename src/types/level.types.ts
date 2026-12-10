@@ -81,6 +81,8 @@ export interface Game extends LibraryCatalogueMetadata {
   itchListing?: ItchListingMetadata;
   itchInstalledRelease?: ItchInstalledRelease;
   itchGameUpdate?: ItchGameUpdate;
+  /** A failed/interrupted cleanup is never treated as a completed disk cleanup. */
+  itchUpdateCleanup?: {oldExecutable:string;oldToken:string;newExecutable:string};
   iconUrl: string | null;
   libraryHeroImageUrl: string | null;
   logoImageUrl: string | null;

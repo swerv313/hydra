@@ -1,3 +1,4 @@
+import { ItchUpdateButton } from "./itch-game-updates";
 import { useEffect, useRef, useState } from "react";
 import { readDownloadPreferences } from "./download-preferences";
 import { useNavigate } from "react-router-dom";
@@ -121,6 +122,7 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
     <h2>Install and play</h2>
     <div className="itch-connection__actions">
       <button type="button" className="hydra-custom-button" disabled={primaryDisabled} onClick={()=>void primaryAction()}>{primaryLabel}</button>
+      {installState.kind==="play"&&installState.game&&<ItchUpdateButton game={installState.game}/>}
       {installState.game && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>navigate(buildGameDetailsPath(installState.game!))}>Game details</button>}
       <button type="button" className="hydra-custom-button hydra-custom-button--secondary" aria-expanded={advanced} onClick={()=>setAdvanced(value=>!value)}>{advanced ? "Hide installation options" : "Installation options"}</button>
     </div>
@@ -147,7 +149,7 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
         {operation.cancellable && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>void window.electron.cancelItchOperation().then(result=>setMessage(result.message)).catch(()=>setMessage("Could not cancel."))}>Cancel installation</button>}
       </>}
     </>}
-    <div className="itch-connection__actions"><button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={importing || working || operation.busy || installState.queueBusy} onClick={()=>void importZip()}>{importing ? "Installing archive…" : "Install downloaded archive"}</button></div>
+    {!installState.game&&<div className="itch-connection__actions"><button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={importing || working || operation.busy || installState.queueBusy} onClick={()=>void importZip()}>{importing ? "Installing archive…" : "Install downloaded archive"}</button></div>}
     <p>For files you have legitimately downloaded, the Windows archive installer can extract and register the game without Butler.</p>
     <p>Free public downloads do not require ownership. Paid or restricted games must be purchased or claimed on their official listing.</p>
     </>}

@@ -1,7 +1,8 @@
 import { app, WebContentsView, type BrowserWindow } from "electron";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import path from "node:path";
-import { captureRelease } from "./release-identity";
+import { lockUpdate, applyStagedUpdate, discardStagedUpdate, removeUpdateDownload, type UpdateTarget } from "./install-game-update";
+import { captureRelease, chooseMatchingUpdate, compareVersions } from "./release-identity";
 import type { ItchListingMetadata, ItchInstalledRelease } from "@types";
 import { BrowserDownloadState } from "./browser-download-state";
 import { listingUrl, matchListingMetadata, mergeListingScreenshots } from "./listing-metadata";
@@ -9,7 +10,7 @@ import { directDownloadScript, readReleaseScript, screenshotScript, preferredFil
 import { prepareItchZip } from "./zip-install";
 import { registerListingZip } from "./install-listing-zip";
 
-type Request = {id:string;metadata:ItchListingMetadata;platform:DownloadPlatform;preferLatest:boolean;language:DownloadLanguage;release?:ItchInstalledRelease;releaseRows?:unknown};
+type Request = {id:string;metadata:ItchListingMetadata;platform:DownloadPlatform;preferLatest:boolean;language:DownloadLanguage;release?:ItchInstalledRelease;releaseRows?:unknown;update?:UpdateTarget;selectedUpdate?:ItchInstalledRelease};
 type Transfer = {request:Request;view?:WebContentsView;owner?:BrowserWindow;item?:Electron.DownloadItem;armed:boolean;paused:boolean;timer?:ReturnType<typeof setTimeout>;detach?:()=>void};
 type Archive = {request:Request;file:string;auto:boolean};
 const failure = (message:string) => ({ok:false as const,message});
@@ -36,15 +37,15 @@ export class ParallelItchDownloads {
     this.limit=value;this.pump();return true;
   }
   reopen(){this.closed=false;}
-  request(metadata:ItchListingMetadata,platform:DownloadPlatform,preferLatest:boolean,language:DownloadLanguage) {
+  request(metadata:ItchListingMetadata,platform:DownloadPlatform,preferLatest:boolean,language:DownloadLanguage,update?:UpdateTarget) {
     if(this.closed||!this.window())return {...failure("Hydra is closing."),fallback:false};
     if([...this.waiting,...Array.from(this.transfers.values(),t=>t.request),...Array.from(this.archives.values(),a=>a.request)].some(r=>r.metadata.url===metadata.url))return {...failure("This game already has a pending download or installation."),fallback:false};
     if(this.waiting.length>=5||this.waiting.length+this.transfers.size+this.archives.size>=15)return {...failure("The download queue is full. Finish or clear some pending games first."),fallback:false};
-    const id=this.state.enqueue(metadata.title,metadata.cover,metadata.url,true);
+    const id=this.state.enqueue(metadata.title,metadata.cover,metadata.url,true,!!update);
     if(!id)return {...failure("The download queue is full."),fallback:false};
-    this.waiting.push({id,metadata,platform,preferLatest,language});
+    this.waiting.push({id,metadata,platform,preferLatest,language,update});
     this.pump();
-    return {ok:true as const,fallback:false,message:"Game added to Downloads."};
+    return {ok:true as const,fallback:false,message:update?"Game update added to Downloads.":"Game added to Downloads."};
   }
   private pump(){
     if(this.closed)return;
@@ -73,7 +74,7 @@ export class ParallelItchDownloads {
   }
   private failStart(t:Transfer,message:string){
     if(this.transfers.get(t.request.id)!==t||t.item)return;
-    this.state.setQueuedPhase(t.request.id,"failed",message+" Open the official listing to choose the file manually.");
+    this.state.setQueuedPhase(t.request.id,"failed",message+(t.request.update?" Retry the update after checking the release.":" Open the official listing to choose the file manually."));
     this.release(t);
   }
   private async start(t:Transfer){
@@ -97,6 +98,10 @@ export class ParallelItchDownloads {
         t.armed=false;
         const rejection=preferredFileRejection(r.platform,item.getFilename(),item.getTotalBytes());
         if(rejection){event.preventDefault();this.failStart(t,rejection);return;}
+        if(r.update){
+          const actual=captureRelease(item.getFilename(),r.releaseRows);
+          if(!actual||!r.selectedUpdate||actual.family!==r.selectedUpdate.family||actual.language!==r.selectedUpdate.language||compareVersions(actual.version,r.selectedUpdate.version)!==0||actual.archiveName.toLowerCase()!==r.selectedUpdate.archiveName.toLowerCase()){event.preventDefault();this.failStart(t,"The response filename did not match the selected newer release. Existing game is unchanged.");return;}
+        }
         try{
           const root=path.join(app.getPath("downloads"),"Hydra itch downloads");
           mkdirSync(root,{recursive:true});
@@ -105,7 +110,8 @@ export class ParallelItchDownloads {
           if(!filename)throw Error("Invalid file name");
           item.setSavePath(path.join(folder,"download-"+filename));
         }catch{event.preventDefault();this.failStart(t,"Could not create the download destination.");return;}
-        if(r.platform==="windows"){
+        if(r.update)r.release=r.selectedUpdate;
+        else if(r.platform==="windows"){
           const release=captureRelease(item.getFilename(),r.releaseRows);
           if(release&&(r.language==="original"&&release.language==="original"||r.language!=="manual"&&release.language===r.language))r.release=release;
         }
@@ -147,8 +153,12 @@ export class ParallelItchDownloads {
         try{const probe=await timeout(c.executeJavaScriptInIsolatedWorld(999,[{code:readReleaseScript(r.metadata.url)}]),5000) as {rows?:unknown};r.releaseRows=probe?.rows;}catch{}
       }
       if(this.transfers.get(r.id)!==t||c.isDestroyed()||listingUrl(c.getURL())!==r.metadata.url){this.failStart(t,"Official listing changed.");return;}
+      if(r.update){
+        r.selectedUpdate=chooseMatchingUpdate(r.update.installed,r.releaseRows);
+        if(!r.selectedUpdate){this.failStart(t,"No unique, newer matching Windows release was found. Existing game is unchanged.");return;}
+      }
       t.armed=true;t.timer=setTimeout(()=>this.failStart(t,"The official download did not respond within 60 seconds."),60000);
-      const outcome:unknown=await timeout(c.executeJavaScriptInIsolatedWorld(999,[{code:directDownloadScript(r.metadata.url,r.platform,r.preferLatest,r.language)}]),30000);
+      const outcome:unknown=await timeout(c.executeJavaScriptInIsolatedWorld(999,[{code:directDownloadScript(r.metadata.url,r.platform,r.preferLatest,r.language,false,r.selectedUpdate?{name:r.selectedUpdate.archiveName,version:r.selectedUpdate.version,language:r.selectedUpdate.language}:undefined)}]),30000);
       if(!t.item&&outcome!=="clicked")this.failStart(t,outcome==="choose"?"Multiple compatible files need manual selection.":outcome==="language"?"No file matches the preferred language.":"The listing requires manual file selection or another official step.");
     }catch{this.failStart(t,"Could not prepare the official download.");}
   }
@@ -190,20 +200,35 @@ export class ParallelItchDownloads {
     const abort=new AbortController();this.installing={id,abort};a.auto=false;
     const messages={confirming:"Confirm installation folder.",extracting:"Extracting game archive…",detecting:"Detecting and confirming game executable…",registering:"Preparing library registration…"};
     const phase=(value:keyof typeof messages)=>{this.state.setPhase(id,value,messages[value],{zipReady:false});this.changed();};
+    let updateLock:Awaited<ReturnType<typeof lockUpdate>>|undefined;
+    let stagedExe:string|undefined;
     phase("confirming");
     try{
-      const result=await prepareItchZip(a.file,phase,(written,total)=>this.state.updateExtraction(id,written,total),abort.signal);
+      if(a.request.update)updateLock=await lockUpdate(a.request.update);
+      const result=await prepareItchZip(a.file,phase,(written,total)=>this.state.updateExtraction(id,written,total),abort.signal,updateLock);
+      if(result.ok&&a.request.update)stagedExe=result.executablePath;
       if(!this.archives.has(id)){this.state.setPhase(id,"failed","Installation interrupted. If the archive or extracted files were kept, add them manually.",{zipReady:false});return failure("Installation interrupted.");}
       if(!result.ok){this.state.setPhase(id,abort.signal.aborted?"cancelled":"downloaded",result.message+" You can retry with Install downloaded archive.",{zipReady:true});return result;}
       phase("registering");
+      if(a.request.update){
+        if(!a.request.release)throw Error("Release identity is missing.");
+        const updated=await applyStagedUpdate(a.request.update,result.executablePath,a.request.release,abort.signal);
+        stagedExe=undefined;
+        this.archives.delete(id);
+        let message=updated.message;
+        try{await removeUpdateDownload(a.file);}catch{message+=" The downloaded update archive could not be removed.";}
+        this.state.setPhase(id,"installed",message,{zipReady:false,title:updated.title,objectId:updated.objectId});
+        this.window()?.webContents.send("itch:game-updates-changed");
+        return {...updated,message};
+      }
       const game=await registerListingZip(result.title,result.executablePath,a.request.metadata,a.request.release);
       this.archives.delete(id);
       this.state.setPhase(id,"installed","Game installed and ready to play.",{zipReady:false,title:game.title,objectId:game.objectId});
       return {ok:true as const,message:"Game installed and ready to play.",objectId:game.objectId,title:game.title};
-    }catch{
-      const message="Installation could not be registered. Extracted files are preserved. Use Add custom game if needed.";
+    }catch(error){
+      const message=a.request.update?"Update stopped. Existing game and saves are unchanged if the replacement was not committed. "+(error instanceof Error?error.message:"Try again later."):"Installation could not be registered. Extracted files are preserved. Use Add custom game if needed.";
       this.state.setPhase(id,"failed",message,{zipReady:this.archives.has(id)});return failure(message);
-    }finally{this.installing=undefined;this.pump();}
+    }finally{if(stagedExe&&a.request.update)await discardStagedUpdate(a.request.update,stagedExe).catch(()=>{});updateLock?.unlock();this.installing=undefined;this.pump();}
   }
   close(){
     this.closed=true;

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { captureRelease, confirmRelease, evaluateRelease, compareVersions, safeReleaseNotes, archiveSlug, recoverLegacyRelease, localVersionFromText } from "./release-identity.ts";
+import { captureRelease, confirmRelease, evaluateRelease, compareVersions, safeReleaseNotes, archiveSlug, recoverLegacyRelease, localVersionFromText, chooseMatchingUpdate } from "./release-identity.ts";
 const row=(name:string,version?:string,language?:string)=>({name,version,translated:!!language,languages:language?[language]:[]});
 test("new archive versions compare numerically and keep matching release families",()=>{
   const installed=captureRelease("Puzzle-v1.9-win.zip")!;
@@ -68,4 +68,11 @@ test("static version files are parsed without executing code; unknown installed 
   const status=evaluateRelease(undefined,[row("Puzzle-v2.0-win.zip")]);
   assert.equal(status.status,"unknown");
   assert.equal(status.latestVersion,"2.0");
+});
+
+test("updates select only one newer release from the original family and language",()=>{
+ const installed=captureRelease("Puzzle-v1.0-win.zip")!;
+ assert.equal(chooseMatchingUpdate(installed,[row("Puzzle-v1.1-win.zip"),row("Puzzle-v9.0-mac.zip"),row("Puzzle-v8.0-win-Chinese.zip",undefined,"chinese")])?.archiveName,"Puzzle-v1.1-win.zip");
+ assert.equal(chooseMatchingUpdate(installed,[row("Puzzle-v1.0-win.zip")]),undefined);
+ assert.equal(chooseMatchingUpdate(installed,[row("Puzzle-v2.0-win.zip"),row("Puzzle-v2.0.0-win.zip")]),undefined);
 });

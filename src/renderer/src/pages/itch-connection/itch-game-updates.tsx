@@ -3,16 +3,36 @@ import { useNavigate } from "react-router-dom";
 import type { Game } from "@types";
 import { useLibrary } from "@renderer/hooks";
 import { buildGameDetailsPath } from "@renderer/helpers";
-import { downloadLanguageOptions } from "./download-preferences";
+import { downloadLanguageOptions, readDownloadPreferences } from "./download-preferences";
 import "../../components/hydra-custom-buttons.css";
 
-type UpdateGame=Pick<Game,"objectId"|"shop"|"title"|"itchListing"|"itchInstalledRelease"|"itchGameUpdate"|"executablePath"|"isDeleted">;
+type UpdateGame=Pick<Game,"objectId"|"shop"|"title"|"itchListing"|"itchInstalledRelease"|"itchGameUpdate"|"itchUpdateCleanup"|"executablePath"|"isDeleted">;
 const isInstalled=(game:UpdateGame)=>game.shop==="custom"&&!game.isDeleted&&!!game.executablePath&&!!game.itchListing;
 const badgeStyle={background:"#245d38",color:"#fff",borderRadius:4,padding:"3px 6px",fontSize:11,fontWeight:600,whiteSpace:"nowrap" as const};
 export function ItchUpdateBadge({game}:{game:UpdateGame}){
   return isInstalled(game)&&game.itchGameUpdate?.status==="available"?<span title={"Update available: "+game.itchGameUpdate.latestVersion} style={badgeStyle}>Update available</span>:null;
 }
 const statusLabel=(game:UpdateGame)=>!game.itchInstalledRelease?"Installed version unknown":game.itchGameUpdate?.status==="available"?"Update available":game.itchGameUpdate?.status==="current"?"Up to date (public release)":game.itchGameUpdate?.status==="unavailable"?"Check unavailable":game.itchGameUpdate?.status==="unknown"?"No reliable comparison":"Not checked yet";
+
+export function ItchUpdateButton({game}:{game:UpdateGame}){
+  const navigate=useNavigate();
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  if(!isInstalled(game)||game.itchGameUpdate?.status!=="available"||game.itchUpdateCleanup)return null;
+  async function start(){
+    if(busy)return;
+    setBusy(true);setMessage("");
+    try{
+      const result=await window.electron.startItchGameUpdate(game.objectId,readDownloadPreferences().concurrency);
+      if(result.ok)navigate("/downloads");else setMessage(result.message);
+    }catch{setMessage("Could not start the game update.");}
+    finally{setBusy(false);}
+  }
+  return <div style={{display:"flex",flexDirection:"column",gap:4}}>
+    <button type="button" className="hydra-custom-button" disabled={busy} onClick={()=>void start()}>{busy?"Starting update…":"Update game"}</button>
+    {message&&<small role="status">{message}</small>}
+  </div>;
+}
 
 export function ItchGameUpdateDetails({game}:{game:UpdateGame}){
   const navigate=useNavigate();
@@ -44,10 +64,12 @@ export function ItchGameUpdateDetails({game}:{game:UpdateGame}){
     <p>Installed: {game.itchInstalledRelease?.version??"Unknown"} · Latest public release: {update?.latestVersion??"Unknown"}</p>
     {update?.checkedAt&&<small>Last checked: {new Date(update.checkedAt).toLocaleString()}</small>}
     {update?.message&&<p>{update.message}</p>}
+    {game.itchUpdateCleanup&&<p role="status">The new version is installed, but the previous folder could not be safely removed. Previous executable: {game.itchUpdateCleanup.oldExecutable}. Further updates are paused to avoid accumulating copies.</p>}
     {!game.itchInstalledRelease&&<p>Hydra tries to identify the installed version automatically. No manual setup is required to run the check.</p>}
     {game.itchInstalledRelease?.source==="recovered"&&<small>Version recovered from local installation evidence.</small>}
     {update?.notes&&<button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>navigate("/browser",{state:{url:update.notes!.url,returnTo:"/library"}})}>Latest visible devlog: {update.notes.title}</button>}
     <div style={{display:"flex",flexWrap:"wrap",gap:8}}>
+      <ItchUpdateButton game={game}/>
       <button type="button" className="hydra-custom-button" disabled={busy} onClick={()=>void check()}>{busy?"Working…":"Check for game updates"}</button>
       {!game.itchInstalledRelease&&<button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={busy} onClick={()=>void chooseArchive()}>Select original archive (optional)</button>}
       <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={busy} onClick={()=>{if(!editing){setFilename(game.itchInstalledRelease?.archiveName??filename);setVersion(game.itchInstalledRelease?.version??version);setLanguage(game.itchInstalledRelease?.language??language);}setEditing(old=>!old);}}>{editing?"Hide advanced options":"Advanced version options"}</button>
@@ -81,7 +103,7 @@ export function ItchGameUpdatesPanel(){
   };
   return <section className="itch-connection__panel" aria-label="Installed itch.io game updates" style={{display:"flex",flexDirection:"column",gap:8,padding:12}}>
     <h2>itch.io game updates ({available.length})</h2>
-    <p>Hydra checks matching public Windows releases every 24 hours while running. No game files are changed. Older installations are automatically scanned for local version evidence.</p>
+    <p>Hydra checks matching public Windows releases every 24 hours while running. Checking does not change game files. Update game downloads and stages a matching release without opening the browser; standard Ren’Py saves are preserved and the previous installation is removed only after verification. Older installations are automatically scanned for local version evidence.</p>
     <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
       <button type="button" className="hydra-custom-button" disabled={busy||!games.length} onClick={()=>void check()}>{busy?"Checking games…":"Check for game updates"}</button>
       <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>setShowAll(old=>!old)}>{showAll?"Show available updates":"Show all tracked games"} ({games.length})</button>
@@ -91,7 +113,7 @@ export function ItchGameUpdatesPanel(){
     <div style={{display:"flex",flexDirection:"column",gap:8,maxHeight:300,overflowY:"auto"}}>
       {rows.map(game=><div key={game.objectId} style={{display:"flex",alignItems:"center",gap:12,justifyContent:"space-between",flexWrap:"wrap",borderTop:"1px solid #7774",paddingTop:8}}>
         <div><strong>{game.title}</strong><p>{statusLabel(game)} · Installed: {game.itchInstalledRelease?.version??"Unknown"} · Latest: {game.itchGameUpdate?.latestVersion??"Unknown"}</p></div>
-        <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>navigate(buildGameDetailsPath(game))}>Game details</button>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><ItchUpdateButton game={game}/><button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>navigate(buildGameDetailsPath(game))}>Game details</button></div>
       </div>)}
     </div>
   </section>;

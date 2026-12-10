@@ -49,6 +49,7 @@ import {
   isSteamGridDbArtworkRequest,
 } from "./steam-grid-db-cache";
 import { prepareItchZip } from "./itch-butler/zip-install";
+import { getUpdateTarget } from "./itch-butler/install-game-update";
 import { ParallelItchDownloads } from "./itch-butler/parallel-itch-downloads";
 import { BrowserZipAutoInstall } from "./itch-butler/browser-zip-auto-install";
 import { BrowserDownloadState } from "./itch-butler/browser-download-state";
@@ -302,6 +303,14 @@ export class WindowManager {
   private static notifyEmbeddedBrowserState() {
     const main = this.mainWindow;
     if (main && !main.isDestroyed()) main.webContents.send("browser:state", this.embeddedBrowserState);
+  }
+
+  public static async startItchGameUpdate(objectId:unknown,limit?:unknown) {
+    if(this.itchDownload||this.preparingItchZip||this.completedItchZip||this.itchDownloadUntil>Date.now())return {ok:false,message:"Finish or cancel the manual browser download or installation first."};
+    const target=await getUpdateTarget(objectId);
+    if(!target.ok)return target;
+    if(limit!==undefined&&!this.parallelItch.setLimit(limit))return {ok:false,message:"Invalid simultaneous download limit."};
+    return this.parallelItch.request(target.metadata,"windows",true,normalizeDownloadLanguage(target.target.installed.language),target.target);
   }
 
   public static async startBackgroundItchDownload(listing: unknown, platform: unknown, preferLatest: unknown, language: unknown = "original", limit?: unknown) {

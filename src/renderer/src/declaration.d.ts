@@ -188,6 +188,7 @@ declare global {
 
   interface Electron {
     chooseOriginalItchArchive:(objectId:string)=>Promise<{ok:boolean;message:string;filename?:string}>;
+    startItchGameUpdate:(objectId:string,limit:number)=>Promise<{ok:boolean;message:string}>;
     checkItchGameUpdates:(objectId?:string)=>Promise<{ok:boolean;message:string}>;
     setItchInstalledRelease:(objectId:string,filename:string,version:string,language:string)=>Promise<{ok:boolean;message:string}>;
     onItchGameUpdatesChanged:(callback:()=>void)=>()=>void;
@@ -199,7 +200,7 @@ declare global {
     setItchDownloadLimit: (value:number) => Promise<boolean>;
     pauseItchBrowserDownload: (id:string) => Promise<boolean>;
     resumeItchBrowserDownload: (id:string) => Promise<boolean>;
-    getItchBrowserDownloads: () => Promise<Array<{ id: string; title: string; phase: "queued" | "starting" | "downloading" | "paused" | "interrupted" | "downloaded" | "confirming" | "extracting" | "detecting" | "registering" | "installed" | "cancelled" | "failed"; message: string; received: number; total: number; bps: number; eta: number | null; extracted?: number; expandedTotal?: number; background?:boolean; canResume?:boolean; zipReady: boolean; objectId?: string; cover?: string; listingUrl?: string }>>;
+    getItchBrowserDownloads: () => Promise<Array<{ id: string; title: string; phase: "queued" | "starting" | "downloading" | "paused" | "interrupted" | "downloaded" | "confirming" | "extracting" | "detecting" | "registering" | "installed" | "cancelled" | "failed"; message: string; received: number; total: number; bps: number; eta: number | null; extracted?: number; expandedTotal?: number; background?:boolean; canResume?:boolean; isUpdate?:boolean; zipReady: boolean; objectId?: string; cover?: string; listingUrl?: string }>>;
     dismissItchBrowserDownload: (id: string) => Promise<boolean>;
     importItchListingZip: (listing: import("@types").ItchListingMetadata) => Promise<{ok:true;message:string;objectId:string;title:string} | {ok:false;message:string}>;
     importItchZip: () => Promise<{ ok: true; message: string; executablePath: string; title: string } | { ok: false; message: string }>;

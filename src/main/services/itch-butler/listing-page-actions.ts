@@ -38,7 +38,7 @@ export type DownloadLanguage = typeof downloadLanguages[number];
 export function normalizeDownloadLanguage(value: unknown): DownloadLanguage {
   return downloadLanguages.find(language=>language===value) ?? "original";
 }
-export function directDownloadScript(expectedUrl: string, platform: DownloadPlatform = "windows", preferLatest = false, language: DownloadLanguage = "original", readOnly = false) {
+export function directDownloadScript(expectedUrl: string, platform: DownloadPlatform = "windows", preferLatest = false, language: DownloadLanguage = "original", readOnly = false, exact?: {name:string;version:string;language:string}) {
   return `(() => {
     if (location.href.replace(/\\/$/,"") !== ${JSON.stringify(expectedUrl)}) return "unavailable";
     if (!/^games\\/\\d+$/.test(document.querySelector('meta[name="itch:path"]')?.getAttribute("content") || "")) return "unavailable";
@@ -130,6 +130,15 @@ export function directDownloadScript(expectedUrl: string, platform: DownloadPlat
         } catch {}
       }
       return {rows,notes};
+    }
+    if (${JSON.stringify(exact??null)} !== null) {
+      const target = ${JSON.stringify(exact??null)};
+      const matching = eligible.filter(row=>row.supported&&row.name===target.name&&
+        (target.language==="original"?!row.translated:row.languages.length===1&&row.languages[0]===target.language)&&
+        (!row.version||row.version===target.version));
+      if(matching.length!==1)return "choose";
+      matching[0].button.click();
+      return "clicked";
     }
     if (!eligible.length) return "unavailable";
     let candidates = eligible;

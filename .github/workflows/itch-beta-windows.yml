@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: hydra-itch-beta-windows
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:

@@ -11,6 +11,7 @@ on:
 
 jobs:
   build:
+    if: github.ref != 'refs/heads/release/itch-beta'
     runs-on: ubuntu-latest
 
     permissions:

@@ -191,8 +191,11 @@ declare global {
     hasManagedItchZip: (objectId: string) => Promise<boolean>;
     uninstallItchZip: (objectId: string) => Promise<{ ok: boolean; message: string }>;
     installDownloadedItchZip: (id?: string) => Promise<{ ok: true; message: string; objectId: string; title: string } | { ok: false; message: string }>;
-    startBackgroundItchDownload: (listing: import("@types").ItchListingMetadata, platform: string, preferLatest: boolean, language?: string) => Promise<{ok:boolean;fallback:boolean;message:string}>;
-    getItchBrowserDownloads: () => Promise<Array<{ id: string; title: string; phase: "queued" | "starting" | "downloading" | "interrupted" | "downloaded" | "confirming" | "extracting" | "detecting" | "registering" | "installed" | "cancelled" | "failed"; message: string; received: number; total: number; bps: number; eta: number | null; extracted?: number; expandedTotal?: number; zipReady: boolean; objectId?: string; cover?: string; listingUrl?: string }>>;
+    startBackgroundItchDownload: (listing: import("@types").ItchListingMetadata, platform: string, preferLatest: boolean, language?: string,limit?:number) => Promise<{ok:boolean;fallback:boolean;message:string}>;
+    setItchDownloadLimit: (value:number) => Promise<boolean>;
+    pauseItchBrowserDownload: (id:string) => Promise<boolean>;
+    resumeItchBrowserDownload: (id:string) => Promise<boolean>;
+    getItchBrowserDownloads: () => Promise<Array<{ id: string; title: string; phase: "queued" | "starting" | "downloading" | "paused" | "interrupted" | "downloaded" | "confirming" | "extracting" | "detecting" | "registering" | "installed" | "cancelled" | "failed"; message: string; received: number; total: number; bps: number; eta: number | null; extracted?: number; expandedTotal?: number; background?:boolean; canResume?:boolean; zipReady: boolean; objectId?: string; cover?: string; listingUrl?: string }>>;
     dismissItchBrowserDownload: (id: string) => Promise<boolean>;
     importItchListingZip: (listing: import("@types").ItchListingMetadata) => Promise<{ok:true;message:string;objectId:string;title:string} | {ok:false;message:string}>;
     importItchZip: () => Promise<{ ok: true; message: string; executablePath: string; title: string } | { ok: false; message: string }>;

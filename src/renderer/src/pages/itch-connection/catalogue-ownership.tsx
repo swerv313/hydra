@@ -50,7 +50,7 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
   const disabled = starting || working || importing || accountBusy || operation.busy || installState.busy;
   const primaryDisabled = starting || working || importing || operation.busy || !canRequestCatalogueInstall(installState,preferences.background);
   const [advanced,setAdvanced] = useState(false);
-  const primaryLabel = starting ? "Preparing download…" : installState.kind === "queued" ? "Queued · View downloads" : installState.kind === "downloading" ? "Downloading…" : installState.kind === "installing" || importing ? "Installing…" : installState.kind === "ready" ? "Install downloaded archive" : installState.kind === "play" || game?.installed ? "Play" : preferences.background && installState.queueBusy ? "Add to download queue" : preferences.platform==="windows" ? "Install" : "Download";
+  const primaryLabel = starting ? "Preparing download…" : installState.kind === "queued" ? "Queued · View downloads" : installState.kind === "downloading" ? (installState.job?.phase==="paused"?"Paused · View downloads":installState.job?.phase==="interrupted"?"Interrupted · View downloads":"Downloading…") : installState.kind === "installing" || importing ? "Installing…" : installState.kind === "ready" ? "Install downloaded archive" : installState.kind === "play" || game?.installed ? "Play" : preferences.background && installState.queueBusy ? "Add to download queue" : preferences.platform==="windows" ? "Install" : "Download";
   async function primaryAction() {
     if (locked.current || primaryDisabled) return;
     if (installState.kind === "queued" || installState.kind === "downloading" || installState.kind === "installing") { navigate("/downloads"); return; }
@@ -80,7 +80,7 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
     if (!preferences.background) {openInstallPage();return;}
     locked.current=true;setStarting(true);setMessage("");setManualFallback(false);
     try {
-      const result = await window.electron.startBackgroundItchDownload(listing,preferences.platform,preferences.preferLatest,preferences.language);
+      const result = await window.electron.startBackgroundItchDownload(listing,preferences.platform,preferences.preferLatest,preferences.language,preferences.concurrency);
       if (!mounted.current) return;
       setMessage(result.message);
       if (result.ok) navigate("/downloads");
@@ -125,8 +125,8 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
       <button type="button" className="hydra-custom-button hydra-custom-button--secondary" aria-expanded={advanced} onClick={()=>setAdvanced(value=>!value)}>{advanced ? "Hide installation options" : "Installation options"}</button>
     </div>
     {installState.job && <p role="status">{installState.job.message}</p>}
-    {installState.kind === "install" && !game?.installed && <p>Preferred platform: {preferences.platform}. {preferences.background ? "Eligible downloads start without opening the browser." : "Hydra opens the official listing."} {preferences.platform==="windows" ? "Windows ZIP, RAR and 7z archives can be installed automatically." : "Files are saved for use on the selected platform."}</p>}
-    {installState.kind === "install" && installState.queueBusy && <p role="status">{!preferences.background ? "Enable background downloads in itch.io Connection to queue another game." : installState.queueFull ? "The queue is full. Cancel a waiting game or wait for the next download to start." : "This game can be queued without interrupting the current download. It will start after the current installation finishes."}</p>}
+    {installState.kind === "install" && !game?.installed && <p>Preferred platform: {preferences.platform}. {preferences.background ? "Eligible downloads start without opening the browser. Archives are saved under Downloads / Hydra itch downloads." : "Hydra opens the official listing."} {preferences.platform==="windows" ? "Windows ZIP, RAR and 7z archives can be installed automatically." : "Files are saved for use on the selected platform."}</p>}
+    {installState.kind === "install" && installState.queueBusy && <p role="status">{!preferences.background ? "Enable background downloads in itch.io Connection to queue another game." : installState.queueFull ? "The queue is full. Cancel a waiting game or wait for the next download to start." : "This game can download in parallel when a slot is available. Installations run one at a time."}</p>}
     {installState.kind === "ready" && <p>The archive is ready. Confirm installation to continue.</p>}
     {installState.kind === "play" && <span className="itch-connection__tag is-installed">Installed</span>}
     {advanced && <>
@@ -147,11 +147,12 @@ export function CatalogueOwnership({ profileId, profileName, title, url, listing
         {operation.cancellable && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>void window.electron.cancelItchOperation().then(result=>setMessage(result.message)).catch(()=>setMessage("Could not cancel."))}>Cancel installation</button>}
       </>}
     </>}
-    <div className="itch-connection__actions"><button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={importing || working || operation.busy || installState.busy} onClick={()=>void importZip()}>{importing ? "Installing archive…" : "Install downloaded archive"}</button></div>
+    <div className="itch-connection__actions"><button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={importing || working || operation.busy || installState.queueBusy} onClick={()=>void importZip()}>{importing ? "Installing archive…" : "Install downloaded archive"}</button></div>
     <p>For files you have legitimately downloaded, the Windows archive installer can extract and register the game without Butler.</p>
     <p>Free public downloads do not require ownership. Paid or restricted games must be purchased or claimed on their official listing.</p>
     </>}
     {message && <p role="status">{message}</p>}
+    {preferences.background && !manualFallback && installState.kind === "install" && !installState.queueBusy && <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={starting||working||importing||operation.busy} onClick={()=>openInstallPage(true)}>Choose file on official listing</button>}
     {manualFallback && installState.kind === "install" && <div className="itch-connection__actions">
       <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={starting||installState.busy} onClick={()=>openInstallPage(true)}>Choose file on official listing</button>
       <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={starting||installState.busy} onClick={()=>openInstallPage()}>Retry automatic download in browser</button>

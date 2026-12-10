@@ -215,3 +215,56 @@ test("queued requests are recorded but never automatically resumed after restart
     assert.ok(restored.snapshot.some(job=>job.id===starting));
   } finally {rmSync(root,{recursive:true,force:true});}
 });
+
+test("parallel transfers track independent speed, ETA, pause and archives",()=>{
+  const jobs=new BrowserDownloadState();
+  const first=jobs.enqueue("First",undefined,"https://creator.itch.io/first",true)!;
+  jobs.setQueuedPhase(first,"starting","Preparing");
+  jobs.begin("First",1000,1000,undefined,"https://creator.itch.io/first",first,true);
+  const second=jobs.enqueue("Second",undefined,"https://creator.itch.io/second",true)!;
+  jobs.setQueuedPhase(second,"starting","Preparing");
+  jobs.begin("Second",2000,1000,undefined,"https://creator.itch.io/second",second,true);
+  jobs.update(first,250,1000,false,2000);
+  jobs.update(second,500,2000,false,2000);
+  assert.equal(jobs.get(first)?.bps,250);
+  assert.equal(jobs.get(second)?.bps,500);
+  assert.equal(jobs.get(first)?.eta,3);
+  assert.equal(jobs.get(second)?.eta,3);
+  jobs.setTransferPaused(first,true,true,2000);
+  jobs.update(first,400,1000,false,3000);
+  jobs.update(second,1000,2000,false,3000);
+  assert.equal(jobs.get(first)?.phase,"paused");
+  assert.equal(jobs.get(first)?.received,250);
+  assert.equal(jobs.get(first)?.bps,0);
+  assert.equal(jobs.get(second)?.received,1000);
+  jobs.setTransferPaused(first,false,true,4000);
+  jobs.update(first,500,1000,false,5000);
+  assert.equal(jobs.get(first)?.bps,250);
+  jobs.setPhase(first,"downloaded","Ready",{zipReady:true});
+  jobs.setPhase(second,"downloaded","Ready",{zipReady:true});
+  const third=jobs.begin("Third",100,5000);
+  assert.equal(jobs.get(first)?.zipReady,true);
+  assert.equal(jobs.get(second)?.zipReady,true);
+  jobs.setPhase(first,"extracting","Extracting",{zipReady:false});
+  jobs.updateExtraction(first,0,1000,5000);
+  jobs.updateExtraction(first,250,1000,6000);
+  jobs.update(third,50,100,false,6000);
+  assert.equal(jobs.get(first)?.bps,250);
+  assert.equal(jobs.get(third)?.bps,50);
+  assert.equal(jobs.get(second)?.zipReady,true);
+  jobs.setPhase(first,"installed","Ready");
+  assert.equal(jobs.get(second)?.phase,"downloaded");
+});
+test("history trimming keeps active and ready archives",()=>{
+  const jobs=new BrowserDownloadState();
+  const active=jobs.begin("Active",100);
+  const ready=jobs.begin("Ready",100);
+  jobs.setPhase(ready,"downloaded","Ready",{zipReady:true});
+  for(let i=0;i<30;i++){
+    const id=jobs.begin("History "+i,1);
+    jobs.setPhase(id,"cancelled","Cancelled");
+  }
+  assert.equal(jobs.snapshot.length,20);
+  assert.equal(jobs.get(active)?.phase,"downloading");
+  assert.equal(jobs.get(ready)?.zipReady,true);
+});

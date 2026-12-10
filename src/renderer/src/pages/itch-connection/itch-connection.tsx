@@ -21,6 +21,7 @@ export function ItchConnection() {
   function changeDownloadPreferences(patch: Partial<DownloadPreferences>) {
     const next = {...downloadPreferences,...patch};
     setDownloadPreferences(next);
+    if(patch.concurrency!==undefined)void window.electron.setItchDownloadLimit(next.concurrency).catch(()=>{});
     setPreferencesMessage(saveDownloadPreferences(next) ? "Download preferences saved." : "Could not save preferences. Storage is unavailable.");
   }
   const [search, setSearch] = useState("");
@@ -227,6 +228,8 @@ export function ItchConnection() {
           </select></label>
         </div>
         <p>Original / unlabelled skips clearly marked translations. Specific languages require an explicit matching label; Hydra never guesses an unlabelled game's language.</p>
+        <label>Simultaneous background downloads <select aria-label="Simultaneous background downloads" value={downloadPreferences.concurrency} onChange={event=>changeDownloadPreferences({concurrency:Number(event.target.value)})}>{[1,2,3,4,5].map(n=><option key={n} value={n}>{n}{n===3?" (default)":""}</option>)}</select></label>
+        <p>Each background download is saved in its own folder under Downloads / Hydra itch downloads. Installations run one at a time. Reducing the limit does not cancel existing transfers.</p>
         <label><input type="checkbox" checked={downloadPreferences.background} onChange={event=>changeDownloadPreferences({background:event.target.checked})}/> Start eligible downloads in the background</label>
         <label><input type="checkbox" checked={downloadPreferences.preferLatest} onChange={event=>changeDownloadPreferences({preferLatest:event.target.checked})}/> Prefer the highest clearly identified stable version</label>
         <p>Hydra selects only the chosen platform. If versions or file choices are ambiguous, or itch.io requires payment, claim or sign-in, continue on the official page. Non-Windows files are saved, not installed or launched.</p>

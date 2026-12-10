@@ -47,3 +47,12 @@ test("queued and preparing games keep their own status without blocking the read
   assert.equal(full.queueFull,true);
   assert.equal(canRequestCatalogueInstall(full,true),false);
 });
+
+test("parallel downloads allow another archive install but prevent overlapping extraction",()=>{
+  const ready={...download,phase:"downloaded",zipReady:true};
+  const other={...download,id:"other",listingUrl:url+"-other"};
+  assert.equal(canRequestCatalogueInstall(catalogueInstallState([],[ready,other],url),true),true);
+  assert.equal(canRequestCatalogueInstall(catalogueInstallState([],[ready,{...other,phase:"extracting"}],url),true),false);
+  assert.equal(catalogueInstallState([],[{...download,phase:"paused"}],url).kind,"downloading");
+  assert.equal(canRequestCatalogueInstall(catalogueInstallState([],[{...other,phase:"paused"}],url),true),true);
+});

@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
 
-export type BrowserDownloadPhase = "queued" | "starting" | "downloading" | "interrupted" | "downloaded" | "confirming" | "extracting" | "detecting" | "registering" | "installed" | "cancelled" | "failed";
+export type BrowserDownloadPhase = "queued" | "starting" | "downloading" | "paused" | "interrupted" | "downloaded" | "confirming" | "extracting" | "detecting" | "registering" | "installed" | "cancelled" | "failed";
 export type BrowserDownload = {
   id: string; title: string; phase: BrowserDownloadPhase; message: string;
   received: number; total: number; bps: number; eta: number | null;
   extracted?: number; expandedTotal?: number;
+  background?: boolean; canResume?: boolean;
   zipReady: boolean; objectId?: string; cover?: string; listingUrl?: string;
 };
 
@@ -15,7 +16,7 @@ const HISTORY_LIMIT = 20;
 const HISTORY_BYTES = 512 * 1024;
 const HISTORY_PROGRESS_INTERVAL = 5000;
 const terminalPhases = ["downloaded","installed","cancelled","failed"] as const;
-const livePhases = ["queued","starting","downloading","interrupted","confirming","extracting","detecting","registering"] as const;
+const livePhases = ["queued","starting","downloading","paused","interrupted","confirming","extracting","detecting","registering"] as const;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const cleanText = (value: unknown, limit: number) => typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g," ").trim().slice(0,limit) : "";
 function historyUrl(value: unknown, cover = false): string | undefined {
@@ -39,11 +40,11 @@ function historyEntry(value: unknown, restore: boolean): BrowserDownload | undef
   let phase = data.phase as BrowserDownloadPhase;
   let message = cleanText(data.message,1000);
   if (restore && livePhases.some(value=>value===phase)) {
-    message = phase === "queued" || phase === "starting" ? "Queued download interrupted by Hydra closing. Start it again from the catalogue." : phase === "downloading" || phase === "interrupted"
+    message = phase === "queued" || phase === "starting" ? "Queued download interrupted by Hydra closing. Start it again from the catalogue." : phase === "downloading" || phase === "paused" || phase === "interrupted"
       ? "Download interrupted by Hydra closing. Start a new download from the catalogue."
       : "Installation interrupted by Hydra closing. If you kept the archive, select it again with Install downloaded archive in the catalogue.";
     phase = "failed";
-  } else if (restore && (phase === "downloaded" || phase === "failed") && data.zipReady === true) {
+  } else if (restore && (phase === "downloaded" || phase === "failed" || phase === "cancelled") && data.zipReady === true) {
     message = (message ? message+" " : "") + "To install the saved archive after restarting, select it again under Installation options in the catalogue.";
   }
   return {
@@ -76,7 +77,7 @@ function readHistory(file: string): BrowserDownload[] {
 
 export class BrowserDownloadState {
   private entries: BrowserDownload[] = [];
-  private sample: { time: number; received: number } | undefined;
+  private samples = new Map<string,{time:number;received:number}>();
   private historyFile: string | undefined;
   private lastSaved = 0;
   constructor(historyFile?: string) {
@@ -97,11 +98,12 @@ export class BrowserDownloadState {
     finally { try {unlinkSync(temp);} catch { /* Atomic rename already removed it. */ } }
   }
   get current() { return this.entries.find(entry=>entry.phase !== "queued" && entry.phase !== "starting"); }
+  get(id: string | undefined) { return id ? this.entries.find(entry=>entry.id===id) : undefined; }
   get snapshot() { return this.entries.map(entry => ({...entry})); }
-  enqueue(title: string, cover?: string, listingUrl?: string) {
-    if (this.entries.filter(entry=>entry.phase==="queued"||entry.phase==="starting").length >= 5) return undefined;
+  enqueue(title: string, cover?: string, listingUrl?: string, background = false) {
+    if (this.entries.filter(entry=>entry.phase==="queued"||(!background&&entry.phase==="starting")).length >= 5) return undefined;
     const id = randomUUID();
-    const entry: BrowserDownload = {id,title:title.trim().slice(0,200)||"itch.io download",phase:"queued",message:"Waiting for the current download and installation to finish.",received:0,total:0,bps:0,eta:null,zipReady:false,cover,listingUrl};
+    const entry: BrowserDownload = {id,title:title.trim().slice(0,200)||"itch.io download",phase:"queued",background,message:"Waiting for an available download slot.",received:0,total:0,bps:0,eta:null,zipReady:false,cover,listingUrl};
     // Preserve the existing active job as current. Pending entries cannot be evicted by history trimming.
     const lastWaiting = this.entries.reduce((last,job,index)=>job.phase==="queued"||job.phase==="starting"?index:last,-1);
     this.entries.splice(Math.max(this.current ? this.entries.indexOf(this.current)+1 : 0,lastWaiting+1),0,entry);
@@ -125,65 +127,80 @@ export class BrowserDownloadState {
   private trim() {
     while (this.entries.length > HISTORY_LIMIT) {
       let index = this.entries.length-1;
-      while(index>=0 && (this.entries[index].phase==="queued" || this.entries[index].phase==="starting" || this.entries[index]===this.current)) index--;
+      while(index>=0 && (livePhases.some(phase=>phase===this.entries[index].phase) || this.entries[index].zipReady || this.entries[index]===this.current)) index--;
       if(index<0) break;
+      this.samples.delete(this.entries[index].id);
       this.entries.splice(index,1);
     }
   }
-  begin(title: string, total: number, time = Date.now(), cover?: string, listingUrl?: string, queuedId?: string) {
-    if (this.current) this.current.zipReady = false;
+  begin(title: string, total: number, time = Date.now(), cover?: string, listingUrl?: string, queuedId?: string, background = false) {
     const pending = this.entries.find(entry=>entry.id===queuedId&&entry.phase==="starting");
     if (pending) this.entries = this.entries.filter(entry=>entry!==pending);
-    this.entries.unshift({id:pending?.id ?? randomUUID(),title:title.trim().slice(0,200) || "itch.io download",phase:"downloading",message:"Choose where to save the download.",received:0,total:count(total),bps:0,eta:null,zipReady:false,cover,listingUrl});
+    this.entries.unshift({id:pending?.id ?? randomUUID(),title:title.trim().slice(0,200) || "itch.io download",phase:"downloading",background,message:background?"Downloading game…":"Choose where to save the download.",received:0,total:count(total),bps:0,eta:null,zipReady:false,cover,listingUrl});
     this.trim();
-    this.sample = {time,received:0};
+    this.samples.set(this.current!.id,{time,received:0});
     this.persist(true);
     return this.current!.id;
   }
   update(id: string, received: number, total: number, interrupted = false, time = Date.now()) {
-    const task = this.current;
-    if (!task || task.id !== id || !["downloading","interrupted"].includes(task.phase)) return;
+    const task = this.get(id);
+    if (!task || !["downloading","interrupted"].includes(task.phase)) return;
     const changedPhase = (task.phase === "interrupted") !== interrupted;
     task.received = count(received);
     task.total = count(total);
     task.phase = interrupted ? "interrupted" : "downloading";
     task.message = interrupted ? "Download interrupted." : "Downloading game…";
-    const elapsed = this.sample ? (time-this.sample.time)/1000 : 0;
+    const sample = this.samples.get(id);
+    const elapsed = sample ? (time-sample.time)/1000 : 0;
     if (elapsed >= 0.25 || interrupted) {
-      const delta = task.received - (this.sample?.received ?? 0);
+      const delta = task.received - (sample?.received ?? 0);
       task.bps = !interrupted && elapsed > 0 ? count(delta/elapsed) : 0;
-      this.sample = {time,received:task.received};
+      this.samples.set(id,{time,received:task.received});
     }
     task.eta = task.total > task.received && task.bps > 0 ? Math.ceil((task.total-task.received)/task.bps) : null;
     this.persist(changedPhase);
   }
   setPhase(id: string, phase: BrowserDownloadPhase, message: string, extra: Partial<Pick<BrowserDownload,"title"|"zipReady"|"objectId">> = {}) {
-    const task = this.current;
-    if (!task || task.id !== id) return;
+    const task = this.get(id);
+    if (!task) return;
     if (phase === "extracting" && task.phase !== "extracting") {
       task.extracted = 0; task.expandedTotal = 0;
-      this.sample = undefined;
+      this.samples.delete(id);
     }
     if (phase !== "extracting") { delete task.extracted; delete task.expandedTotal; }
     Object.assign(task,{phase,message,bps:0,eta:null},extra);
+    if (phase !== "downloading" && phase !== "extracting") this.samples.delete(id);
     this.persist(true);
   }
   updateExtraction(id: string, written: number, total: number, time = Date.now()) {
-    const task = this.current;
-    if (!task || task.id !== id || task.phase !== "extracting" || task.message.startsWith("Cancelling") || !Number.isSafeInteger(written) || !Number.isSafeInteger(total) || written < (task.extracted ?? 0) || written < 0 || total < written || total > 100 * 1024**3 || (task.expandedTotal && task.expandedTotal !== total)) return;
+    const task = this.get(id);
+    if (!task || task.phase !== "extracting" || task.message.startsWith("Cancelling") || !Number.isSafeInteger(written) || !Number.isSafeInteger(total) || written < (task.extracted ?? 0) || written < 0 || total < written || total > 100 * 1024**3 || (task.expandedTotal && task.expandedTotal !== total)) return;
     task.extracted = written; task.expandedTotal = total;
-    if (!this.sample) this.sample = {time,received:written};
-    const elapsed = (time-this.sample.time)/1000;
+    const sample = this.samples.get(id) ?? {time,received:written};
+    if (!this.samples.has(id)) this.samples.set(id,sample);
+    const elapsed = (time-sample.time)/1000;
     if (elapsed >= 0.25) {
-      task.bps = count((written-this.sample.received)/elapsed);
-      this.sample = {time,received:written};
+      task.bps = count((written-sample.received)/elapsed);
+      this.samples.set(id,{time,received:written});
     }
     task.eta = total > written && task.bps > 0 ? Math.ceil((total-written)/task.bps) : null;
   }
+  setTransferPaused(id: string, paused: boolean, canResume: boolean, time = Date.now()) {
+    const task = this.get(id);
+    if (!task || !["downloading","paused","interrupted"].includes(task.phase)) return;
+    task.canResume = canResume;
+    task.phase = paused ? "paused" : "downloading";
+    task.message = paused ? "Download paused." : "Downloading game…";
+    task.bps=0; task.eta=null;
+    this.samples.set(id,{time,received:task.received});
+    this.persist(true);
+  }
+  setCanResume(id: string, value: boolean) { const task=this.get(id); if(task)task.canResume=value; }
   dismiss(id: string) {
     const task = this.entries.find(entry => entry.id === id);
     if (!task || !["downloaded","installed","failed","cancelled"].includes(task.phase) || task.zipReady) return false;
     this.entries = this.entries.filter(entry => entry.id !== id);
+    this.samples.delete(id);
     this.persist(true);
     return true;
   }

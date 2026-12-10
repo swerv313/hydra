@@ -59,7 +59,10 @@ ipcMain.handle("itch:refresh-installed-screenshots", (event, objectId: unknown) 
 ipcMain.handle("itch:has-managed-zip", (event, objectId: unknown) => { assertItchSender(event); return hasManagedItchZip(objectId); });
 ipcMain.handle("itch:uninstall-zip", (event, objectId: unknown) => { assertItchSender(event); return uninstallItchZip(objectId); });
 ipcMain.handle("itch:install-downloaded-zip", (event, id?: unknown) => { assertItchSender(event); return WindowManager.installDownloadedItchZip(id); });
-ipcMain.handle("itch:start-background-download", (event, listing: unknown, platform: unknown, preferLatest: unknown, language?: unknown) => { assertItchSender(event); return WindowManager.startBackgroundItchDownload(listing,platform,preferLatest,language); });
+ipcMain.handle("itch:start-background-download", (event, listing: unknown, platform: unknown, preferLatest: unknown, language?: unknown,limit?:unknown) => { assertItchSender(event); return WindowManager.startBackgroundItchDownload(listing,platform,preferLatest,language,limit); });
+ipcMain.handle("itch:download-limit",(event,value:unknown)=>{assertItchSender(event);return WindowManager.setItchDownloadLimit(value);});
+ipcMain.handle("itch:pause-download",(event,id:unknown)=>{assertItchSender(event);return WindowManager.pauseItchBrowserDownload(id);});
+ipcMain.handle("itch:resume-download",(event,id:unknown)=>{assertItchSender(event);return WindowManager.resumeItchBrowserDownload(id);});
 ipcMain.handle("itch:browser-downloads", event => { assertItchSender(event); return WindowManager.itchBrowserDownloads; });
 ipcMain.handle("itch:dismiss-browser-download", (event, id: unknown) => { assertItchSender(event); return WindowManager.dismissItchBrowserDownload(id); });
 ipcMain.handle("itch:import-zip", event => { assertItchSender(event); return prepareItchZip(); });

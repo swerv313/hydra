@@ -1,8 +1,8 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
-export const REDIRECT = "hydracustom://itch-oauth-callback";
+export const REDIRECT = "hydracustombeta://itch-oauth-callback";
 // Public OAuth application ID, NOT an API key or secret.
-export const CLIENT_ID = "8e5f6b0bc7d2619c7019f3f8636f6afe";
+export const CLIENT_ID = "50b30b55fddf9e967513bfcac488c686";
 
 export function createLogin(clientId: string, now = Date.now()) {
   if (!/^[A-Za-z0-9_-]{1,256}$/.test(clientId)) throw new Error("OAuth application not configured");
@@ -20,7 +20,7 @@ export type PendingLogin = ReturnType<typeof createLogin>["pending"];
 export function validateCallback(uri: string, pending: PendingLogin, now = Date.now()) {
   if (uri.length > 16384) throw new Error("Invalid callback");
   const url = new URL(uri);
-  if (url.protocol !== "hydracustom:" || url.host !== "itch-oauth-callback" ||
+  if (url.protocol !== "hydracustombeta:" || url.host !== "itch-oauth-callback" ||
     !["", "/"].includes(url.pathname) || url.username || url.password || url.hash || now >= pending.expires) throw new Error("Invalid callback");
   const states = url.searchParams.getAll("state");
   const actual = Buffer.from(states[0] ?? "");

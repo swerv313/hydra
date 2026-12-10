@@ -25,3 +25,15 @@ test("Butler handshake restricts listener to loopback", () => {
   assert.equal(authenticationAccepted('{"id":1,"result":{"ok":true}}'), true);
   assert.equal(authenticationAccepted('{"id":1,"result":{"ok":false}}'), false);
 });
+
+test("Beta OAuth uses only the dedicated registered callback",()=>{
+  assert.equal(REDIRECT,"hydracustombeta://itch-oauth-callback");
+  const attempt=createLogin("fixture-client",100);
+  assert.equal(new URL(attempt.url).searchParams.get("redirect_uri"),REDIRECT);
+  const query="?code=fixture&state="+attempt.pending.state;
+  const result=validateCallback(REDIRECT+query,attempt.pending,101);
+  assert.equal(result.redirectUri,REDIRECT);
+  assert.equal(result.clientId,"fixture-client");
+  assert.throws(()=>validateCallback("hydracustom://itch-oauth-callback"+query,attempt.pending,101));
+  assert.throws(()=>validateCallback("hydracustombeta://other"+query,attempt.pending,101));
+});

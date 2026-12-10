@@ -17,10 +17,11 @@ so this is not an access-controlled private release.
   installation folders when testing; actual game folders and Downloads are not sandboxed.
 - Use **Check for updates** in Beta for subsequent beta builds. Development builds stay
   on the existing test feed; stable remains on its existing feed.
-- Sign in to itch.io with your own account. Beta opens a sandboxed official sign-in page
-  to preserve the registered OAuth redirect without taking over the other builds' Windows
-  protocol. This flow needs real Windows verification. Other integrations and OS deep links
-  may require further compatibility work. Test them before broader release.
+- Sign in to itch.io with your own account in your default browser. The dedicated Hydra Beta
+  OAuth application uses the registered `hydracustombeta://itch-oauth-callback` URI.
+  Approve Hydra Beta and select Open Hydra Beta at the browser prompt, then refresh accounts.
+  This flow needs real Windows verification. Other integrations and OS deep links may require
+  further compatibility work before broader release.
 
 ## Safety and feedback
 

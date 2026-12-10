@@ -28,3 +28,12 @@ assert.ok(fixture.includes('app.isPackaged&&process.platform==="win32"'));
 assert.ok(fixture.includes('Hydra Butler Test'));
 assert.ok(!/^4\.4\.2-test\.\d+$/.test(pkg.version));
 console.log("Beta installer identity, data/session paths, protocol and feed isolation verified.");
+
+const oauth=read("src/main/services/itch-butler/oauth.ts"), account=read("src/main/services/itch-butler/account.ts");
+assert.ok(oauth.includes('export const REDIRECT = "hydracustombeta://itch-oauth-callback";'));
+assert.ok(oauth.includes('export const CLIENT_ID = "50b30b55fddf9e967513bfcac488c686";'));
+assert.ok(oauth.includes('url.protocol !== "hydracustombeta:"'));
+assert.ok(account.includes('^hydracustombeta:'));
+assert.ok(!account.includes('openBetaLogin'));
+assert.ok(main.includes('arg.startsWith(PROTOCOL + "://")'));
+console.log("Dedicated beta OAuth application and callback verified.");

@@ -256,7 +256,7 @@ export function ItchConnection() {
           <ItchOAuthSetupGuide/>
         </div>}
         {connected && <>
-          <p>Sign in on the official itch.io page. The beta uses a separate sandboxed sign-in window so it does not take over the other Hydra versions’ Windows login links. Saved account authorization remains local to Butler.</p>
+          <p>Sign in through the official itch.io website in your browser. Approve Hydra Beta and choose Open Hydra Beta when prompted. Then refresh accounts. Saved account authorization remains local to Butler.</p>
           <div className="itch-connection__actions">
             <button disabled={busy || operation.busy} onClick={() => void action(window.electron.beginItchLogin)}>Sign in with itch.io</button>
             <button className="itch-connection__secondary" disabled={busy || operation.busy} onClick={() => void action(refresh)}>Refresh accounts</button>

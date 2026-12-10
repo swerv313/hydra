@@ -2,7 +2,7 @@ import { useState } from "react";
 import "../../components/hydra-custom-buttons.css";
 
 type Result=Awaited<ReturnType<typeof window.electron.scanRenpyToolkit>>;
-export function RenpyToolkit({objectId}:{objectId:string}){
+export function RenpyToolkit({objectId,standalone=false}:{objectId:string;standalone?:boolean}){
   const [expanded,setExpanded]=useState(false);
   const [busy,setBusy]=useState(false);
   const [result,setResult]=useState<Result|null>(null);
@@ -20,9 +20,9 @@ export function RenpyToolkit({objectId}:{objectId:string}){
   }
   const report=result?.report;
   return <section aria-label="Ren’Py Toolkit" style={{display:"flex",flexDirection:"column",gap:10,padding:"12px 0"}}>
-    <h3>Ren’Py Toolkit (experimental)</h3>
-    <button type="button" className="hydra-custom-button hydra-custom-button--secondary" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?"Hide Ren’Py Toolkit":"Open Ren’Py Toolkit"}</button>
-    {expanded&&<>
+    {!standalone&&<h3>Ren’Py Toolkit (experimental)</h3>}
+    {!standalone&&<button type="button" className="hydra-custom-button hydra-custom-button--secondary" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?"Hide Ren’Py Toolkit":"Open Ren’Py Toolkit"}</button>}
+    {(standalone||expanded)&&<>
       <p>Scan locally installed Ren’Py source for existing cheat codes, gallery-unlock codes and gallery or replay features. No game files, saves, or unlock flags are changed. No source is uploaded. Use only developer-provided features; this tool does not bypass purchases or authentication.</p>
       <button type="button" className="hydra-custom-button" disabled={busy} onClick={()=>void scan()}>{busy?"Scanning source…":"Scan game for codes and gallery"}</button>
       {result&&<p role="status">{result.message}</p>}

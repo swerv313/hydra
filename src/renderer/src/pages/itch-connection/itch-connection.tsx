@@ -1,3 +1,4 @@
+import { RenpyWorkspace } from "./renpy-workspace";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import "./itch-connection.css";
@@ -200,6 +201,8 @@ export function ItchConnection() {
     }
   }
 
+  if (!cataloguePage && new URLSearchParams(location.search).get("toolkit")==="1") return <RenpyWorkspace/>;
+
   if (cataloguePage) return (
     <div className="itch-connection itch-connection--catalogue">
       <ItchDiscovery reopenListing={typeof reopenListing === "string" ? reopenListing : undefined} profileId={selected} profileName={profiles.find(profile => profile.id === selected)?.name ?? ""} accountBusy={busy} operation={operation} openConnection={() => navigate("/itch-connection")} verifiedGames={games.flatMap(game => verifiedUrls[game.id] ? [{ url: verifiedUrls[game.id], installed: game.installed }] : [])} openPage={(url,listing) => navigate("/browser", { state: { url, listing, returnTo: "/itch-catalogue" } })} />
@@ -217,6 +220,7 @@ export function ItchConnection() {
         <button type="button" className="hydra-custom-button" onClick={() => navigate("/itch-catalogue")}>Browse catalogue</button>
       </header>
       <div className="itch-connection__library">
+      <section className="itch-connection__panel"><div className="itch-connection__row"><div><h2>Gallery Unlock &amp; Cheat Code Tool</h2><p>Scan installed games and manage independent save copies.</p></div><button type="button" className="hydra-custom-button" onClick={()=>navigate("/itch-connection?toolkit=1")}>Open toolkit</button></div></section>
       <ItchUpdateFixturePanel/>
       <ItchGameUpdatesPanel/>
       <section className="itch-connection__panel" aria-label="Download preferences">

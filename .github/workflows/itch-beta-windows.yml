@@ -1,0 +1,190 @@
+name: Hydra Beta Windows build
+
+on:
+  push:
+    branches:
+      - release/itch-beta
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hydra-itch-beta-windows
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/release/itch-beta'
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.21.0
+          cache: "yarn"
+
+      - name: Run Butler validation before build
+        run: node --experimental-strip-types --test src/main/services/itch-butler/oauth.test.ts src/main/services/itch-butler/library.test.ts src/main/services/itch-butler/zip-receipt.test.ts src/main/services/itch-butler/zip-executable.test.ts src/main/services/itch-butler/zip-install-preferences.test.ts src/main/services/itch-butler/zip-transfer-files.test.ts src/main/services/itch-butler/browser-zip-auto-install.test.ts src/main/services/itch-butler/browser-download-state.test.ts src/main/services/itch-butler/release-identity.test.ts src/main/services/itch-butler/update-save-data.test.ts src/main/services/itch-butler/update-fixture-zip.test.ts src/main/services/itch-butler/sevenzip-install.test.ts src/main/services/itch-butler/listing-metadata.test.ts src/main/services/itch-butler/operation-state.test.ts src/main/services/itch-butler/package-info.test.ts src/main/services/itch-butler/discovery.test.ts src/renderer/src/pages/itch-connection/discovery-metadata.test.ts
+      - name: Test Windows ZIP extraction
+        shell: pwsh
+        run: ./scripts/test-itch-zip.ps1
+      - name: Verify upstream Butler package
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "butler-verification.zip"
+          Invoke-WebRequest -Uri "https://github.com/itchio/butler/releases/download/v15.32.0/butler-windows-amd64.zip" -OutFile $archive -TimeoutSec 120
+          $source = Get-Content src/main/services/itch-butler/package-info.ts -Raw
+          $match = [regex]::Match($source, 'sha256: "([a-f0-9]{64})"')
+          if (!$match.Success) { throw "Invalid pinned checksum" }
+          $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $match.Groups[1].Value) { throw "Official Butler archive checksum mismatch" }
+          $directory = Join-Path $env:RUNNER_TEMP "butler-verification"
+          Expand-Archive -LiteralPath $archive -DestinationPath $directory -Force
+          $exe = Get-ChildItem -Path $directory -Recurse -File -Filter butler.exe
+          if (@($exe).Count -ne 1) { throw "Invalid Butler archive layout" }
+          foreach ($name in @("c7zip.dll", "7z.dll")) {
+            if (!(Test-Path (Join-Path $exe.DirectoryName $name))) { throw "Missing Butler dependency: $name" }
+          }
+          & $exe.FullName -V
+          if ($LASTEXITCODE -ne 0) { throw "Butler version check failed" }
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Prepare native caches
+        id: native-cache
+        shell: pwsh
+        run: |
+          $cacheDir = Join-Path $env:RUNNER_TEMP "hydra-vcpkg-archives"
+          New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
+          "VCPKG_DEFAULT_BINARY_CACHE=$cacheDir" >> $env:GITHUB_ENV
+          $arch = $env:RUNNER_ARCH.ToLowerInvariant()
+          $platform = if ($env:RUNNER_OS -eq "Windows") { "windows-static" } else { "linux" }
+          $image = "$env:ImageOS-$env:ImageVersion"
+          "image=$image" >> $env:GITHUB_OUTPUT
+          "prefix=v1-vcpkg-$env:RUNNER_OS-$image-$arch-$arch-$platform" >> $env:GITHUB_OUTPUT
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: native/hydra-native -> target
+          shared-key: native-${{ runner.os }}-${{ runner.arch }}-${{ steps.native-cache.outputs.image }}
+          cache-bin: false
+
+      # A current committed bridge needs no vcpkg packages at all.
+      - name: Check prebuilt torrent bridge
+        id: torrent-bridge
+        run: node scripts/torrent-bridge-prebuilt.cjs check
+
+      # vcpkg checks each package ABI, including the compiler and build flags.
+      # Keep fallback restores within the same runner image and target triplet.
+      - name: Restore vcpkg binary packages
+        if: steps.torrent-bridge.outputs.current != 'true'
+        id: vcpkg-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: ${{ steps.native-cache.outputs.prefix }}-${{ hashFiles('native/torrent-bridge/**/vcpkg*.json', 'native/torrent-bridge/**/triplets/**') }}
+          restore-keys: |
+            ${{ steps.native-cache.outputs.prefix }}-
+
+      - name: Install Linux native build prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          sudo apt-get update && sudo apt-get install -y build-essential cmake ninja-build pkg-config curl zip unzip tar autoconf automake libtool gcc-mingw-w64-x86-64
+
+      - name: Install dependencies
+        run: yarn --frozen-lockfile
+      - name: Run catalogue feed and cache regression tests
+        run: node --import ./scripts/register-ts-node.mjs --test src/renderer/src/pages/itch-connection/discovery-feed.test.cjs src/renderer/src/pages/itch-connection/catalogue-install-state.test.ts src/renderer/src/pages/itch-connection/listing-page-actions.test.cjs
+
+      - name: Configure isolated beta package
+        shell: pwsh
+        run: |
+          node scripts/configure-hydra-beta-build.cjs
+      - name: Validate beta package isolation
+        run: node scripts/verify-hydra-beta-build.cjs
+      - name: Typecheck
+        run: yarn typecheck
+      - name: Cache Electron downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: electron-windows-${{ runner.arch }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            electron-windows-${{ runner.arch }}-
+      - name: Build native modules
+        run: yarn build:native
+      # Save compiled native dependencies before packaging.
+      - name: Save vcpkg binary packages
+        if: steps.torrent-bridge.outputs.current != 'true' && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
+
+      - name: Build Windows installer
+        run: |
+          yarn electron-vite build
+          yarn electron-builder --win nsis --publish never
+        env:
+          MAIN_VITE_API_URL: ${{ vars.MAIN_VITE_API_URL }}
+          MAIN_VITE_AUTH_URL: ${{ vars.MAIN_VITE_AUTH_URL }}
+          MAIN_VITE_CHECKOUT_URL: ${{ vars.MAIN_VITE_CHECKOUT_URL }}
+          MAIN_VITE_NIMBUS_API_URL: ${{ vars.MAIN_VITE_NIMBUS_API_URL }}
+          MAIN_VITE_EXTERNAL_RESOURCES_URL: ${{ vars.EXTERNAL_RESOURCES_URL }}
+          RENDERER_VITE_EXTERNAL_RESOURCES_URL: ${{ vars.EXTERNAL_RESOURCES_URL }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Upload isolated beta installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hydra-Beta-Windows
+          path: |
+            dist/*-setup.exe
+            dist/*.blockmap
+            dist/beta.yml
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+  publish-beta-channel:
+    needs: build
+    if: github.ref == 'refs/heads/release/itch-beta'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Hydra-Beta-Windows
+          path: release
+      - name: Publish only to the independent beta feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=itch-beta-channel
+          version="4.4.2-beta.${GITHUB_RUN_NUMBER}"
+          installer="release/hydra-beta-${version}-setup.exe"
+          test -f "$installer"
+          test -f "$installer.blockmap"
+          test -f release/beta.yml
+          grep -Fx "version: $version" release/beta.yml
+          grep -F "$(basename "$installer")" release/beta.yml
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            test "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)" = true
+          else
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hydra Beta channel" --notes "Experimental unsigned Windows beta of the swerv313 fork. Not an official upstream release. Back up game saves; real-game update compatibility is still being evaluated. Intended for invited testers, but this public repository does not enforce access restrictions." --prerelease --latest=false
+          fi
+          (cd release && sha256sum "$(basename "$installer")" > SHA256SUMS.txt)
+          gh release upload "$tag" "$installer" "$installer.blockmap" release/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$tag" release/beta.yml --repo "$GITHUB_REPOSITORY" --clobber

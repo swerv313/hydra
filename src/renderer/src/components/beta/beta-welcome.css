@@ -1,0 +1,7 @@
+.hydra-beta-welcome{display:flex;flex-direction:column;gap:12px;padding:12px 16px;margin:12px 16px;border:1px solid var(--border-color,#50505b);border-radius:8px;background:var(--background-color,#202026);color:inherit;flex-shrink:0}
+.hydra-beta-welcome__bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.hydra-beta-welcome__bar>div:first-child{display:flex;flex-direction:column;gap:3px}
+.hydra-beta-welcome__bar small{opacity:.8}
+.hydra-beta-welcome__actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hydra-beta-welcome__body{display:flex;flex-direction:column;gap:12px;line-height:1.5}
+.hydra-beta-welcome__body pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;padding:8px;font-size:12px}

@@ -1,3 +1,4 @@
+import { BetaWelcome } from "./components/beta/beta-welcome";
 import { AppTitleBar, Sidebar, Toast } from "@renderer/components";
 import { AutoUpdateSubHeader } from "@renderer/components/header/auto-update-sub-header";
 import { ScanGamesProvider } from "@renderer/context";
@@ -832,6 +833,7 @@ export function App() {
               id="scrollableDiv"
               className="container__content"
             >
+              <BetaWelcome version={version}/>
               <Outlet />
             </section>
           </article>

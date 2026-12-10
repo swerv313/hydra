@@ -59,7 +59,7 @@ export function AppTitleBar({
       <div className="title-bar__brand">
         {hasCustomFrame && (
           <h4>
-            Hydra
+            {/\b4\.4\.2-beta\.\d+/.test(version) ? "Hydra Beta" : "Hydra"}
             {hasActiveSubscription && (
               <span className="title-bar__cloud-text"> Cloud</span>
             )}

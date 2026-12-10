@@ -1,19 +1,69 @@
-import { shell } from "electron";
+import { app, BrowserWindow, shell, session } from "electron";
+import { randomUUID } from "node:crypto";
 import { accountRequest, isButlerSelected, ownedGamesRequest, withButlerSession, validateProfile, getButlerConnectionState } from "./connection";
 import { LIBRARY_PAGE_SIZE, validLibraryRequest, parseOwnedPage, parseOwnedDetails, catalogueGameIdentity, matchCatalogueOwnedGame, parseCatalogueGameId, isPublicFreeGame } from "./library";
 import { CLIENT_ID, createLogin, validateCallback, type PendingLogin } from "./oauth";
 let pending: PendingLogin | undefined;
 let exchanging = false;
+let betaLoginWindow:BrowserWindow|undefined;
 let message = "Select Butler to begin.";
 
+// Beta owns a separate OS protocol. Keep the registered itch.io redirect URI
+// and intercept it only in the dedicated official sign-in window, rather than
+// registering the stable protocol or accepting pasted authorization codes.
+async function openBetaLogin(url:string,attempt:PendingLogin){
+  const ses=session.fromPartition("hydra-beta-itch-oauth-"+randomUUID());
+  ses.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false));
+  ses.setPermissionCheckHandler(()=>false);
+  const win=new BrowserWindow({width:900,height:760,show:false,title:"Sign in to itch.io — Hydra Beta",webPreferences:{session:ses,sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,webviewTag:false}});
+  betaLoginWindow=win;
+  const contents=win.webContents;
+  const isOfficial=(value:string)=>{
+    try{const target=new URL(value);return target.protocol==="https:"&&!target.username&&!target.password&&!target.port&&(target.hostname==="itch.io"||target.hostname==="www.itch.io");}catch{return false;}
+  };
+  const acceptCallback=(value:string)=>{
+    if(!/^hydracustom:\/\/itch-oauth-callback(?:[/?#]|$)/i.test(value))return false;
+    if(pending===attempt)handleItchCallback(value);
+    if(!win.isDestroyed())win.close();
+    return true;
+  };
+  contents.on("will-navigate",(event,target)=>{
+    if(/^hydracustom:/i.test(target)){event.preventDefault();acceptCallback(target);}
+    else if(!isOfficial(target))event.preventDefault();
+  });
+  contents.on("will-redirect",(event,target)=>{
+    if(/^hydracustom:/i.test(target)){event.preventDefault();acceptCallback(target);}
+    else if(!isOfficial(target))event.preventDefault();
+  });
+  contents.setWindowOpenHandler(({url:target})=>{acceptCallback(target);return {action:"deny"};});
+  const rejectDownload=(event:Electron.Event)=>event.preventDefault();
+  ses.on("will-download",rejectDownload);
+  const expiry=setTimeout(()=>{if(!win.isDestroyed())win.close();},600000);
+  win.on("closed",()=>{
+    clearTimeout(expiry);
+    ses.removeListener("will-download",rejectDownload);
+    if(betaLoginWindow===win)betaLoginWindow=undefined;
+    if(pending===attempt){pending=undefined;message="Sign-in cancelled or expired. Try again.";}
+    void ses.clearStorageData().catch(()=>{});
+  });
+  try{await contents.loadURL(url);if(!win.isDestroyed())win.show();}
+  catch(error){const failed=pending===attempt;if(!win.isDestroyed())win.close();if(failed)throw error;}
+}
+
 export async function beginItchLogin() {
+  if(betaLoginWindow&&!betaLoginWindow.isDestroyed()){betaLoginWindow.focus();return {ok:true,message:"Finish the existing itch.io sign-in window."};}
   if (!CLIENT_ID) return { ok: false, message: "Hydra Custom's OAuth application is not registered yet." };
   if (!isButlerSelected() || exchanging) return { ok: false, message: "Select Butler first and wait for active operations." };
   try {
     const login = createLogin(CLIENT_ID);
     pending = login.pending;
-    await shell.openExternal(login.url);
-    message = "Approve Hydra Custom in your browser, then refresh accounts.";
+    if(app.isPackaged&&/^4\\.4\\.2-beta\\.\\d+$/.test(app.getVersion())){
+      message="Approve access on the official itch.io page, then refresh accounts.";
+      await openBetaLogin(login.url,login.pending);
+    }else{
+      await shell.openExternal(login.url);
+      message = "Approve Hydra Custom in your browser, then refresh accounts.";
+    }
     return { ok: true, message };
   } catch {
     pending = undefined;

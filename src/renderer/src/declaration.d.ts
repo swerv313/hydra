@@ -192,6 +192,7 @@ declare global {
     clearItchUpdateFixtureDownloads:()=>Promise<{ok:boolean;message:string}>;
     createItchUpdateFixture:()=>Promise<{ok:boolean;message:string;objectId?:string}>;
     publishItchUpdateFixture:(mode:"normal"|"corrupt")=>Promise<{ok:boolean;message:string;objectId?:string}>;
+    scanRenpyToolkit:(objectId:string)=>Promise<{ok:boolean;message:string;report?:{sources:number;compiled:number;archives:number;partial:boolean;cheats:{code:string;file:string;line:number;purpose:"cheat"|"gallery";reason:string}[];gallery:{file:string;line:number;kind:"gallery"|"replay"|"unlock"}[]}}>;
     startItchGameUpdate:(objectId:string,limit:number)=>Promise<{ok:boolean;message:string}>;
     checkItchGameUpdates:(objectId?:string)=>Promise<{ok:boolean;message:string}>;
     setItchInstalledRelease:(objectId:string,filename:string,version:string,language:string)=>Promise<{ok:boolean;message:string}>;

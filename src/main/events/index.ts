@@ -1,3 +1,4 @@
+import { scanInstalledRenpyGame } from "../services/itch-butler/renpy-toolkit";
 import { normalizeDownloadLanguage } from "../services/itch-butler/listing-page-actions";
 import { appVersion, defaultDownloadsPath, isStaging } from "@main/constants";
 import { ipcMain } from "electron";
@@ -57,6 +58,7 @@ const browserHandler = (action: (...args: any[]) => unknown) =>
     if (!trustedBrowserSender(event)) throw new Error("Untrusted browser IPC");
     return action(...args);
   };
+ipcMain.handle("itch:renpy-scan",(event,id:unknown)=>{assertItchSender(event);return scanInstalledRenpyGame(id);});
 ipcMain.handle("itch:fixture-status",event=>{assertItchSender(event);return WindowManager.getItchUpdateFixture();});
 ipcMain.handle("itch:fixture-clear-downloads",event=>{assertItchSender(event);return WindowManager.clearItchUpdateFixtureDownloads();});
 ipcMain.handle("itch:fixture-create",event=>{assertItchSender(event);return WindowManager.createItchUpdateFixture();});

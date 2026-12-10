@@ -38,6 +38,19 @@ async function configSaveDirectory(game:string){
   }catch{return undefined;}
 }
 export async function preserveUpdateData(oldRoot:string,oldExe:string,newRoot:string,newExe:string,signal:AbortSignal){
+  // Windows temp and user paths can use an 8.3 alias or a redirected ancestor.
+  // Compare canonical roots to canonical children, without permitting links
+  // inside either installation or a linked installation root.
+  for(const root of [oldRoot,newRoot]){
+    const info=await lstat(root);
+    if(!info.isDirectory()||info.isSymbolicLink())throw Error("Unsafe installation root.");
+  }
+  for(const exe of [oldExe,newExe]){
+    const info=await lstat(exe);
+    if(!info.isFile()||info.isSymbolicLink())throw Error("Unsafe game executable.");
+  }
+  [oldRoot,oldExe,newRoot,newExe]=await Promise.all([realpath(oldRoot),realpath(oldExe),realpath(newRoot),realpath(newExe)]);
+  if(oldRoot===newRoot||within(oldRoot,newRoot)||within(newRoot,oldRoot))throw Error("Installations must be separate.");
   const oldGame=path.dirname(oldExe),newGame=path.dirname(newExe);
   if(!within(oldRoot,oldGame)||!within(newRoot,newGame))throw Error("Installation layout could not be verified.");
   const renpy=await regularDir(path.join(oldGame,"renpy"))&&await regularDir(path.join(oldGame,"game"))&&await regularDir(path.join(newGame,"renpy"))&&await regularDir(path.join(newGame,"game"));

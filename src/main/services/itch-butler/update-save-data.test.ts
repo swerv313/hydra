@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { preserveUpdateData, isSavePath, isRenpyProgramFile } from "./update-save-data.ts";
@@ -60,5 +60,20 @@ test("changed local save after staging prevents cleanup",async()=>{
     const result=await preserveUpdateData(oldRoot,oldExe,newRoot,newExe,new AbortController().signal);
     await writeFile(save,"new");
     await assert.rejects(result.verify(),/changed/i);
+  });
+});
+
+test("canonical ancestor aliases do not invalidate safe save copies",async()=>{
+  await fixture(async(oldRoot,oldExe,newRoot,newExe)=>{
+    const alias=await mkdtemp(join(tmpdir(),"hydra-update-alias-"));
+    try{
+      const linked=join(alias,"redirected");
+      await symlink(dirname(oldRoot),linked,"junction");
+      const from=join(linked,"old"),to=join(linked,"new");
+      await writeFile(join(dirname(oldExe),"game","saves","slot.save"),"progress");
+      const result=await preserveUpdateData(from,join(from,"Game-1.0","Game.exe"),to,join(to,"Game-1.1","Game.exe"),new AbortController().signal);
+      await result.verify();
+      assert.equal(await readFile(join(dirname(newExe),"game","saves","slot.save"),"utf8"),"progress");
+    }finally{await rm(alias,{recursive:true,force:true});}
   });
 });

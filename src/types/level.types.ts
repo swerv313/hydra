@@ -81,6 +81,8 @@ export interface Game extends LibraryCatalogueMetadata {
   itchListing?: ItchListingMetadata;
   itchInstalledRelease?: ItchInstalledRelease;
   itchGameUpdate?: ItchGameUpdate;
+  /** Only created by the isolated Windows test package. */
+  itchUpdateFixture?: {originalId:string;latest:number;mode:"normal"|"corrupt"};
   /** A failed/interrupted cleanup is never treated as a completed disk cleanup. */
   itchUpdateCleanup?: {oldExecutable:string;oldToken:string;newExecutable:string};
   iconUrl: string | null;

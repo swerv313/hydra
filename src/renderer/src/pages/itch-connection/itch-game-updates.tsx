@@ -6,7 +6,7 @@ import { buildGameDetailsPath } from "@renderer/helpers";
 import { downloadLanguageOptions, readDownloadPreferences } from "./download-preferences";
 import "../../components/hydra-custom-buttons.css";
 
-type UpdateGame=Pick<Game,"objectId"|"shop"|"title"|"itchListing"|"itchInstalledRelease"|"itchGameUpdate"|"itchUpdateCleanup"|"executablePath"|"isDeleted">;
+type UpdateGame=Pick<Game,"objectId"|"shop"|"title"|"itchListing"|"itchInstalledRelease"|"itchGameUpdate"|"itchUpdateFixture"|"itchUpdateCleanup"|"executablePath"|"isDeleted">;
 const isInstalled=(game:UpdateGame)=>game.shop==="custom"&&!game.isDeleted&&!!game.executablePath&&!!game.itchListing;
 const badgeStyle={background:"#245d38",color:"#fff",borderRadius:4,padding:"3px 6px",fontSize:11,fontWeight:600,whiteSpace:"nowrap" as const};
 export function ItchUpdateBadge({game}:{game:UpdateGame}){
@@ -61,7 +61,7 @@ export function ItchGameUpdateDetails({game}:{game:UpdateGame}){
   return <section aria-label="Game updates" style={{display:"flex",flexDirection:"column",gap:8,padding:"12px 0"}}>
     <h3>Game updates</h3>
     <div><ItchUpdateBadge game={game}/> {update?.status!=="available"&&statusLabel(game)}</div>
-    <p>Installed: {game.itchInstalledRelease?.version??"Unknown"} · Latest public release: {update?.latestVersion??"Unknown"}</p>
+    <p>Installed: {game.itchInstalledRelease?.version??"Unknown"} · {game.itchUpdateFixture?"Latest local test release":"Latest public release"}: {update?.latestVersion??"Unknown"}</p>
     {update?.checkedAt&&<small>Last checked: {new Date(update.checkedAt).toLocaleString()}</small>}
     {update?.message&&<p>{update.message}</p>}
     {game.itchUpdateCleanup&&<p role="status">The new version is installed, but the previous folder could not be safely removed. Previous executable: {game.itchUpdateCleanup.oldExecutable}. Further updates are paused to avoid accumulating copies.</p>}
@@ -73,7 +73,7 @@ export function ItchGameUpdateDetails({game}:{game:UpdateGame}){
       <button type="button" className="hydra-custom-button" disabled={busy} onClick={()=>void check()}>{busy?"Working…":"Check for game updates"}</button>
       {!game.itchInstalledRelease&&<button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={busy} onClick={()=>void chooseArchive()}>Select original archive (optional)</button>}
       <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={busy} onClick={()=>{if(!editing){setFilename(game.itchInstalledRelease?.archiveName??filename);setVersion(game.itchInstalledRelease?.version??version);setLanguage(game.itchInstalledRelease?.language??language);}setEditing(old=>!old);}}>{editing?"Hide advanced options":"Advanced version options"}</button>
-      {update?.status==="available"&&<button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>navigate("/browser",{state:{url:game.itchListing!.url,listing:game.itchListing,returnTo:"/library"}})}>View new release on itch.io</button>}
+      {update?.status==="available"&&!game.itchUpdateFixture&&<button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>navigate("/browser",{state:{url:game.itchListing!.url,listing:game.itchListing,returnTo:"/library"}})}>View new release on itch.io</button>}
     </div>
     {editing&&<div style={{display:"flex",flexDirection:"column",gap:8}}>
       <p>Use the filename and version of the archive you actually installed, not the newest version shown on the website. This only records a baseline; it does not change game files.</p>

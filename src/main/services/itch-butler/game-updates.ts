@@ -4,6 +4,7 @@ import { updateGameRecord } from "../game-record-updater";
 import { listingUrl } from "./listing-metadata";
 import { readReleaseScript } from "./listing-page-actions";
 import { confirmRelease, evaluateRelease, safeReleaseNotes } from "./release-identity";
+import { FIXTURE_URL, openFixtureSession } from "./update-fixture";
 import { recoverInstalledRelease } from "./recover-installed-release";
 import type { Game, ItchGameUpdate } from "@types";
 
@@ -24,9 +25,11 @@ const deadline=async<T>(promise:Promise<T>,ms:number):Promise<T>=>{
   finally{clearTimeout(timer);}
 };
 
-async function readPublicRelease(url:string){
+async function readPublicRelease(url:string,game:Game){
   // A separate in-memory session never reads the user's authenticated browser cookies.
-  const ses=session.fromPartition("hydra-itch-public-update-check");
+  const fixture=url===FIXTURE_URL?await openFixtureSession(game):undefined;
+  if(url===FIXTURE_URL&&!fixture)throw Error("Local fixture unavailable");
+  const ses=fixture?.ses??session.fromPartition("hydra-itch-public-update-check");
   ses.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false));
   ses.setPermissionCheckHandler(()=>false);
   const rejectDownload=(event:Electron.Event)=>event.preventDefault();
@@ -64,7 +67,7 @@ async function scan(force:boolean,only?:string){
     let result:ItchGameUpdate;
     let release=game.itchInstalledRelease;
     let data:{rows?:unknown;notes?:unknown}|undefined;
-    try{data=await readPublicRelease(url);}catch{}
+    try{data=await readPublicRelease(url,game);}catch{}
     if(stopped||!canScan())break;
     if(!release)try{release=await recoverInstalledRelease(game,data?.rows);}catch{}
     if(data){

@@ -1,6 +1,7 @@
 import { app, WebContentsView, type BrowserWindow } from "electron";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import path from "node:path";
+import { FIXTURE_URL, fixtureDownloadSession } from "./update-fixture";
 import { lockUpdate, applyStagedUpdate, discardStagedUpdate, removeUpdateDownload, type UpdateTarget } from "./install-game-update";
 import { captureRelease, chooseMatchingUpdate, compareVersions } from "./release-identity";
 import type { ItchListingMetadata, ItchInstalledRelease } from "@types";
@@ -82,7 +83,10 @@ export class ParallelItchDownloads {
     try{
       const main=this.window();
       if(!main||main.isDestroyed())throw Error("Main window unavailable.");
-      const view=new WebContentsView({webPreferences:{partition:"persist:hydra-custom-browser",sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,webviewTag:false,backgroundThrottling:false}});
+      const fixture=r.metadata.url===FIXTURE_URL&&r.update?await fixtureDownloadSession(r.update.objectId):undefined;
+      if(this.transfers.get(r.id)!==t)return;
+      if(r.metadata.url===FIXTURE_URL&&!fixture){this.failStart(t,"Local test fixture unavailable.");return;}
+      const view=new WebContentsView({webPreferences:{...(fixture?{session:fixture.ses}:{partition:"persist:hydra-custom-browser"}),sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,webviewTag:false,backgroundThrottling:false}});
       t.view=view;t.owner=main;
       view.setVisible(false);view.setBounds({x:0,y:0,width:1200,height:800});main.contentView.addChildView(view);
       const c=view.webContents;
@@ -103,7 +107,7 @@ export class ParallelItchDownloads {
           if(!actual||!r.selectedUpdate||actual.family!==r.selectedUpdate.family||actual.language!==r.selectedUpdate.language||compareVersions(actual.version,r.selectedUpdate.version)!==0||actual.archiveName.toLowerCase()!==r.selectedUpdate.archiveName.toLowerCase()){event.preventDefault();this.failStart(t,"The response filename did not match the selected newer release. Existing game is unchanged.");return;}
         }
         try{
-          const root=path.join(app.getPath("downloads"),"Hydra itch downloads");
+          const root=fixture?.downloadsRoot??path.join(app.getPath("downloads"),"Hydra itch downloads");
           mkdirSync(root,{recursive:true});
           const folder=mkdtempSync(path.join(root,"game-"));
           const filename=path.basename(item.getFilename()).replace(/[<>:"/\\|?*\u0000-\u001f]/g,"_").replace(/[. ]+$/,"").slice(-160);

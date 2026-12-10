@@ -178,6 +178,10 @@ const invokeGameArtifactExport = async (
 
 contextBridge.exposeInMainWorld("electron", {
   chooseOriginalItchArchive:(objectId:string)=>ipcRenderer.invoke("itch:choose-original-archive",objectId),
+  getItchUpdateFixture:()=>ipcRenderer.invoke("itch:fixture-status"),
+  clearItchUpdateFixtureDownloads:()=>ipcRenderer.invoke("itch:fixture-clear-downloads"),
+  createItchUpdateFixture:()=>ipcRenderer.invoke("itch:fixture-create"),
+  publishItchUpdateFixture:(mode:"normal"|"corrupt")=>ipcRenderer.invoke("itch:fixture-publish",mode),
   startItchGameUpdate:(objectId:string,limit:number)=>ipcRenderer.invoke("itch:start-game-update",objectId,limit),
   checkItchGameUpdates:(objectId?:string)=>ipcRenderer.invoke("itch:check-game-updates",objectId),
   setItchInstalledRelease:(objectId:string,filename:string,version:string,language:string)=>ipcRenderer.invoke("itch:set-installed-release",objectId,filename,version,language),

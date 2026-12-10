@@ -188,6 +188,10 @@ declare global {
 
   interface Electron {
     chooseOriginalItchArchive:(objectId:string)=>Promise<{ok:boolean;message:string;filename?:string}>;
+    getItchUpdateFixture:()=>Promise<{enabled:boolean;exists:boolean;objectId?:string;installed?:string;latest?:string;mode?:"normal"|"corrupt";installations?:number;archives?:number;checks?:{label:string;pass:boolean}[];error?:string}>;
+    clearItchUpdateFixtureDownloads:()=>Promise<{ok:boolean;message:string}>;
+    createItchUpdateFixture:()=>Promise<{ok:boolean;message:string;objectId?:string}>;
+    publishItchUpdateFixture:(mode:"normal"|"corrupt")=>Promise<{ok:boolean;message:string;objectId?:string}>;
     startItchGameUpdate:(objectId:string,limit:number)=>Promise<{ok:boolean;message:string}>;
     checkItchGameUpdates:(objectId?:string)=>Promise<{ok:boolean;message:string}>;
     setItchInstalledRelease:(objectId:string,filename:string,version:string,language:string)=>Promise<{ok:boolean;message:string}>;

@@ -49,6 +49,7 @@ import {
   isSteamGridDbArtworkRequest,
 } from "./steam-grid-db-cache";
 import { prepareItchZip } from "./itch-butler/zip-install";
+import { FIXTURE_URL, createUpdateFixture, publishFixtureRelease, fixtureStatus, clearFixtureDownloads } from "./itch-butler/update-fixture";
 import { getUpdateTarget } from "./itch-butler/install-game-update";
 import { ParallelItchDownloads } from "./itch-butler/parallel-itch-downloads";
 import { BrowserZipAutoInstall } from "./itch-butler/browser-zip-auto-install";
@@ -276,6 +277,7 @@ export class WindowManager {
     if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) {
       throw new Error("Only normal HTTP(S) websites are supported");
     }
+    if(url.hostname===new URL(FIXTURE_URL).hostname)throw Error("This is a local test listing. Use Update testing mode.");
     return url.href;
   }
 
@@ -305,6 +307,23 @@ export class WindowManager {
     if (main && !main.isDestroyed()) main.webContents.send("browser:state", this.embeddedBrowserState);
   }
 
+  public static async getItchUpdateFixture() {return fixtureStatus();}
+  public static async clearItchUpdateFixtureDownloads(){
+    if(this.parallelItch.busy||this.itchDownload||this.preparingItchZip||this.completedItchZip)return {ok:false,message:"Finish or skip pending downloads first."};
+    return clearFixtureDownloads();
+  }
+  public static async createItchUpdateFixture(){
+    if(this.parallelItch.busy||this.itchDownload||this.preparingItchZip||this.completedItchZip)return {ok:false,message:"Finish or clear pending itch.io downloads first."};
+    const result=await createUpdateFixture();
+    if(result.ok)this.mainWindow?.webContents.send("itch:game-updates-changed");
+    return result;
+  }
+  public static async publishItchUpdateFixture(mode:unknown){
+    if(this.parallelItch.busy||this.itchDownload||this.preparingItchZip||this.completedItchZip)return {ok:false,message:"Finish or clear pending itch.io downloads first."};
+    const result=await publishFixtureRelease(mode);
+    if(result.ok)this.mainWindow?.webContents.send("itch:game-updates-changed");
+    return result;
+  }
   public static async startItchGameUpdate(objectId:unknown,limit?:unknown) {
     if(this.itchDownload||this.preparingItchZip||this.completedItchZip||this.itchDownloadUntil>Date.now())return {ok:false,message:"Finish or cancel the manual browser download or installation first."};
     const target=await getUpdateTarget(objectId);
@@ -315,7 +334,7 @@ export class WindowManager {
 
   public static async startBackgroundItchDownload(listing: unknown, platform: unknown, preferLatest: unknown, language: unknown = "original", limit?: unknown) {
     const metadata=parseListingMetadata(listing);
-    if(!metadata||!validDownloadPlatform(platform))return {ok:false,fallback:false,message:"Invalid listing or download preference."};
+    if(!metadata||metadata.url===FIXTURE_URL||!validDownloadPlatform(platform))return {ok:false,fallback:false,message:"Invalid listing or download preference."};
     if(this.itchDownload||this.preparingItchZip||this.completedItchZip||this.itchDownloadUntil>Date.now())return {ok:false,fallback:false,message:"Finish or cancel the manual browser download or installation first."};
     if(limit!==undefined&&!this.parallelItch.setLimit(limit))return {ok:false,fallback:false,message:"Invalid simultaneous download limit."};
     return this.parallelItch.request(metadata,platform,preferLatest===true,normalizeDownloadLanguage(language));

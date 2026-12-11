@@ -29,7 +29,7 @@ export function RenpyToolkit({objectId,standalone=false}:{objectId:string;standa
       {report&&<>
         <p>{report.sources} source file(s) read · {report.compiledRead}/{report.compiled} compiled script(s) inspected · {report.archivesRead}/{report.archives} archive index(es) read</p>
         {(report.partial||report.compiledRead<report.compiled||report.archivesRead<report.archives)&&<small>Some files could not be read within the supported formats and scan limits.</small>}
-        <small>Compiled analysis reads embedded expressions, not full decompiled code. Translations are skipped. No findings does not mean there are no codes.</small}
+        <small>Compiled analysis reads embedded expressions, not full decompiled code. Translations are skipped. No findings does not mean there are no codes.</small>
         <h4>Potential cheat and gallery codes ({report.cheats.length})</h4>
         {!report.cheats.length&&<p>No matching literal codes found in the inspected scripts.</p>}
         {report.cheats.map((hit,i)=><div key={i} style={{border:"1px solid #555",borderRadius:6,padding:10,display:"flex",flexDirection:"column",gap:6}}>

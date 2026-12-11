@@ -1,10 +1,11 @@
+import { locateRenpyGame } from "./renpy-layout";
 import { app, dialog, shell } from "electron";
 import { copyRenpySave } from "./renpy-save-copy";
 import path from "node:path";
 import { lstat, mkdir, realpath } from "node:fs/promises";
 import { gamesSublevel, levelKeys } from "@main/level";
 import { verifiedReceipt, managedZipTransfers, isZipUninstalling } from "./zip-uninstall";
-import { samePath, inside } from "./zip-receipt";
+import { samePath } from "./zip-receipt";
 import { scanRenpySource } from "./renpy-source-scan";
 
 const fail=(message:string)=>({ok:false as const,message});
@@ -18,12 +19,9 @@ export async function scanInstalledRenpyGame(id:unknown){
     if(!game||game.isDeleted||game.shop!=="custom"||!game.executablePath||!game.itchListing)return fail("Install an itch.io game first.");
     const receipt=await verifiedReceipt(game.executablePath);
     if(!receipt)return fail("Hydra could not verify the original installation. Only Hydra-managed Windows installations are supported.");
-    const root=path.dirname(receipt.executable);
-    for(const folder of ["game","renpy"]){
-      const candidate=path.join(root,folder),stat=await lstat(candidate).catch(()=>null);
-      if(!stat?.isDirectory()||stat.isSymbolicLink()||!inside(receipt.folder,candidate)||!samePath(await realpath(candidate),candidate))return fail("A standard Ren’Py game layout was not detected.");
-    }
-    const report=await scanRenpySource(path.join(root,"game"));
+    const layout=await locateRenpyGame(receipt.folder,receipt.executable);
+    if(!layout.ok)return fail(layout.message);
+    const report=await scanRenpySource(layout.folder);
     const current=await gamesSublevel.get(levelKeys.game("custom",id));
     const checked=await verifiedReceipt(receipt.executable);
     if(!current||current.isDeleted||!current.executablePath||!samePath(current.executablePath,receipt.executable)||checked?.token!==receipt.token)return fail("The installation changed during the scan. Try again.");

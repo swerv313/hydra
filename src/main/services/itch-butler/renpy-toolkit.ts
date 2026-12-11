@@ -25,7 +25,7 @@ export async function scanInstalledRenpyGame(id:unknown){
     const current=await gamesSublevel.get(levelKeys.game("custom",id));
     const checked=await verifiedReceipt(receipt.executable);
     if(!current||current.isDeleted||!current.executablePath||!samePath(current.executablePath,receipt.executable)||checked?.token!==receipt.token)return fail("The installation changed during the scan. Try again.");
-    return {ok:true as const,message:report.sources?"Source scan complete. Candidates are not verified in-game.":"No readable .rpy source files found. Compiled or archived code has not been inspected.",report};
+    return {ok:true as const,message:report.sources||report.compiledRead?"Read-only script scan complete. Candidates are not verified in-game.":"No readable source or supported compiled scripts found. Some packed formats may be unsupported.",report};
   }catch{return fail("Could not scan this installation safely. No files were changed.");}
   finally{managedZipTransfers.delete(lock);}
 }

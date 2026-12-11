@@ -52,3 +52,28 @@ test("linked folders are skipped",async()=>{
     assert.equal(report.cheats.length,0);
   }finally{await rm(root,{recursive:true,force:true});}
 });
+import { compiledExpressions } from "./renpy-packed-data.ts";
+
+// Fixtures produced by Python pickle protocol 4 and zlib using the documented RPA-3 and RPC2 layouts.
+// All strings and archive members are synthetic test data.
+const rpcFixture=Buffer.from("UkVOUFkgUlBDMgEAAAAiAAAAOwAAAAAAAAAAAAAAAAAAAHica2CZqsMAAbFTNHokkjNSE0vik/NTUhVsbRWUAhydvV1dTIyUpvRwuifm5KQWVWpoTknVAwCJaw9/","base64");
+const archiveFixture=Buffer.from("UlBBLTMuMCAwMDAwMDAwMDAwMDAwMGE2IGRlYWRiZWVmCmlmIGNoZWF0X2NvZGUgPT0gIkFSQ0hJVkU0MiI6CiAgICBwYXNzClJFTlBZIFJQQzIBAAAAIgAAADsAAAAAAAAAAAAAAAAAAAB4nGtgmarDAAGxUzR6JJIzUhNL4pPzU1IVbG0VlAIcnb1dXUyMlKb0cLon5uSkFlVqaE5J1QMAiWsPf3ica2CZ6skAAbVTNHq4kjNSE0uK9YoKKqfETuliPbtv7T2GLtYTIMqZYUr7lMQezvTE3FSQgmSwimUQFZtAVAYzUEGpHgAOkyGC","base64");
+test("reads compiled expressions without executing pickle",()=>{
+  assert.deepEqual(compiledExpressions(rpcFixture),['cheat_code == "PACKED42"',"Gallery()"]);
+  assert.throws(()=>compiledExpressions(Buffer.from("broken")));
+});
+test("scans RPA source and RPC2 compiled entries directly without extraction",async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),"hydra-packed-scan-"));
+  try{
+    const archive=path.join(root,"scripts.rpa");
+    await writeFile(archive,archiveFixture);
+    const report=await scanRenpySource(root);
+    assert.equal(report.archivesRead,1);
+    assert.equal(report.compiledRead,1);
+    assert.equal(report.sources,1);
+    assert.deepEqual(report.cheats.map(x=>x.code).sort(),["ARCHIVE42","PACKED42"]);
+    assert.equal(report.cheats.find(x=>x.code==="PACKED42")?.line,0);
+    assert.ok(report.gallery.some(x=>x.kind==="gallery"));
+    assert.deepEqual(await readFile(archive),archiveFixture);
+  }finally{await rm(root,{recursive:true,force:true});}
+});

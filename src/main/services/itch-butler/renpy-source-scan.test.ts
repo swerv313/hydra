@@ -77,3 +77,24 @@ test("scans RPA source and RPC2 compiled entries directly without extraction",as
     assert.deepEqual(await readFile(archive),archiveFixture);
   }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test("describes literal effects and identifies the existing cheat menu",()=>{
+  const r=scanRenpyText('label cheat_menu:\n    $ code = renpy.input("Enter cheat code")\n    if code == "DEMO42":\n        $ money += 1000\n    elif code == "DEMO43":\n        $ energy = 100\n',"cheats.rpy");
+  assert.equal(r.cheats[0]?.entry,"cheat_menu");
+  assert.equal(r.cheats[0]?.effect,"Adds 1000 to an in-game currency variable");
+  assert.equal(r.cheats[1]?.effect,"Sets a game statistic to 100");
+});
+test("classifies gallery progression evidence without changing flags",()=>{
+  const r=scanRenpyText('screen gallery():\n    if persistent.gallery_open:\n        text "Gallery"\n    $ g.condition("persistent.gallery_open")\n    $ g.unlock("demo_image")\n    $ renpy.seen_label("demo_scene")',"gallery.rpy");
+  assert.ok(r.gallery.some(x=>x.mechanism==="persistent"));
+  assert.ok(r.gallery.some(x=>x.mechanism==="seen"));
+});
+test("does not report codes from payment-dependent branch bodies",()=>{
+  const r=scanRenpyText('label cheat_menu:\n    if cheat_code == "FIXTURE42":\n        $ premium = True\n        $ money = 1000',"cheats.rpy");
+  assert.equal(r.cheats.length,0);
+});
+test("reports result truncation separately from file coverage",()=>{
+  const r=scanRenpyText(Array.from({length:110},(_,i)=>"screen gallery_"+i+"():").join("\n"),"gallery.rpy");
+  assert.equal(r.gallery.length,100);
+  assert.equal(r.resultsLimited,true);
+});

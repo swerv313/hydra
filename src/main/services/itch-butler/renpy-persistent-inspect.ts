@@ -1,3 +1,5 @@
+import { inspectState } from "./renpy-persistent-state.ts";
+import type { StateInspection } from "./renpy-persistent-state.ts";
 import { inflateSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { lstat, realpath, open } from "node:fs/promises";
@@ -5,7 +7,7 @@ import path from "node:path";
 import { tokens } from "./renpy-packed-data.ts";
 
 const MAX_INPUT=16*1024**2,MAX_OUTPUT=32*1024**2;
-export type PersistentInspection={format:"zlib-pickle"|"raw-pickle"|"unrecognised";container:"zlib"|"raw"|"unknown";stage:"complete"|"compression"|"pickle"|"header";diagnostic:string;protocol:number|null;decodedBytes:number;trailingData:boolean;bytes:number;sha256:string;matchedFields:string[];fieldCount:number};
+export type PersistentInspection={format:"zlib-pickle"|"raw-pickle"|"unrecognised";container:"zlib"|"raw"|"unknown";stage:"complete"|"compression"|"pickle"|"header";diagnostic:string;protocol:number|null;decodedBytes:number;trailingData:boolean;bytes:number;sha256:string;matchedFields:string[];fieldCount:number;state?:StateInspection};
 function isZlib(data:Buffer){
   return data.length>=2&&(data[0]&15)===8&&(data[0]>>4)<=7&&((data[0]<<8)|data[1])%31===0;
 }
@@ -48,6 +50,7 @@ export function inspectPersistent(data:Buffer,fields:readonly string[]):Persiste
     report.stage="complete";
     report.diagnostic="Token inspection completed. Object structure and values were not evaluated.";
     report.matchedFields=[...matches].sort();
+    report.state=inspectState(decoded,[...wanted]);
   }catch(error){
     // The tokenizer only emits fixed diagnostic messages and numeric opcode offsets.
     report.diagnostic=error instanceof Error?error.message:"Unsupported pickle data.";

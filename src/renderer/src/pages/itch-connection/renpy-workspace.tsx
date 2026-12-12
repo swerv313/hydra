@@ -136,12 +136,28 @@ function SaveCopies({objectId}:{objectId:string}){
           <p>Comparison stage: {analysis.comparison.other.stage} · {analysis.comparison.other.diagnostic}</p>
           <p>{analysis.comparison.other.matchedFields.length} of {analysis.comparison.other.fieldCount} candidate field name(s) found in the comparison copy.</p>
         </div>}
+        {analysis.inspection.state&&<div className="itch-connection__panel">
+          <strong>Stored field inspection</strong>
+          <p>Structure: {analysis.inspection.state.structure==="persistent-state"?"Ren’Py Persistent state":analysis.inspection.state.structure==="plain-dictionary"?"Plain dictionary":"Unresolved structure"}</p>
+          <small>{analysis.inspection.state.diagnostic}</small>
+          {!analysis.inspection.state.fields.length&&<p>No selected fields could be resolved as root-state entries.</p>}
+          {analysis.inspection.state.fields.map(field=>{
+            const other=analysis.comparison?.other.state?.fields.find(x=>x.name===field.name);
+            const comparable=field.value!==undefined&&other?.value!==undefined&&field.kind===other.kind;
+            return <div key={field.name} style={{border:"1px solid #555",padding:10,borderRadius:6,overflowWrap:"anywhere"}}>
+              <strong>{field.name}</strong>
+              <p>Stored type: {field.kind} · Literal value: {field.value!==undefined?String(field.value):field.kind==="none"?"None":"Not displayed or unresolved"}</p>
+              {analysis.comparison&&<small>{comparable?"Comparison literal: "+String(other?.value)+(field.value===other?.value?" (same)":" (different)"):"Comparison value unavailable or not directly comparable"}</small>}
+            </div>;
+          })}
+          <small>A stored literal is not evidence of a valid unlock operation. No values or signatures are modified.</small>
+        </div>}
         {!!analysis.fields?.length&&<details><summary>Gallery field evidence</summary>
           <div style={{display:"flex",flexDirection:"column",gap:6,maxHeight:240,overflowY:"auto"}}>
             {analysis.fields.map(field=><small key={field.name}>{field.name} · {analysis.inspection?.matchedFields.includes(field.name)?"Matching token found":"No matching token found"} · {field.file}:{field.line}</small>)}
           </div>
         </details>}
-        <small>No values have been inferred or edited. Signed, custom or unrecognised formats may require a developer-supported import or progression feature.</small>
+        <small>No values have been edited. Signed, custom or unrecognised formats may require a developer-supported import or progression feature.</small>
       </div>}
     </section>
     <h3>Gallery-unlocked profile</h3>

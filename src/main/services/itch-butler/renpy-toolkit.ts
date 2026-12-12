@@ -187,6 +187,6 @@ export function inspectRenpyProfile(id:unknown,profileId:unknown,compareId?:unkn
     }
     await verifyStoredProfile(parent,profileId);
     await context.assertCurrent();
-    return {ok:true as const,inspection,comparison,profileId:first.summary.id,fields:context.report.galleryFields,message:"Read-only persistent analysis complete. String matches are not verified fields or unlock values. No data was changed."};
+    return {ok:true as const,inspection,comparison,profileId:first.summary.id,fields:context.report.galleryFields,message:"Read-only persistent analysis complete. Literal state evidence is distinct from string matches; game behaviour is not verified. No data was changed."};
   });
 }

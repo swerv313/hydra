@@ -31,7 +31,7 @@ export function* tokens(data:Buffer,options:{opaqueIntegers?:boolean}={}):Genera
       case 0x54:case 0x42:value=take(u32());break;
       case 0x8e:case 0x96:value=take(u64());break;
       case 0x49:case 0x4c:case 0x46:case 0x50:case 0x53:case 0x56:case 0x70:case 0x67:value=line();break;
-      case 0x63:case 0x69:line();line();break;
+      case 0x63:case 0x69:{const module=line(),name=line();value=module+"\n"+name;break;}
       case 0x47:take(8);break;
       case 0x82:take(1);break;
       case 0x83:take(2);break;

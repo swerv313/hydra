@@ -52,3 +52,27 @@ test("distinguishes unknown headers, broken compression and broken pickle",()=>{
   assert.match(bad.diagnostic,/0xff/);
   assert.equal(inspectPersistent(raw,[]).format,"raw-pickle");
 });
+
+test("reads literal boolean values from a plain dictionary",()=>{
+  const before=deflateSync(raw),report=inspectPersistent(before,["gallery_progress"]);
+  assert.equal(report.state?.structure,"plain-dictionary");
+  assert.deepEqual(report.state?.fields,[{name:"gallery_progress",kind:"boolean",value:false}]);
+});
+test("recognises symbolic Persistent state without constructing or importing the object",()=>{
+  // Protocol 2: GLOBAL class, EMPTY_TUPLE, NEWOBJ, state dictionary, BUILD, STOP.
+  const fixture=Buffer.concat([Buffer.from([0x80,2,0x63]),Buffer.from("renpy.persistent\nPersistent\n"),Buffer.from([0x29,0x81]),raw.subarray(2,-1),Buffer.from([0x62,0x2e])]);
+  const signedLike=Buffer.concat([deflateSync(fixture),Buffer.from("synthetic trailing data")]);
+  const report=inspectPersistent(signedLike,["gallery_progress"]);
+  assert.equal(report.trailingData,true);
+  assert.equal(report.state?.structure,"persistent-state");
+  assert.deepEqual(report.state?.fields,[{name:"gallery_progress",kind:"boolean",value:false}]);
+});
+test("does not confuse a matching value with a root field or execute arbitrary globals",()=>{
+  const fixture=Buffer.concat([Buffer.from([0x80,2,0x5d,0x58]),size,key,Buffer.from([0x61,0x2e])]);
+  const report=inspectPersistent(deflateSync(fixture),["gallery_progress"]);
+  assert.deepEqual(report.matchedFields,["gallery_progress"]);
+  assert.equal(report.state?.structure,"unsupported");
+  assert.deepEqual(report.state?.fields,[]);
+  const opaque=Buffer.concat([Buffer.from([0x80,2,0x63]),Buffer.from("builtins\nprint\n"),Buffer.from([0x29,0x52,0x2e])]);
+  assert.equal(inspectPersistent(deflateSync(opaque),[]).state?.structure,"unsupported");
+});

@@ -1,3 +1,5 @@
+import { findSaveLocations, createSaveProfile } from "./renpy-save-profile";
+import { isGameRunning } from "../game-running-state";
 import { locateRenpyGame } from "./renpy-layout";
 import { app, dialog, shell } from "electron";
 import { copyRenpySave } from "./renpy-save-copy";
@@ -63,4 +65,53 @@ export async function openRenpyProfiles(id:unknown){
     const error=await shell.openPath(folder);
     return error?fail("Could not open the save copies folder."):{ok:true as const,message:"Opened saved copies. Export manually by copying the desired file; keep the original."};
   }catch{return fail("Could not open the save copies folder.");}
+}
+
+async function saveContext(id:string){
+  const game=await gamesSublevel.get(levelKeys.game("custom",id));
+  if(!game||game.isDeleted||game.shop!=="custom"||!game.executablePath||!game.itchListing||game.itchUpdateFixture)throw Error("Select an installed Hydra-managed game.");
+  const receipt=await verifiedReceipt(game.executablePath);
+  if(!receipt)throw Error("Installation could not be verified.");
+  const layout=await locateRenpyGame(receipt.folder,receipt.executable);
+  if(!layout.ok)throw Error(layout.message);
+  const report=await scanRenpySource(layout.folder);
+  const locations=await findSaveLocations(layout.folder,app.getPath("appData"),report.saveDirectory);
+  const assertCurrent=async()=>{
+    const current=await gamesSublevel.get(levelKeys.game("custom",id));
+    const checked=await verifiedReceipt(receipt.executable);
+    if(!current||current.isDeleted||!current.executablePath||!samePath(current.executablePath,receipt.executable)||checked?.token!==receipt.token)throw Error("Installation changed. Try again.");
+  };
+  await assertCurrent();
+  return {locations,assertCurrent,title:game.title,uncertain:report.saveDirectory.uncertain||report.saveDirectory.values.length!==1||report.partial};
+}
+async function withSaveLock<T>(id:unknown,action:(id:string)=>Promise<T>){
+  if(typeof id!=="string"||!/^[0-9a-f-]{36}$/i.test(id))return fail("Choose an installed game first.");
+  const lock="custom:"+id;
+  if(importing||isZipUninstalling()||managedZipTransfers.size)return fail("Finish other file operations first.");
+  managedZipTransfers.add(lock);
+  try{return await action(id);}
+  catch(error){return fail(error instanceof Error?error.message:"Could not inspect or copy save files.");}
+  finally{managedZipTransfers.delete(lock);}
+}
+export function detectRenpySaves(id:unknown){
+  return withSaveLock(id,async gameId=>{
+    const {locations,uncertain}=await saveContext(gameId);
+    return {ok:true as const,locations,uncertain,message:locations.length?"Potential save locations detected. Select the correct folder.":"No standard save folder found. Launch the game and create a save, or import an existing file manually."};
+  });
+}
+export function backupRenpyProfile(id:unknown,location:unknown){
+  return withSaveLock(id,async gameId=>{
+    if(location!=="local"&&location!=="appdata")return fail("Select a detected save location.");
+    if(isGameRunning(gameId,"custom"))return fail("Close the game before copying saves.");
+    const context=await saveContext(gameId);
+    const selected=context.locations.find(x=>x.id===location);
+    if(!selected||!selected.files)return fail("No recognised save files at that location.");
+    const choice=await dialog.showMessageBox({type:"warning",title:"Create separate save profile",message:"Copy saves for "+context.title+"?",detail:"Close the game, including any instance started outside Hydra. Confirm that this is the correct save folder:\n"+selected.folder+"\n\nOnly recognised save and persistent files will be copied. The copy is not gallery-unlocked. Your original files will not be modified.",buttons:["Cancel","Create verified copy"],defaultId:0,cancelId:0,noLink:true});
+    if(choice.response!==1)return fail("Profile creation cancelled.");
+    const parent=await profileFolder(gameId);
+    const assertIdle=async()=>{if(isGameRunning(gameId,"custom"))throw Error("Close the game before copying saves.");};
+    await context.assertCurrent();await assertIdle();
+    const profile=await createSaveProfile(selected.folder,parent,assertIdle);
+    return {ok:true as const,profile,message:"Verified save profile created. Original save and persistent files were not changed."};
+  });
 }

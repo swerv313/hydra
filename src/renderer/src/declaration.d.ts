@@ -192,9 +192,11 @@ declare global {
     clearItchUpdateFixtureDownloads:()=>Promise<{ok:boolean;message:string}>;
     createItchUpdateFixture:()=>Promise<{ok:boolean;message:string;objectId?:string}>;
     publishItchUpdateFixture:(mode:"normal"|"corrupt")=>Promise<{ok:boolean;message:string;objectId?:string}>;
+    detectRenpySaves:(objectId:string)=>Promise<{ok:boolean;message:string;uncertain?:boolean;locations?:{id:"local"|"appdata";folder:string;files:number;bytes:number;persistent:boolean}[]}>;
+    backupRenpyProfile:(objectId:string,location:"local"|"appdata")=>Promise<{ok:boolean;message:string;profile?:{id:string;files:number;bytes:number}}>;
     importRenpySave:(objectId:string)=>Promise<{ok:boolean;message:string;copy?:{name:string;bytes:number;sha256:string}}>;
     openRenpyProfiles:(objectId:string)=>Promise<{ok:boolean;message:string}>;
-    scanRenpyToolkit:(objectId:string)=>Promise<{ok:boolean;message:string;report?:{sources:number;compiled:number;archives:number;archivesRead:number;compiledRead:number;partial:boolean;resultsLimited:boolean;cheats:{code:string;file:string;line:number;purpose:"cheat"|"gallery";reason:string;effect?:string;entry?:string}[];gallery:{file:string;line:number;kind:"gallery"|"replay"|"unlock";mechanism?:"persistent"|"seen"|"condition"|"menu";summary?:string}[]}}>;
+    scanRenpyToolkit:(objectId:string)=>Promise<{ok:boolean;message:string;report?:{sources:number;compiled:number;archives:number;archivesRead:number;compiledRead:number;partial:boolean;resultsLimited:boolean;saveDirectory:{values:string[];uncertain:boolean};cheats:{code:string;file:string;line:number;purpose:"cheat"|"gallery";reason:string;effect?:string;entry?:string}[];gallery:{file:string;line:number;kind:"gallery"|"replay"|"unlock";mechanism?:"persistent"|"seen"|"condition"|"menu";summary?:string}[]}}>;
     startItchGameUpdate:(objectId:string,limit:number)=>Promise<{ok:boolean;message:string}>;
     checkItchGameUpdates:(objectId?:string)=>Promise<{ok:boolean;message:string}>;
     setItchInstalledRelease:(objectId:string,filename:string,version:string,language:string)=>Promise<{ok:boolean;message:string}>;

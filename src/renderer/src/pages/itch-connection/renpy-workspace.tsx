@@ -8,6 +8,28 @@ function SaveCopies({objectId}:{objectId:string}){
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   const [copy,setCopy]=useState<{name:string;bytes:number;sha256:string}|null>(null);
+  const [detected,setDetected]=useState<Awaited<ReturnType<typeof window.electron.detectRenpySaves>>|null>(null);
+  const [location,setLocation]=useState<"local"|"appdata"|null>(null);
+  const [profile,setProfile]=useState<{id:string;files:number;bytes:number}|null>(null);
+  async function detect(){
+    if(busy)return;
+    setBusy(true);setMessage("");setLocation(null);setDetected(null);
+    try{
+      const result=await window.electron.detectRenpySaves(objectId);
+      setDetected(result);setMessage(result.message);
+    }catch{setMessage("Could not locate standard save folders.");}
+    finally{setBusy(false);}
+  }
+  async function backup(){
+    if(busy||!location)return;
+    setBusy(true);setMessage("");
+    try{
+      const result=await window.electron.backupRenpyProfile(objectId,location);
+      if(result.profile)setProfile(result.profile);
+      setMessage(result.message);
+    }catch{setMessage("Could not create a verified save profile.");}
+    finally{setBusy(false);}
+  }
   async function run(action:"import"|"open"){
     if(busy)return;
     setBusy(true);setMessage("");
@@ -23,7 +45,14 @@ function SaveCopies({objectId}:{objectId:string}){
     finally{setBusy(false);}
   }
   return <section className="itch-connection__panel" aria-label="Save profiles">
-    <h2>Save profiles</h2>
+    <h2>3. Gallery Manager — save profiles</h2>
+    <p>Locate standard save folders and create a separate verified copy of the recognised save and persistent files. Close the game first.</p>
+    <button type="button" className="hydra-custom-button" disabled={busy} onClick={()=>void detect()}>{busy?"Working…":"Locate game saves"}</button>
+    {detected?.locations?.map(loc=><label key={loc.id} className="itch-connection__panel"><span><input type="radio" name={"save-location-"+objectId} checked={location===loc.id} disabled={busy||!loc.files} onChange={()=>setLocation(loc.id)}/> {loc.id==="local"?"Game folder saves":"Windows AppData saves"}</span><p style={{overflowWrap:"anywhere"}}>{loc.folder}</p><small>{loc.files} recognised file(s) · {(loc.bytes/1048576).toFixed(2)} MiB · {loc.persistent?"Persistent file found":"No persistent file found"}</small></label>)}
+    {detected?.uncertain&&<small>Save configuration is incomplete or ambiguous. Confirm the correct game folder before copying. Custom locations may require manual import.</small>}
+    {detected?.locations?.length? <button type="button" className="hydra-custom-button" disabled={busy||!location} onClick={()=>void backup()}>Create verified save profile</button>:null}
+    {profile&&<div className="itch-connection__panel"><strong>Verified original profile created</strong><p>{profile.files} files · {(profile.bytes/1048576).toFixed(2)} MiB</p><small>{profile.id} · Original game data unchanged</small></div>}
+    <h3>Manual save import</h3>
     <p>Import a .save file or persistent file while the game is closed. Hydra stores a verified independent copy in its own data folder. It does not deserialize or edit the file, overwrite your original, or activate a different profile.</p>
     <div className="itch-connection__actions">
       <button className="hydra-custom-button" type="button" disabled={busy} onClick={()=>void run("import")}>Import save / persistent file</button>

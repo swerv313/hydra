@@ -1,4 +1,4 @@
-import { scanInstalledRenpyGame, importRenpySave, openRenpyProfiles, detectRenpySaves, backupRenpyProfile, getRenpyProfileHistory, manageRenpyProfile } from "../services/itch-butler/renpy-toolkit";
+import { scanInstalledRenpyGame, importRenpySave, openRenpyProfiles, detectRenpySaves, backupRenpyProfile, getRenpyProfileHistory, manageRenpyProfile, inspectRenpyProfile } from "../services/itch-butler/renpy-toolkit";
 import { normalizeDownloadLanguage } from "../services/itch-butler/listing-page-actions";
 import { appVersion, defaultDownloadsPath, isStaging } from "@main/constants";
 import { ipcMain } from "electron";
@@ -58,6 +58,7 @@ const browserHandler = (action: (...args: any[]) => unknown) =>
     if (!trustedBrowserSender(event)) throw new Error("Untrusted browser IPC");
     return action(...args);
   };
+ipcMain.handle("itch:renpy-inspect-profile",(event,id:unknown,profileId:unknown,compareId?:unknown)=>{assertItchSender(event);return inspectRenpyProfile(id,profileId,compareId);});
 ipcMain.handle("itch:renpy-profile-history",(event,id:unknown)=>{assertItchSender(event);return getRenpyProfileHistory(id);});
 ipcMain.handle("itch:renpy-manage-profile",(event,id:unknown,profileId:unknown,action:unknown)=>{assertItchSender(event);return manageRenpyProfile(id,profileId,action);});
 ipcMain.handle("itch:renpy-detect-saves",(event,id:unknown)=>{assertItchSender(event);return detectRenpySaves(id);});

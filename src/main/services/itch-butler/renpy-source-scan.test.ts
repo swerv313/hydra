@@ -98,3 +98,10 @@ test("reports result truncation separately from file coverage",()=>{
   assert.equal(r.gallery.length,100);
   assert.equal(r.resultsLimited,true);
 });
+
+test("reports gallery field name evidence without treating it as a writable value",()=>{
+  const r=scanRenpyText('screen gallery():\n    if persistent.gallery_progress:\n        text "Gallery"',"gallery.rpy");
+  assert.deepEqual(r.galleryFields,[{name:"gallery_progress",file:"gallery.rpy",line:2}]);
+  const restricted=scanRenpyText('screen gallery():\n    if persistent.gallery_progress:\n        text "Gallery"\n    if premium:\n        pass',"gallery.rpy");
+  assert.equal(restricted.galleryFields.length,0);
+});

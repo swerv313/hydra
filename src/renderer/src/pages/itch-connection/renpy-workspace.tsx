@@ -12,6 +12,21 @@ function SaveCopies({objectId}:{objectId:string}){
   const [location,setLocation]=useState<"local"|"appdata"|null>(null);
   type History=Awaited<ReturnType<typeof window.electron.getRenpyProfileHistory>>;
   const [history,setHistory]=useState<History|null>(null);
+  const [inspectId,setInspectId]=useState("");
+  const [compareId,setCompareId]=useState("");
+  const [analysis,setAnalysis]=useState<Awaited<ReturnType<typeof window.electron.inspectRenpyProfile>>|null>(null);
+  const available=history?.profiles?.filter(item=>item.persistent&&item.status!=="needs-attention")??[];
+  const canInspect=available.some(item=>item.id===inspectId);
+  const canCompare=available.some(item=>item.id===compareId)&&compareId!==inspectId;
+  async function inspect(){
+    if(busy||!canInspect)return;
+    setBusy(true);setAnalysis(null);setMessage("");
+    try{
+      const result=await window.electron.inspectRenpyProfile(objectId,inspectId,canCompare?compareId:undefined);
+      setAnalysis(result);
+    }catch{setAnalysis({ok:false,message:"Could not inspect the selected profile."});}
+    finally{setBusy(false);}
+  }
   const refresh=useCallback(async()=>{
     try{setHistory(await window.electron.getRenpyProfileHistory(objectId));}
     catch{setHistory({ok:false,message:"Could not load saved profiles."});}
@@ -92,8 +107,41 @@ function SaveCopies({objectId}:{objectId:string}){
     </div>
     {copy&&<div className="itch-connection__panel"><strong>Latest imported original copy</strong><p>{copy.name} · {(copy.bytes/1024).toFixed(1)} KiB</p><small>SHA-256 verified on import</small></div>}
     {message&&<p role="status">{message}</p>}
+    <section className="itch-connection__panel" aria-label="Persistent data analysis">
+      <h3>Gallery profile analysis (experimental)</h3>
+      <p>Select an existing backup containing persistent data. Hydra checks the file format and looks for string references matching gallery-related fields in readable game scripts. No Python objects are loaded and no values are changed.</p>
+      <div className="itch-connection__filters">
+        <label>Profile <select aria-label="Profile to inspect" disabled={busy} value={canInspect?inspectId:""} onChange={e=>{setInspectId(e.target.value);setAnalysis(null);if(e.target.value===compareId)setCompareId("");}}>
+          <option value="">Choose saved profile</option>
+          {available.map(item=><option key={item.id} value={item.id}>{label(item.origin)} · {item.id} · {item.files} files</option>)}
+        </select></label>
+        <label>Compare with (optional) <select aria-label="Comparison profile" disabled={busy} value={canCompare?compareId:""} onChange={e=>{setCompareId(e.target.value);setAnalysis(null);}}>
+          <option value="">No comparison</option>
+          {available.filter(item=>item.id!==inspectId).map(item=><option key={item.id} value={item.id}>{label(item.origin)} · {item.id}</option>)}
+        </select></label>
+      </div>
+      <button type="button" className="hydra-custom-button" disabled={busy||!canInspect} onClick={()=>void inspect()}>{busy?"Working…":"Analyse persistent data"}</button>
+      {analysis&&<p role="status">{analysis.message}</p>}
+      {analysis?.inspection&&<div className="itch-connection__panel">
+        <strong>Persistent analysis · {analysis.profileId}</strong>
+        <p>Format: {analysis.inspection.format==="zlib-pickle"?"Ren’Py compressed pickle (recognised tokens)":"Unrecognised or unsupported"}</p>
+        {analysis.inspection.trailingData&&<p>Additional data detected after the compressed stream. It may contain a save-token signature. Hydra will not alter or bypass it.</p>}
+        <p>{analysis.inspection.matchedFields.length} of {analysis.inspection.fieldCount} candidate field name(s) found as string tokens. This is not an unlocked scene count or proof of stored values.</p>
+        {analysis.comparison&&<div>
+          <strong>Comparison · {analysis.comparison.id}</strong>
+          <p>{analysis.comparison.identical?"Persistent files are byte-for-byte identical.":"Persistent files differ. The reason and active game state are not established."}</p>
+          <p>{analysis.comparison.other.matchedFields.length} of {analysis.comparison.other.fieldCount} candidate field name(s) found in the comparison copy.</p>
+        </div>}
+        {!!analysis.fields?.length&&<details><summary>Gallery field evidence</summary>
+          <div style={{display:"flex",flexDirection:"column",gap:6,maxHeight:240,overflowY:"auto"}}>
+            {analysis.fields.map(field=><small key={field.name}>{field.name} · {analysis.inspection?.matchedFields.includes(field.name)?"Matching token found":"No matching token found"} · {field.file}:{field.line}</small>)}
+          </div>
+        </details>}
+        <small>No values have been inferred or edited. Signed, custom or unrecognised formats may require a developer-supported import or progression feature.</small>
+      </div>}
+    </section>
     <h3>Gallery-unlocked profile</h3>
-    <p>Not available yet. This version detects potential gallery features and prepares original save copies. Generating a modified profile, compatibility warnings and switching profiles will be added when the editing engine is ready.</p>
+    <p>Not available yet. Persistent analysis and comparison are read-only. Generating and activating a modified profile requires a compatible, verified editing method.</p>
   </section>;
 }
 

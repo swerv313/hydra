@@ -5,7 +5,7 @@ const MiB=1024*1024;
 export const MAX_PACKED_SCRIPT=4*MiB;
 const MAX_PICKLE=16*MiB,MAX_OPS=500000;
 type Token={op:number;value?:string|number|Buffer};
-function* tokens(data:Buffer):Generator<Token>{
+export function* tokens(data:Buffer):Generator<Token>{
   let pos=0,count=0;
   const take=(n:number)=>{if(!Number.isSafeInteger(n)||n<0||n>data.length-pos)throw Error("Truncated pickle");const b=data.subarray(pos,pos+n);pos+=n;return b;};
   const u8=()=>take(1)[0],u32=()=>take(4).readUInt32LE(),u64=()=>{const n=take(8).readBigUInt64LE();if(n>BigInt(Number.MAX_SAFE_INTEGER))throw Error("Oversized pickle value");return Number(n);};

@@ -5,7 +5,8 @@ import path from "node:path";
 
 export type CheatCandidate={code:string;file:string;line:number;purpose:"cheat"|"gallery";reason:string;effect?:string;entry?:string};
 export type GalleryReference={file:string;line:number;kind:"gallery"|"replay"|"unlock";mechanism?:"persistent"|"seen"|"condition"|"menu";summary?:string};
-export type RenpySourceReport={sources:number;compiled:number;archives:number;archivesRead:number;compiledRead:number;partial:boolean;resultsLimited:boolean;saveDirectory:{values:string[];uncertain:boolean};cheats:CheatCandidate[];gallery:GalleryReference[]};
+export type GalleryFieldEvidence={name:string;file:string;line:number};
+export type RenpySourceReport={sources:number;compiled:number;archives:number;archivesRead:number;compiledRead:number;partial:boolean;resultsLimited:boolean;saveDirectory:{values:string[];uncertain:boolean};galleryFields:GalleryFieldEvidence[];cheats:CheatCandidate[];gallery:GalleryReference[]};
 const MAX_SOURCE=2*1024*1024,MAX_TOTAL=32*1024*1024,MAX_FILES=1000,MAX_ENTRIES=20000,MAX_RESULTS=100;
 const same=(a:string,b:string)=>path.relative(a,b)==="";
 const codePattern=/^(?:[A-Za-z0-9][A-Za-z0-9 _!?.@#$%+-]{1,79})$/;
@@ -73,6 +74,9 @@ function galleryFinding(line:string,context:string,file:string,lineNumber:number
 }
 export function scanRenpyText(source:string,file:string){
   const cheats:CheatCandidate[]=[],gallery:GalleryReference[]=[];
+  const galleryFields:GalleryFieldEvidence[]=[];
+  const fieldNames=new Set<string>();
+  const excludedFile=accessControl.test(file+" "+source);
   let resultsLimited=false;
   const lines=source.split(/\r?\n/).map(withoutComment);
   for(let index=0;index<lines.length;index++){
@@ -94,12 +98,22 @@ export function scanRenpyText(source:string,file:string){
       cheats.push({code,file,line:index+1,purpose:galleryContext||effect?.includes("gallery/replay")?"gallery":"cheat",reason:explicit?"Explicit cheat/gallery code comparison":"Code comparison in a cheat/gallery context",effect,entry:menu&&codeContext.test(menu.name)?menu.name:undefined});
     }
     const ref=galleryFinding(line,context,file,index+1);
+    // Evidence only: restrict to gallery-related identifiers occurring in
+    // an actual conditional expression. Never infer a writable value.
+    if(ref&&ref.mechanism==="persistent"&&!excludedFile){
+      for(const match of line.matchAll(/\bpersistent\.([A-Za-z][A-Za-z0-9_]{0,79})\b/g)){
+        const name=match[1];
+        if(!/(?:gallery|replay|seen|viewed|unlocked|progress)/i.test(name)||accessControl.test(name)||fieldNames.has(name))continue;
+        if(galleryFields.length>=100){resultsLimited=true;break;}
+        fieldNames.add(name);galleryFields.push({name,file,line:index+1});
+      }
+    }
     if(ref){
       if(gallery.length<MAX_RESULTS)gallery.push(ref);
       else resultsLimited=true;
     }
   }
-  return {cheats,gallery,resultsLimited};
+  return {cheats,gallery,galleryFields,resultsLimited};
 }
 async function readBounded(file:string,size:number,limit=MAX_SOURCE){
   const handle=await open(file,"r");
@@ -118,11 +132,16 @@ export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
   const info=await lstat(root);
   if(!info.isDirectory()||info.isSymbolicLink())throw Error("Unsafe game source folder.");
   const canonical=await realpath(root);
-  const report:RenpySourceReport={sources:0,compiled:0,archives:0,archivesRead:0,compiledRead:0,partial:false,resultsLimited:false,saveDirectory:{values:[],uncertain:false},cheats:[],gallery:[]};
+  const report:RenpySourceReport={sources:0,compiled:0,archives:0,archivesRead:0,compiledRead:0,partial:false,resultsLimited:false,saveDirectory:{values:[],uncertain:false},galleryFields:[],cheats:[],gallery:[]};
   let visited=0,total=0,packedTotal=0;
   const pending=[canonical],seen=new Set<string>();
   function add(findings:ReturnType<typeof scanRenpyText>,compiled=false){
     if(findings.resultsLimited)report.resultsLimited=true;
+    if(!compiled)for(const field of findings.galleryFields){
+      if(report.galleryFields.some(x=>x.name===field.name))continue;
+      if(report.galleryFields.length>=100){report.resultsLimited=true;break;}
+      report.galleryFields.push(field);
+    }
     for(const hit of findings.cheats){
       const key=hit.code+"|"+hit.purpose;
       if(seen.has(key)){

@@ -1,3 +1,4 @@
+import { inspectPersistentFile } from "./renpy-persistent-inspect";
 import { findSaveLocations, createSaveProfile, listSaveProfiles, checkedProfileFolder, verifyStoredProfile } from "./renpy-save-profile";
 import { isGameRunning } from "../game-running-state";
 import { locateRenpyGame } from "./renpy-layout";
@@ -82,7 +83,7 @@ async function saveContext(id:string){
     if(!current||current.isDeleted||!current.executablePath||!samePath(current.executablePath,receipt.executable)||checked?.token!==receipt.token)throw Error("Installation changed. Try again.");
   };
   await assertCurrent();
-  return {locations,assertCurrent,title:game.title,uncertain:report.saveDirectory.uncertain||report.saveDirectory.values.length!==1||report.partial};
+  return {locations,assertCurrent,title:game.title,report,uncertain:report.saveDirectory.uncertain||report.saveDirectory.values.length!==1||report.partial};
 }
 async function withSaveLock<T>(id:unknown,action:(id:string)=>Promise<T>){
   if(typeof id!=="string"||!/^[0-9a-f-]{36}$/i.test(id))return fail("Choose an installed game first.");
@@ -164,5 +165,28 @@ export function manageRenpyProfile(id:unknown,profileId:unknown,action:unknown){
       return {ok:true as const,message:"Selected backup moved to the Recycle Bin."};
     }
     return fail("Unknown profile action.");
+  });
+}
+
+export function inspectRenpyProfile(id:unknown,profileId:unknown,compareId?:unknown){
+  return withSaveLock(id,async gameId=>{
+    const parent=await profileFolder(gameId);
+    const first=await verifyStoredProfile(parent,profileId);
+    if(!first.summary.persistent)return fail("The selected copy does not contain a persistent file.");
+    const context=await saveContext(gameId);
+    const fields=context.report.galleryFields.map(x=>x.name);
+    const inspection=await inspectPersistentFile(first.folder,fields);
+    let comparison;
+    if(compareId!==undefined&&compareId!==null&&compareId!==""){
+      if(compareId===profileId)return fail("Select a different profile to compare.");
+      const second=await verifyStoredProfile(parent,compareId);
+      if(!second.summary.persistent)return fail("The comparison copy does not contain a persistent file.");
+      const other=await inspectPersistentFile(second.folder,fields);
+      comparison={id:second.summary.id,identical:inspection.sha256===other.sha256,other};
+      await verifyStoredProfile(parent,compareId);
+    }
+    await verifyStoredProfile(parent,profileId);
+    await context.assertCurrent();
+    return {ok:true as const,inspection,comparison,profileId:first.summary.id,fields:context.report.galleryFields,message:"Read-only persistent analysis complete. String matches are not verified fields or unlock values. No data was changed."};
   });
 }

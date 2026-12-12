@@ -193,7 +193,9 @@ declare global {
     createItchUpdateFixture:()=>Promise<{ok:boolean;message:string;objectId?:string}>;
     publishItchUpdateFixture:(mode:"normal"|"corrupt")=>Promise<{ok:boolean;message:string;objectId?:string}>;
     detectRenpySaves:(objectId:string)=>Promise<{ok:boolean;message:string;uncertain?:boolean;locations?:{id:"local"|"appdata";folder:string;files:number;bytes:number;persistent:boolean}[]}>;
-    backupRenpyProfile:(objectId:string,location:"local"|"appdata")=>Promise<{ok:boolean;message:string;profile?:{id:string;files:number;bytes:number}}>;
+    getRenpyProfileHistory:(objectId:string)=>Promise<{ok:boolean;message:string;skipped?:number;profiles?:{id:string;origin:"local"|"appdata"|"manual"|"unknown";createdAt:string;files:number;bytes:number;persistent:boolean;status:"recorded"|"legacy-import"|"needs-attention"}[]}>;
+    manageRenpyProfile:(objectId:string,profileId:string,action:"open"|"verify"|"export"|"trash")=>Promise<{ok:boolean;message:string}>;
+    backupRenpyProfile:(objectId:string,location:"local"|"appdata"|"all")=>Promise<{ok:boolean;message:string;profiles?:{id:string;files:number;bytes:number}[]}>;
     importRenpySave:(objectId:string)=>Promise<{ok:boolean;message:string;copy?:{name:string;bytes:number;sha256:string}}>;
     openRenpyProfiles:(objectId:string)=>Promise<{ok:boolean;message:string}>;
     scanRenpyToolkit:(objectId:string)=>Promise<{ok:boolean;message:string;report?:{sources:number;compiled:number;archives:number;archivesRead:number;compiledRead:number;partial:boolean;resultsLimited:boolean;saveDirectory:{values:string[];uncertain:boolean};cheats:{code:string;file:string;line:number;purpose:"cheat"|"gallery";reason:string;effect?:string;entry?:string}[];gallery:{file:string;line:number;kind:"gallery"|"replay"|"unlock";mechanism?:"persistent"|"seen"|"condition"|"menu";summary?:string}[]}}>;

@@ -1,4 +1,4 @@
-import { findSaveLocations, createSaveProfile } from "./renpy-save-profile";
+import { findSaveLocations, createSaveProfile, listSaveProfiles, checkedProfileFolder, verifyStoredProfile } from "./renpy-save-profile";
 import { isGameRunning } from "../game-running-state";
 import { locateRenpyGame } from "./renpy-layout";
 import { app, dialog, shell } from "electron";
@@ -101,17 +101,68 @@ export function detectRenpySaves(id:unknown){
 }
 export function backupRenpyProfile(id:unknown,location:unknown){
   return withSaveLock(id,async gameId=>{
-    if(location!=="local"&&location!=="appdata")return fail("Select a detected save location.");
+    if(location!=="local"&&location!=="appdata"&&location!=="all")return fail("Select a detected save location.");
     if(isGameRunning(gameId,"custom"))return fail("Close the game before copying saves.");
     const context=await saveContext(gameId);
-    const selected=context.locations.find(x=>x.id===location);
-    if(!selected||!selected.files)return fail("No recognised save files at that location.");
-    const choice=await dialog.showMessageBox({type:"warning",title:"Create separate save profile",message:"Copy saves for "+context.title+"?",detail:"Close the game, including any instance started outside Hydra. Confirm that this is the correct save folder:\n"+selected.folder+"\n\nOnly recognised save and persistent files will be copied. The copy is not gallery-unlocked. Your original files will not be modified.",buttons:["Cancel","Create verified copy"],defaultId:0,cancelId:0,noLink:true});
+    const selected=context.locations.filter(x=>x.files>0&&(location==="all"||x.id===location));
+    if(!selected.length)return fail("No recognised save files at the selected location(s).");
+    const choice=await dialog.showMessageBox({type:"warning",title:"Create separate save profiles",message:"Copy saves for "+context.title+"?",detail:"Close the game, including any instance started outside Hydra. Confirm the correct save folders:\n"+selected.map(x=>x.folder).join("\n")+"\n\nEach location gets its own verified copy. These are not gallery-unlocked. Your original files will not be modified.",buttons:["Cancel","Create verified copies"],defaultId:0,cancelId:0,noLink:true});
     if(choice.response!==1)return fail("Profile creation cancelled.");
     const parent=await profileFolder(gameId);
     const assertIdle=async()=>{if(isGameRunning(gameId,"custom"))throw Error("Close the game before copying saves.");};
-    await context.assertCurrent();await assertIdle();
-    const profile=await createSaveProfile(selected.folder,parent,assertIdle);
-    return {ok:true as const,profile,message:"Verified save profile created. Original save and persistent files were not changed."};
+    const profiles:Awaited<ReturnType<typeof createSaveProfile>>[]=[];
+    for(const source of selected){
+      try{
+        await context.assertCurrent();await assertIdle();
+        profiles.push(await createSaveProfile(source.folder,parent,assertIdle,source.id));
+      }catch(error){
+        return {ok:false as const,profiles,message:profiles.length+" of "+selected.length+" profiles created. Completed copies were retained. "+(error instanceof Error?error.message:"Copy failed.")};
+      }
+    }
+    return {ok:true as const,profiles,message:profiles.length+" verified save profile(s) created. Original files were not changed."};
+  });
+}
+export function getRenpyProfileHistory(id:unknown){
+  return withSaveLock(id,async gameId=>{
+    const result=await listSaveProfiles(await profileFolder(gameId));
+    return {ok:true as const,...result,message:result.skipped?"Some profile folders could not be safely listed. They have not been deleted.":"Saved profiles loaded."};
+  });
+}
+export function manageRenpyProfile(id:unknown,profileId:unknown,action:unknown){
+  return withSaveLock(id,async gameId=>{
+    const parent=await profileFolder(gameId);
+    const folder=await checkedProfileFolder(parent,profileId);
+    if(action==="open"){
+      const error=await shell.openPath(folder);
+      return error?fail("Could not open this copy."):{ok:true as const,message:"Opened the saved copy."};
+    }
+    if(action==="verify"){
+      const {summary}=await verifyStoredProfile(parent,profileId);
+      return {ok:true as const,message:summary.status==="legacy-import"?"Legacy import is readable, but no original checksum was recorded.":"All recorded file checksums match."};
+    }
+    if(action==="export"){
+      const {summary}=await verifyStoredProfile(parent,profileId);
+      const chosen=await dialog.showOpenDialog({title:"Export a separate save profile copy",properties:["openDirectory","createDirectory"]});
+      if(chosen.canceled||chosen.filePaths.length!==1)return fail("Export cancelled.");
+      const destination=await realpath(chosen.filePaths[0]);
+      // Never write into an installed game or its detected live save folders.
+      const context=await saveContext(gameId);
+      const game=await gamesSublevel.get(levelKeys.game("custom",gameId));
+      const receipt=game?.executablePath?await verifiedReceipt(game.executablePath):null;
+      if(!receipt)throw Error("Installation could not be verified.");
+      const overlaps=(root:string,child:string)=>{const r=path.relative(root,child);return r===""||(!path.isAbsolute(r)&&r!==".."&&!r.startsWith(".."+path.sep));};
+      const forbidden=[receipt.folder,...context.locations.map(x=>x.folder),parent];
+      if(forbidden.some(root=>overlaps(root,destination)))throw Error("Choose a separate export folder, not a game, live save or Hydra profile folder.");
+      // createSaveProfile uses a new child folder and verifies every copied file.
+      const exported=await createSaveProfile(folder,destination,async()=>{},summary.origin);
+      return {ok:true as const,message:"Exported a separate copy to "+path.join(destination,exported.id)+". No live saves were changed."};
+    }
+    if(action==="trash"){
+      const choice=await dialog.showMessageBox({type:"warning",title:"Remove saved profile",message:"Move this backup copy to the Recycle Bin?",detail:"Only the selected Hydra profile ("+path.basename(folder)+") will be moved. Your active game saves are not affected. Keep at least one good backup.",buttons:["Cancel","Move to Recycle Bin"],defaultId:0,cancelId:0,noLink:true});
+      if(choice.response!==1)return fail("Removal cancelled.");
+      await shell.trashItem(await checkedProfileFolder(parent,profileId));
+      return {ok:true as const,message:"Selected backup moved to the Recycle Bin."};
+    }
+    return fail("Unknown profile action.");
   });
 }

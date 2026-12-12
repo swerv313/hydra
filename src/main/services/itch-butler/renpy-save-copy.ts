@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
-import { copyFile, lstat, mkdir, mkdtemp, realpath, rm, statfs } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, realpath, rm, statfs, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const MAX_BYTES=128*1024*1024;
@@ -30,6 +30,7 @@ export async function copyRenpySave(source:string,parent:string){
     const [a,b]=await Promise.all([digest(source),digest(output)]);
     const after=await lstat(source);
     if(a!==b||after.size!==original.size||after.mtimeMs!==original.mtimeMs||after.isSymbolicLink())throw Error("Save changed during import. Close the game and retry.");
+    await writeFile(path.join(folder,"manifest.json"),JSON.stringify({version:1,kind:"original-copy",origin:"manual",createdAt:new Date().toISOString(),entries:[{name,bytes:original.size,sha256:b}]},null,2),{flag:"wx"});
     return {name,bytes:original.size,sha256:b};
   }catch(error){await rm(folder,{recursive:true,force:true}).catch(()=>{});throw error;}
 }

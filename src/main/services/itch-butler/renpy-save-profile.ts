@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
-import { lstat, realpath, readdir, copyFile, mkdtemp, writeFile, rm, statfs } from "node:fs/promises";
+import { lstat, realpath, readdir, copyFile, mkdtemp, writeFile, readFile, rm, statfs } from "node:fs/promises";
 import path from "node:path";
 import { allowedRenpySave } from "./renpy-save-copy.ts";
 
@@ -66,7 +66,7 @@ async function digest(file:string){
   for await(const chunk of createReadStream(file))h.update(chunk);
   return h.digest("hex");
 }
-export async function createSaveProfile(source:string,parent:string,assertIdle:()=>Promise<void>=async()=>{}){
+export async function createSaveProfile(source:string,parent:string,assertIdle:()=>Promise<void>=async()=>{},origin:ProfileOrigin="unknown"){
   await checkedDir(source);await checkedDir(parent);
   if(same(source,parent)||inside(source,parent)||inside(parent,source))throw Error("Profile and save folders must be separate.");
   const before=await snapshot(source);
@@ -93,7 +93,73 @@ export async function createSaveProfile(source:string,parent:string,assertIdle:(
       if(await digest(path.join(source,f.name))!==f.sha256)throw Error("Original save changed during verification.");
     }
     await assertIdle();
-    await writeFile(path.join(folder,"manifest.json"),JSON.stringify({version:1,kind:"original-copy",createdAt:new Date().toISOString(),entries},null,2),{flag:"wx"});
+    await writeFile(path.join(folder,"manifest.json"),JSON.stringify({version:1,kind:"original-copy",origin,createdAt:new Date().toISOString(),entries},null,2),{flag:"wx"});
     return {id:path.basename(folder),files:entries.length,bytes:before.bytes};
   }catch(error){await rm(folder,{recursive:true,force:true}).catch(()=>{});throw error;}
+}
+
+export type ProfileOrigin="local"|"appdata"|"manual"|"unknown";
+export type SavedProfile={id:string;origin:ProfileOrigin;createdAt:string;files:number;bytes:number;persistent:boolean;status:"recorded"|"legacy-import"|"needs-attention"};
+const profileId=/^(?:profile|original)-[A-Za-z0-9]{6}$/;
+export async function checkedProfileFolder(parent:string,id:unknown){
+  if(typeof id!=="string"||!profileId.test(id))throw Error("Invalid saved profile.");
+  await checkedDir(parent);
+  const folder=path.join(parent,id);
+  await checkedDir(folder);
+  return folder;
+}
+async function readProfileManifest(folder:string){
+  const file=path.join(folder,"manifest.json"),stat=await lstat(file);
+  if(!stat.isFile()||stat.isSymbolicLink()||stat.size>2*1024**2||!same(await realpath(file),file))throw Error("Invalid profile manifest.");
+  const m=JSON.parse(await readFile(file,"utf8")) as {version?:unknown;kind?:unknown;origin?:unknown;createdAt?:unknown;entries?:unknown};
+  if(m.version!==1||m.kind!=="original-copy"||typeof m.createdAt!=="string"||!Number.isFinite(Date.parse(m.createdAt))||!Array.isArray(m.entries)||m.entries.length>MAX_FILES||!m.entries.length)throw Error("Invalid profile manifest.");
+  const entries=m.entries as {name:string;bytes:number;sha256:string}[];
+  const names=new Set<string>();
+  for(const e of entries){
+    if(!e||typeof e.name!=="string"||!allowedRenpySave(e.name)||names.has(e.name.toLowerCase())||!Number.isSafeInteger(e.bytes)||e.bytes<1||e.bytes>MAX_FILE||typeof e.sha256!=="string"||!/^[a-f0-9]{64}$/.test(e.sha256))throw Error("Invalid profile entry.");
+    names.add(e.name.toLowerCase());
+  }
+  const origin:ProfileOrigin=m.origin==="local"||m.origin==="appdata"||m.origin==="manual"?m.origin:"unknown";
+  return {origin,createdAt:m.createdAt,entries};
+}
+async function describeProfile(parent:string,id:string):Promise<SavedProfile>{
+  const folder=await checkedProfileFolder(parent,id),stat=await lstat(folder);
+  const s=await snapshot(folder);
+  const basic={id,files:s.files.length,bytes:s.bytes,persistent:s.files.some(f=>/^persistent$/i.test(f.name)),createdAt:stat.birthtime.toISOString()};
+  try{
+    const m=await readProfileManifest(folder);
+    const matches=m.entries.length===s.files.length&&m.entries.every(e=>s.files.some(f=>f.name===e.name&&f.bytes===e.bytes));
+    return {...basic,origin:m.origin,createdAt:m.createdAt,status:matches?"recorded":"needs-attention"};
+  }catch(error){
+    const missing=(error as NodeJS.ErrnoException).code==="ENOENT";
+    return {...basic,origin:id.startsWith("original-")?"manual":"unknown",status:missing&&id.startsWith("original-")&&s.files.length===1?"legacy-import":"needs-attention"};
+  }
+}
+export async function listSaveProfiles(parent:string){
+  await checkedDir(parent);
+  const entries=await readdir(parent,{withFileTypes:true});
+  const profiles:SavedProfile[]=[];let skipped=0;
+  for(const entry of entries){
+    if(!profileId.test(entry.name))continue;
+    if(profiles.length>=2000){skipped++;continue;}
+    if(!entry.isDirectory()||entry.isSymbolicLink()){skipped++;continue;}
+    try{profiles.push(await describeProfile(parent,entry.name));}
+    catch{skipped++;}
+  }
+  profiles.sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)||a.id.localeCompare(b.id));
+  return {profiles,skipped};
+}
+export async function verifyStoredProfile(parent:string,id:unknown){
+  const folder=await checkedProfileFolder(parent,id);
+  const summary=await describeProfile(parent,path.basename(folder));
+  if(summary.status==="needs-attention")throw Error("Profile files do not match the recorded manifest.");
+  if(summary.status==="recorded"){
+    const m=await readProfileManifest(folder);
+    for(const e of m.entries){
+      const file=path.join(folder,e.name);
+      const stat=await lstat(file);
+      if(!stat.isFile()||stat.isSymbolicLink()||stat.size!==e.bytes||!same(await realpath(file),file)||await digest(file)!==e.sha256)throw Error("Profile checksum mismatch.");
+    }
+  }
+  return {folder,summary};
 }

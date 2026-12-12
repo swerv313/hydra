@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, readFile, readdir, realpath, rm } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
-import { saveDirectoryEvidence, findSaveLocations, createSaveProfile } from "./renpy-save-profile.ts";
+import { saveDirectoryEvidence, findSaveLocations, createSaveProfile, listSaveProfiles, verifyStoredProfile, checkedProfileFolder } from "./renpy-save-profile.ts";
 async function fixture(run:(root:string)=>Promise<void>){
   const root=await mkdtemp(path.join(await realpath(tmpdir()),"hydra-renpy-profile-"));
   try{await run(root);}finally{await rm(root,{recursive:true,force:true});}
@@ -43,4 +43,26 @@ test("refuses overlapping profile paths and cleans partial copy when idle check 
   let checks=0;
   await assert.rejects(createSaveProfile(source,parent,async()=>{if(++checks>=2)throw Error("Game running");}));
   assert.deepEqual(await readdir(parent),[]);
+}));
+
+test("history preserves all copies and labels old manifests without guessing their source",()=>fixture(async root=>{
+  const source=path.join(root,"saves"),parent=path.join(root,"profiles");
+  await mkdir(source);await mkdir(parent);await writeFile(path.join(source,"persistent"),"fixture");
+  const old=await createSaveProfile(source,parent);
+  const oldManifest=path.join(parent,old.id,"manifest.json");
+  const manifest=JSON.parse(await readFile(oldManifest,"utf8"));delete manifest.origin;await writeFile(oldManifest,JSON.stringify(manifest));
+  const a=await createSaveProfile(source,parent,async()=>{},"appdata");
+  const b=await createSaveProfile(source,parent,async()=>{},"local");
+  await mkdir(path.join(parent,"original-AbCd12"));await writeFile(path.join(parent,"original-AbCd12","persistent"),"legacy");
+  const first=await listSaveProfiles(parent),second=await listSaveProfiles(parent);
+  assert.equal(first.profiles.length,4);assert.deepEqual(first,second);
+  assert.equal(first.profiles.find(x=>x.id===old.id)?.origin,"unknown");
+  assert.equal(first.profiles.find(x=>x.id===a.id)?.origin,"appdata");
+  assert.equal(first.profiles.find(x=>x.id===b.id)?.origin,"local");
+  assert.equal(first.profiles.find(x=>x.id==="original-AbCd12")?.status,"legacy-import");
+  assert.equal((await verifyStoredProfile(parent,a.id)).summary.status,"recorded");
+  await writeFile(path.join(parent,a.id,"persistent"),"altered");
+  await assert.rejects(verifyStoredProfile(parent,a.id));
+  await assert.rejects(checkedProfileFolder(parent,"../saves"));
+  assert.equal(await readFile(path.join(source,"persistent"),"utf8"),"fixture");
 }));

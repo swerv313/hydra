@@ -165,6 +165,38 @@ function SaveCopies({objectId}:{objectId:string}){
   </section>;
 }
 
+function ProfileGenerationTest(){
+  const [enabled,setEnabled]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [result,setResult]=useState<Awaited<ReturnType<typeof window.electron.runRenpyProfileFixture>>|null>(null);
+  useEffect(()=>{
+    let active=true;
+    void window.electron.renpyProfileFixtureStatus().then(status=>{if(active)setEnabled(status.enabled);}).catch(()=>{});
+    return ()=>{active=false;};
+  },[]);
+  async function run(){
+    if(busy)return;
+    setBusy(true);setResult(null);
+    try{setResult(await window.electron.runRenpyProfileFixture());}
+    catch{setResult({ok:false,message:"Could not run the synthetic profile test."});}
+    finally{setBusy(false);}
+  }
+  if(!enabled)return null;
+  return <section className="itch-connection__panel" aria-label="Gallery profile generation test">
+    <h2>Gallery profile generation test (test build only)</h2>
+    <p>Runs the save-profile workflow on an isolated synthetic three-entry gallery. Creates and verifies an original profile, generates a separate fixture profile, checks story progression, exports and reopens the copy, and rejects a corrupted test export. No selected game, live save, or existing backup is used. This is a data-level test, not a playable Ren’Py game or a real-game unlock.</p>
+    <button type="button" className="hydra-custom-button" disabled={busy} onClick={()=>void run()}>{busy?"Running test…":"Run profile generation test"}</button>
+    {result&&<div className="itch-connection__panel" role="status">
+      <strong>{result.message}</strong>
+      {result.checks&&<>
+        <p>{result.checks.filter(x=>x.pass).length}/{result.checks.length} checks passed</p>
+        <p>Synthetic gallery: {result.before}/3 before → {result.after}/3 after · Story chapter: {result.chapterBefore} → {result.chapterAfter}</p>
+        {result.checks.map(check=><div key={check.label}><strong style={{color:check.pass?"#7fcf8d":"#ff9696"}}>{check.pass?"PASS":"FAIL"}</strong> · {check.label}</div>)}
+      </>}
+    </div>}
+  </section>;
+}
+
 export function RenpyWorkspace(){
   const navigate=useNavigate(),location=useLocation();
   const {library}=useLibrary();
@@ -185,6 +217,7 @@ export function RenpyWorkspace(){
       {!games.length&&<p>No installed itch.io games are available. Install a game first.</p>}
       {selected&&<p>Selected: {selected.title}. Ren’Py compatibility is checked when scanning.</p>}
     </section>
+    <ProfileGenerationTest/>
     {selected&&<div key={selected.objectId} style={{display:"flex",flexDirection:"column",gap:16}}>
       <section className="itch-connection__panel"><h2>2. Find cheat codes and gallery features</h2><RenpyToolkit objectId={selected.objectId} standalone/></section>
       <SaveCopies objectId={selected.objectId}/>

@@ -1,3 +1,5 @@
+import { runProfileFixture } from "./renpy-profile-fixture";
+import { fixtureEnabled } from "./update-fixture";
 import { inspectPersistentFile } from "./renpy-persistent-inspect";
 import { findSaveLocations, createSaveProfile, listSaveProfiles, checkedProfileFolder, verifyStoredProfile } from "./renpy-save-profile";
 import { isGameRunning } from "../game-running-state";
@@ -189,4 +191,23 @@ export function inspectRenpyProfile(id:unknown,profileId:unknown,compareId?:unkn
     await context.assertCurrent();
     return {ok:true as const,inspection,comparison,profileId:first.summary.id,fields:context.report.galleryFields,message:"Read-only persistent analysis complete. Literal state evidence is distinct from string matches; game behaviour is not verified. No data was changed."};
   });
+}
+
+let profileFixtureRunning=false;
+export function renpyProfileFixtureStatus(){
+  return {enabled:fixtureEnabled()};
+}
+export async function runRenpyProfileFixture(){
+  if(!fixtureEnabled())return fail("Profile testing is only available in the isolated Windows test build.");
+  if(profileFixtureRunning)return fail("The profile test is already running.");
+  profileFixtureRunning=true;
+  try{
+    const parent=await realpath(app.getPath("userData"));
+    const stat=await lstat(parent);
+    if(!stat.isDirectory()||stat.isSymbolicLink())throw Error("Unsafe test folder.");
+    const result=await runProfileFixture(parent);
+    const ok=result.checks.every(check=>check.pass);
+    return {ok,message:ok?"All synthetic profile checks passed. Temporary fixture files removed.":"One or more synthetic profile checks failed.",...result};
+  }catch(error){return fail(error instanceof Error?error.message:"Synthetic profile test failed.");}
+  finally{profileFixtureRunning=false;}
 }

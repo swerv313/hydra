@@ -73,6 +73,13 @@ function SaveCopies({objectId}:{objectId:string}){
     catch{setMessage("Could not complete the profile action.");}
     finally{setBusy(false);}
   }
+  async function restore(profileId:string){
+    if(busy)return;
+    setBusy(true);setMessage("");setAnalysis(null);
+    try{const result=await window.electron.restoreRenpyProfile(objectId,profileId);setMessage(result.message);await refresh();}
+    catch{setMessage("Restore could not complete. Check saved profiles for a safety backup before retrying.");}
+    finally{setBusy(false);}
+  }
   const label=(origin:string)=>origin==="local"?"Game folder":origin==="appdata"?"Windows AppData":origin==="manual"?"Manual import":"Earlier backup — location not recorded";
   return <section className="itch-connection__panel" aria-label="Save profiles">
     <h2>3. Gallery Manager — save profiles</h2>
@@ -96,9 +103,11 @@ function SaveCopies({objectId}:{objectId:string}){
         <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={busy} onClick={()=>void manage(item.id,"open")}>Open copy</button>
         <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={busy||item.status==="needs-attention"} onClick={()=>void manage(item.id,"verify")}>Verify</button>
         <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={busy||item.status==="needs-attention"} onClick={()=>void manage(item.id,"export")}>Export copy</button>
+        {(item.origin==="local"||item.origin==="appdata")&&item.status==="recorded"&&<button type="button" className="hydra-custom-button" disabled={busy} onClick={()=>void restore(item.id)}>Restore profile</button>}
         <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={busy} onClick={()=>void manage(item.id,"trash")}>Remove backup</button>
       </div>
     </div>)}
+    <small>Restore is available for verified, labelled backups. Matching live files are replaced after a safety copy; extra files and other save locations are retained. Older unlabelled backups can still be opened or exported manually.</small>
     <h3>Manual save import</h3>
     <p>Import a .save file or persistent file while the game is closed. Hydra stores a verified independent copy in its own data folder. It does not deserialize or edit the file, overwrite your original, or activate a different profile.</p>
     <div className="itch-connection__actions">
@@ -169,6 +178,14 @@ function ProfileGenerationTest(){
   const [enabled,setEnabled]=useState(false);
   const [busy,setBusy]=useState(false);
   const [result,setResult]=useState<Awaited<ReturnType<typeof window.electron.runRenpyProfileFixture>>|null>(null);
+  const [exportMessage,setExportMessage]=useState("");
+  async function exportDemo(){
+    if(busy)return;
+    setBusy(true);setExportMessage("");
+    try{const response=await window.electron.exportRenpyPlayableFixture();setExportMessage(response.message);}
+    catch{setExportMessage("Could not export the playable test project.");}
+    finally{setBusy(false);}
+  }
   useEffect(()=>{
     let active=true;
     void window.electron.renpyProfileFixtureStatus().then(status=>{if(active)setEnabled(status.enabled);}).catch(()=>{});
@@ -186,6 +203,10 @@ function ProfileGenerationTest(){
     <h2>Gallery profile generation test (test build only)</h2>
     <p>Runs the save-profile workflow on an isolated synthetic three-entry gallery. Creates and verifies an original profile, generates a separate fixture profile, checks story progression, exports and reopens the copy, and rejects a corrupted test export. No selected game, live save, or existing backup is used. This is a data-level test, not a playable Ren’Py game or a real-game unlock.</p>
     <button type="button" className="hydra-custom-button" disabled={busy} onClick={()=>void run()}>{busy?"Running test…":"Run profile generation test"}</button>
+    <h3>Playable Ren’Py demo</h3>
+    <p>Export a separate, three-colour gallery test project with original and unlocked JSON profiles. Open it with the official Ren’Py 8 SDK (not bundled). The game imports these profiles using its own supported menu and saves its own persistent data. It never accesses existing games or saves.</p>
+    <button type="button" className="hydra-custom-button" disabled={busy} onClick={()=>void exportDemo()}>Export playable test project</button>
+    {exportMessage&&<p role="status" style={{overflowWrap:"anywhere"}}>{exportMessage}</p>}
     {result&&<div className="itch-connection__panel" role="status">
       <strong>{result.message}</strong>
       {result.checks&&<>

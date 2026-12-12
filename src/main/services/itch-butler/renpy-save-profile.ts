@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
-import { lstat, realpath, readdir, copyFile, mkdtemp, writeFile, readFile, rm, statfs } from "node:fs/promises";
+import { lstat, realpath, readdir, copyFile, mkdtemp, writeFile, readFile, rm, statfs, rename } from "node:fs/promises";
 import path from "node:path";
 import { allowedRenpySave } from "./renpy-save-copy.ts";
 
@@ -162,4 +162,66 @@ export async function verifyStoredProfile(parent:string,id:unknown){
     }
   }
   return {folder,summary};
+}
+
+// Restore only files listed in a verified backup. Unlisted live files are
+// retained. Every replacement is staged on the destination filesystem first.
+export async function restoreSaveProfile(parent:string,id:unknown,destination:string,origin:"local"|"appdata",assertIdle:()=>Promise<void>=async()=>{}){
+  const {folder,summary}=await verifyStoredProfile(parent,id);
+  if(summary.status!=="recorded"||summary.origin!==origin)throw Error("Restore requires a verified backup with a matching recorded save location.");
+  await checkedDir(destination);
+  if(same(parent,destination)||inside(parent,destination)||inside(destination,parent))throw Error("Backup and live folders must be separate.");
+  const manifest=await readProfileManifest(folder);
+  const before=await snapshot(destination);
+  if(!before.files.length)throw Error("No existing recognised saves to back up. Automatic restoration requires an existing save folder.");
+  const byName=new Map(before.files.map(f=>[f.name.toLowerCase(),f]));
+  for(const entry of manifest.entries){
+    const existing=byName.get(entry.name.toLowerCase());
+    if(existing&&existing.name!==entry.name)throw Error("Save filename case conflict.");
+  }
+  const total=manifest.entries.reduce((sum,e)=>sum+e.bytes,0);
+  if(total>MAX_BYTES)throw Error("Restore exceeds profile limits.");
+  const free=await statfs(destination);
+  if(total>free.bavail*free.bsize)throw Error("Not enough disk space for staged restore.");
+  await assertIdle();
+  const safety=await createSaveProfile(destination,parent,assertIdle,origin);
+  const safetyFolder=(await verifyStoredProfile(parent,safety.id)).folder;
+  const safetyManifest=await readProfileManifest(safetyFolder);
+  const oldHashes=new Map(safetyManifest.entries.map(e=>[e.name,e.sha256]));
+  const staged=await mkdtemp(path.join(destination,"hydra-restore-"));
+  let replaced=0;
+  try{
+    for(const e of manifest.entries){
+      await assertIdle();await checkedDir(destination);await checkedDir(staged);
+      const output=path.join(staged,e.name);
+      await copyFile(path.join(folder,e.name),output,constants.COPYFILE_EXCL);
+      if(await digest(output)!==e.sha256)throw Error("Staged copy checksum mismatch.");
+    }
+    await verifyStoredProfile(parent,id);
+    await assertIdle();
+    if(JSON.stringify(await snapshot(destination))!==JSON.stringify(before))throw Error("Live save folder changed during preparation.");
+    for(const e of safetyManifest.entries)if(await digest(path.join(destination,e.name))!==e.sha256)throw Error("Live save changed during preparation.");
+    for(const e of manifest.entries){
+      await assertIdle();await checkedDir(destination);await checkedDir(staged);
+      const target=path.join(destination,e.name),previous=oldHashes.get(e.name);
+      if(previous){
+        const stat=await lstat(target);
+        if(!stat.isFile()||stat.isSymbolicLink()||!same(await realpath(target),target)||await digest(target)!==previous)throw Error("Live save changed during restore.");
+      }else{
+        try{await lstat(target);throw Error("New live save appeared during restore.");}
+        catch(error){if((error as NodeJS.ErrnoException).code!=="ENOENT")throw error;}
+      }
+      await rename(path.join(staged,e.name),target);
+      replaced++;
+      if(await digest(target)!==e.sha256)throw Error("Restored file checksum mismatch.");
+    }
+    await assertIdle();
+    await verifyStoredProfile(parent,id);
+    return {restored:replaced,safetyId:safety.id};
+  }catch(error){
+    throw Error("Restore stopped after "+replaced+" file(s). Safety backup retained: "+safety.id+". "+(error instanceof Error?error.message:"Restore failed.")+" Close the game and restore the safety backup if needed.");
+  }finally{
+    // Only remove our own staging folder; never remove live files or backups.
+    await checkedDir(destination);await checkedDir(staged);await rm(staged,{recursive:true,force:true});
+  }
 }

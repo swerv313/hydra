@@ -1,7 +1,8 @@
+import { exportPlayableFixture } from "./renpy-playable-fixture";
 import { runProfileFixture } from "./renpy-profile-fixture";
 import { fixtureEnabled } from "./update-fixture";
 import { inspectPersistentFile } from "./renpy-persistent-inspect";
-import { findSaveLocations, createSaveProfile, listSaveProfiles, checkedProfileFolder, verifyStoredProfile } from "./renpy-save-profile";
+import { findSaveLocations, createSaveProfile, listSaveProfiles, checkedProfileFolder, verifyStoredProfile, restoreSaveProfile } from "./renpy-save-profile";
 import { isGameRunning } from "../game-running-state";
 import { locateRenpyGame } from "./renpy-layout";
 import { app, dialog, shell } from "electron";
@@ -210,4 +211,33 @@ export async function runRenpyProfileFixture(){
     return {ok,message:ok?"All synthetic profile checks passed. Temporary fixture files removed.":"One or more synthetic profile checks failed.",...result};
   }catch(error){return fail(error instanceof Error?error.message:"Synthetic profile test failed.");}
   finally{profileFixtureRunning=false;}
+}
+
+export function restoreRenpyProfile(id:unknown,profileId:unknown){
+  return withSaveLock(id,async gameId=>{
+    const parent=await profileFolder(gameId);
+    const verified=await verifyStoredProfile(parent,profileId);
+    const origin=verified.summary.origin;
+    if(verified.summary.status!=="recorded"||(origin!=="local"&&origin!=="appdata"))return fail("Choose a verified backup with a recorded Game folder or Windows AppData origin.");
+    if(isGameRunning(gameId,"custom"))return fail("Close the game before restoring.");
+    const context=await saveContext(gameId);
+    if(origin==="appdata"&&(context.report.saveDirectory.uncertain||context.report.saveDirectory.values.length!==1||context.report.partial))return fail("The current AppData location cannot be established safely.");
+    const selected=context.locations.find(x=>x.id===origin);
+    if(!selected||!selected.files)return fail("The recorded live save folder could not be located or is empty.");
+    const choice=await dialog.showMessageBox({type:"warning",title:"Restore original save profile",message:"Restore "+verified.summary.id+" for "+context.title+"?",detail:"Close every instance of the game, including ones launched outside Hydra. Files in the backup will replace matching files at:\n"+selected.folder+"\n\nA verified safety backup of the current recognised saves will be created first. Newer files not present in the backup are retained. Other save locations are not changed. Game versions and persistent-data merging may affect the result. If interrupted, the safety backup remains available.",buttons:["Cancel","Continue with restore"],defaultId:0,cancelId:0,noLink:true});
+    if(choice.response!==1)return fail("Restoration cancelled.");
+    const assertIdle=async()=>{if(isGameRunning(gameId,"custom"))throw Error("Close the game before restoring.");await context.assertCurrent();};
+    await assertIdle();
+    const result=await restoreSaveProfile(parent,profileId,selected.folder,origin,assertIdle);
+    return {ok:true as const,message:"Restored "+result.restored+" file(s). Safety backup: "+result.safetyId+". Other live files and locations were retained. Check your game before removing backups.",...result};
+  });
+}
+export async function exportRenpyPlayableFixture(){
+  if(!fixtureEnabled())return fail("Playable testing is only available in the isolated Windows test build.");
+  try{
+    const choice=await dialog.showOpenDialog({title:"Choose a separate Ren’Py projects folder for the QA demo",properties:["openDirectory","createDirectory"]});
+    if(choice.canceled||choice.filePaths.length!==1)return fail("Export cancelled.");
+    const folder=await exportPlayableFixture(choice.filePaths[0]);
+    return {ok:true as const,message:"Playable test project exported to "+folder+". Open it in the official Ren’Py 8 SDK launcher. The SDK is not bundled.",folder};
+  }catch(error){return fail(error instanceof Error?error.message:"Could not export demo project.");}
 }

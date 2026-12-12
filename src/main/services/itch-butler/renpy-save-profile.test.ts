@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, readFile, readdir, realpath, rm } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
-import { saveDirectoryEvidence, findSaveLocations, createSaveProfile, listSaveProfiles, verifyStoredProfile, checkedProfileFolder } from "./renpy-save-profile.ts";
+import { saveDirectoryEvidence, findSaveLocations, createSaveProfile, listSaveProfiles, verifyStoredProfile, checkedProfileFolder, restoreSaveProfile } from "./renpy-save-profile.ts";
 async function fixture(run:(root:string)=>Promise<void>){
   const root=await mkdtemp(path.join(await realpath(tmpdir()),"hydra-renpy-profile-"));
   try{await run(root);}finally{await rm(root,{recursive:true,force:true});}
@@ -65,4 +65,25 @@ test("history preserves all copies and labels old manifests without guessing the
   await assert.rejects(verifyStoredProfile(parent,a.id));
   await assert.rejects(checkedProfileFolder(parent,"../saves"));
   assert.equal(await readFile(path.join(source,"persistent"),"utf8"),"fixture");
+}));
+
+test("restores a recorded backup and retains newer unrelated saves and a reversible safety copy",()=>fixture(async root=>{
+  const live=path.join(root,"live"),parent=path.join(root,"profiles");
+  await mkdir(live);await mkdir(parent);
+  await writeFile(path.join(live,"persistent"),"old persistent");
+  const original=await createSaveProfile(live,parent,async()=>{},"local");
+  await writeFile(path.join(live,"persistent"),"new persistent");
+  await writeFile(path.join(live,"2-1.save"),"new slot");
+  await writeFile(path.join(live,"notes.txt"),"untouched");
+  await assert.rejects(restoreSaveProfile(parent,original.id,live,"appdata"));
+  const restored=await restoreSaveProfile(parent,original.id,live,"local");
+  assert.equal(restored.restored,1);
+  assert.equal(await readFile(path.join(live,"persistent"),"utf8"),"old persistent");
+  assert.equal(await readFile(path.join(live,"2-1.save"),"utf8"),"new slot");
+  const safety=await verifyStoredProfile(parent,restored.safetyId);
+  assert.equal(await readFile(path.join(safety.folder,"persistent"),"utf8"),"new persistent");
+  await restoreSaveProfile(parent,restored.safetyId,live,"local");
+  assert.equal(await readFile(path.join(live,"persistent"),"utf8"),"new persistent");
+  assert.equal(await readFile(path.join(live,"notes.txt"),"utf8"),"untouched");
+  await verifyStoredProfile(parent,original.id);
 }));

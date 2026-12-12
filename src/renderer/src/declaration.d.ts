@@ -187,6 +187,51 @@ declare global {
   };
 
   interface Electron {
+    chooseOriginalItchArchive:(objectId:string)=>Promise<{ok:boolean;message:string;filename?:string}>;
+    getItchUpdateFixture:()=>Promise<{enabled:boolean;exists:boolean;objectId?:string;installed?:string;latest?:string;mode?:"normal"|"corrupt";installations?:number;archives?:number;checks?:{label:string;pass:boolean}[];error?:string}>;
+    clearItchUpdateFixtureDownloads:()=>Promise<{ok:boolean;message:string}>;
+    createItchUpdateFixture:()=>Promise<{ok:boolean;message:string;objectId?:string}>;
+    publishItchUpdateFixture:(mode:"normal"|"corrupt")=>Promise<{ok:boolean;message:string;objectId?:string}>;
+    detectRenpySaves:(objectId:string)=>Promise<{ok:boolean;message:string;uncertain?:boolean;locations?:{id:"local"|"appdata";folder:string;files:number;bytes:number;persistent:boolean}[]}>;
+    inspectRenpyProfile:(objectId:string,profileId:string,compareId?:string)=>Promise<{ok:boolean;message:string;profileId?:string;inspection?:{format:"zlib-pickle"|"raw-pickle"|"unrecognised";container:"zlib"|"raw"|"unknown";stage:"complete"|"compression"|"pickle"|"header";diagnostic:string;protocol:number|null;decodedBytes:number;trailingData:boolean;bytes:number;sha256:string;matchedFields:string[];fieldCount:number;state?:{structure:"persistent-state"|"plain-dictionary"|"unsupported";fields:{name:string;kind:"boolean"|"integer"|"none"|"string"|"dictionary"|"list"|"tuple"|"set"|"opaque";value?:boolean|number}[];diagnostic:string}};comparison?:{id:string;identical:boolean;other:{format:"zlib-pickle"|"raw-pickle"|"unrecognised";container:"zlib"|"raw"|"unknown";stage:"complete"|"compression"|"pickle"|"header";diagnostic:string;protocol:number|null;decodedBytes:number;trailingData:boolean;bytes:number;sha256:string;matchedFields:string[];fieldCount:number;state?:{structure:"persistent-state"|"plain-dictionary"|"unsupported";fields:{name:string;kind:"boolean"|"integer"|"none"|"string"|"dictionary"|"list"|"tuple"|"set"|"opaque";value?:boolean|number}[];diagnostic:string}}};fields?:{name:string;file:string;line:number}[]}>;
+    getRenpyProfileHistory:(objectId:string)=>Promise<{ok:boolean;message:string;skipped?:number;profiles?:{id:string;origin:"local"|"appdata"|"manual"|"unknown";createdAt:string;files:number;bytes:number;persistent:boolean;status:"recorded"|"legacy-import"|"needs-attention"}[]}>;
+    manageRenpyProfile:(objectId:string,profileId:string,action:"open"|"verify"|"export"|"trash")=>Promise<{ok:boolean;message:string}>;
+    backupRenpyProfile:(objectId:string,location:"local"|"appdata"|"all")=>Promise<{ok:boolean;message:string;profiles?:{id:string;files:number;bytes:number}[]}>;
+    importRenpySave:(objectId:string)=>Promise<{ok:boolean;message:string;copy?:{name:string;bytes:number;sha256:string}}>;
+    openRenpyProfiles:(objectId:string)=>Promise<{ok:boolean;message:string}>;
+    scanRenpyToolkit:(objectId:string)=>Promise<{ok:boolean;message:string;report?:{sources:number;compiled:number;archives:number;archivesRead:number;compiledRead:number;partial:boolean;resultsLimited:boolean;saveDirectory:{values:string[];uncertain:boolean};galleryFields:{name:string;file:string;line:number}[];cheats:{code:string;file:string;line:number;purpose:"cheat"|"gallery";reason:string;effect?:string;entry?:string}[];gallery:{file:string;line:number;kind:"gallery"|"replay"|"unlock";mechanism?:"persistent"|"seen"|"condition"|"menu";summary?:string}[]}}>;
+    startItchGameUpdate:(objectId:string,limit:number)=>Promise<{ok:boolean;message:string}>;
+    checkItchGameUpdates:(objectId?:string)=>Promise<{ok:boolean;message:string}>;
+    setItchInstalledRelease:(objectId:string,filename:string,version:string,language:string)=>Promise<{ok:boolean;message:string}>;
+    onItchGameUpdatesChanged:(callback:()=>void)=>()=>void;
+    refreshInstalledItchScreenshots: (objectId: string) => Promise<{ok:true;message:string;title:string;count:number} | {ok:false;message:string}>;
+    hasManagedItchZip: (objectId: string) => Promise<boolean>;
+    uninstallItchZip: (objectId: string) => Promise<{ ok: boolean; message: string }>;
+    installDownloadedItchZip: (id?: string) => Promise<{ ok: true; message: string; objectId: string; title: string } | { ok: false; message: string }>;
+    startBackgroundItchDownload: (listing: import("@types").ItchListingMetadata, platform: string, preferLatest: boolean, language?: string,limit?:number) => Promise<{ok:boolean;fallback:boolean;message:string}>;
+    setItchDownloadLimit: (value:number) => Promise<boolean>;
+    pauseItchBrowserDownload: (id:string) => Promise<boolean>;
+    resumeItchBrowserDownload: (id:string) => Promise<boolean>;
+    getItchBrowserDownloads: () => Promise<Array<{ id: string; title: string; phase: "queued" | "starting" | "downloading" | "paused" | "interrupted" | "downloaded" | "confirming" | "extracting" | "detecting" | "registering" | "installed" | "cancelled" | "failed"; message: string; received: number; total: number; bps: number; eta: number | null; extracted?: number; expandedTotal?: number; background?:boolean; canResume?:boolean; isUpdate?:boolean; zipReady: boolean; objectId?: string; cover?: string; listingUrl?: string }>>;
+    dismissItchBrowserDownload: (id: string) => Promise<boolean>;
+    importItchListingZip: (listing: import("@types").ItchListingMetadata) => Promise<{ok:true;message:string;objectId:string;title:string} | {ok:false;message:string}>;
+    importItchZip: () => Promise<{ ok: true; message: string; executablePath: string; title: string } | { ok: false; message: string }>;
+    enableItchBrowserDownload: (autoInstall?: boolean, listing?: import("@types").ItchListingMetadata, scoped?: boolean, direct?: boolean, platform?: string, preferLatest?: boolean, language?: string) => Promise<{ ok: boolean; message: string }>;
+    cancelItchBrowserDownload: (id?: string) => Promise<void>;
+    rememberItchBrowserListing: () => Promise<{ ok: true; url: string } | { ok: false; message: string }>;
+    lookupCatalogueOwnership: (profileId: number, title: string, url: string) => Promise<{ ok: boolean; message: string; game: { id: number; installed: boolean; owned: boolean } | null }>;
+    getItchDiscovery: (feed: string) => Promise<{ ok: boolean; message: string; xml: string }>;
+    getItchConnectionState: () => Promise<{ connected: boolean; busy: boolean; message: string }>;
+    checkItchButlerConnection: () => Promise<{ ok: boolean; message: string }>;
+    runItchOperation: (action: "install" | "play" | "update" | "uninstall", profileId: number, gameId: number) => Promise<{ ok: boolean; message: string }>;
+    getItchOperationState: () => Promise<{ busy: boolean; phase: string; progress: number; bps: number; eta: number; cancellable: boolean; action?: "install" | "play" | "update" | "uninstall"; title?: string; libraryRevision: number; lastDownload: { title: string; action: "install" | "update"; ok: boolean; message: string } | null }>;
+    cancelItchOperation: () => Promise<{ ok: boolean; message: string }>;
+    beginItchLogin: () => Promise<{ ok: boolean; message: string }>;
+    listItchAccounts: () => Promise<{ message: string; profiles: { id: number; name: string }[] }>;
+    forgetItchAccount: (id: number) => Promise<{ ok: boolean; message: string }>;
+    listInstalledItchLibrary: (preferred: number | null) => Promise<{ ok: boolean; message: string; profileId: number | null; profiles: { id: number; name: string }[]; games: { id: number; title: string; installed: boolean; cover?: string }[]; partial: boolean }>;
+    getOwnedItchDetails: (profileId: number, gameId: number) => Promise<{ ok: boolean; message: string; details?: { id: number; title: string; description: string; developer: string; cover?: string; url?: string; platforms: string[]; classification: string; creatorHandle?: string; screenshots?: string[]; tags?: string[]; genre?: string; publishedAt?: string; version?: string; banner?: string } }>;
+    listOwnedItchGames: (id: number, offset: number) => Promise<{ ok: boolean; message: string; games: { id: number; title: string; installed: boolean; cover?: string }[]; nextOffset: number | null; stale: boolean }>;
     browserOpen: (url: string) => Promise<void>;
     browserNavigate: (url: string) => Promise<void>;
     browserGoBack: () => Promise<void>;
@@ -194,8 +239,8 @@ declare global {
     browserReload: () => Promise<void>;
     browserClose: () => Promise<void>;
     browserSetBounds: (bounds: { x: number; y: number; width: number; height: number }) => Promise<void>;
-    browserGetState: () => Promise<{ url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error?: string }>;
-    onBrowserState: (callback: (state: { url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error?: string }) => void) => () => void;
+    browserGetState: () => Promise<{ url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error?: string; downloadArmed?: boolean; downloadActive?: boolean; downloadMessage?: string; downloadedZipReady?: boolean; downloadAutoInstallArmed?: boolean; downloadAutoInstallActive?: boolean; autoInstallZipId?: string; preparingItchZip?: boolean; itchDownloadJob?: Awaited<ReturnType<Electron["getItchBrowserDownloads"]>>[number] }>;
+    onBrowserState: (callback: (state: { url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error?: string; downloadArmed?: boolean; downloadActive?: boolean; downloadMessage?: string; downloadedZipReady?: boolean; downloadAutoInstallArmed?: boolean; downloadAutoInstallActive?: boolean; autoInstallZipId?: string; preparingItchZip?: boolean; itchDownloadJob?: Awaited<ReturnType<Electron["getItchBrowserDownloads"]>>[number] }) => void) => () => void;
     onCloudSaveAutomaticSyncModeChanged: (
       callback: (event: CloudSaveAutomaticSyncModeChangedEvent) => void
     ) => () => void;
@@ -1746,6 +1791,7 @@ declare global {
       needed?: number;
       available?: number;
       newExePath?: string;
+      warning?: string;
     }>;
 
     // Cancel for game transfers

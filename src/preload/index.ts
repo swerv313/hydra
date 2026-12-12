@@ -177,6 +177,51 @@ const invokeGameArtifactExport = async (
 };
 
 contextBridge.exposeInMainWorld("electron", {
+  chooseOriginalItchArchive:(objectId:string)=>ipcRenderer.invoke("itch:choose-original-archive",objectId),
+  getItchUpdateFixture:()=>ipcRenderer.invoke("itch:fixture-status"),
+  clearItchUpdateFixtureDownloads:()=>ipcRenderer.invoke("itch:fixture-clear-downloads"),
+  createItchUpdateFixture:()=>ipcRenderer.invoke("itch:fixture-create"),
+  publishItchUpdateFixture:(mode:"normal"|"corrupt")=>ipcRenderer.invoke("itch:fixture-publish",mode),
+  detectRenpySaves:(objectId:string)=>ipcRenderer.invoke("itch:renpy-detect-saves",objectId),
+  inspectRenpyProfile:(objectId:string,profileId:string,compareId?:string)=>ipcRenderer.invoke("itch:renpy-inspect-profile",objectId,profileId,compareId),
+  getRenpyProfileHistory:(objectId:string)=>ipcRenderer.invoke("itch:renpy-profile-history",objectId),
+  manageRenpyProfile:(objectId:string,profileId:string,action:"open"|"verify"|"export"|"trash")=>ipcRenderer.invoke("itch:renpy-manage-profile",objectId,profileId,action),
+  backupRenpyProfile:(objectId:string,location:"local"|"appdata"|"all")=>ipcRenderer.invoke("itch:renpy-backup-profile",objectId,location),
+  importRenpySave:(objectId:string)=>ipcRenderer.invoke("itch:renpy-import-save",objectId),
+  openRenpyProfiles:(objectId:string)=>ipcRenderer.invoke("itch:renpy-open-profiles",objectId),
+  scanRenpyToolkit:(objectId:string)=>ipcRenderer.invoke("itch:renpy-scan",objectId),
+  startItchGameUpdate:(objectId:string,limit:number)=>ipcRenderer.invoke("itch:start-game-update",objectId,limit),
+  checkItchGameUpdates:(objectId?:string)=>ipcRenderer.invoke("itch:check-game-updates",objectId),
+  setItchInstalledRelease:(objectId:string,filename:string,version:string,language:string)=>ipcRenderer.invoke("itch:set-installed-release",objectId,filename,version,language),
+  onItchGameUpdatesChanged:(callback:()=>void)=>{const listener=()=>callback();ipcRenderer.on("itch:game-updates-changed",listener);return ()=>ipcRenderer.removeListener("itch:game-updates-changed",listener);},
+  refreshInstalledItchScreenshots: (objectId: string) => ipcRenderer.invoke("itch:refresh-installed-screenshots", objectId),
+  hasManagedItchZip: (objectId: string) => ipcRenderer.invoke("itch:has-managed-zip", objectId),
+  uninstallItchZip: (objectId: string) => ipcRenderer.invoke("itch:uninstall-zip", objectId),
+  installDownloadedItchZip: (id?: string) => ipcRenderer.invoke("itch:install-downloaded-zip", id),
+  startBackgroundItchDownload: (listing: import("@types").ItchListingMetadata, platform: string, preferLatest: boolean, language = "original",limit = 3) => ipcRenderer.invoke("itch:start-background-download",listing,platform,preferLatest,language,limit),
+  setItchDownloadLimit: (value:number) => ipcRenderer.invoke("itch:download-limit",value),
+  pauseItchBrowserDownload: (id:string) => ipcRenderer.invoke("itch:pause-download",id),
+  resumeItchBrowserDownload: (id:string) => ipcRenderer.invoke("itch:resume-download",id),
+  getItchBrowserDownloads: () => ipcRenderer.invoke("itch:browser-downloads"),
+  dismissItchBrowserDownload: (id: string) => ipcRenderer.invoke("itch:dismiss-browser-download", id),
+  importItchZip: () => ipcRenderer.invoke("itch:import-zip"),
+  importItchListingZip: (listing: import("@types").ItchListingMetadata) => ipcRenderer.invoke("itch:import-listing-zip", listing),
+  enableItchBrowserDownload: (autoInstall = false, listing?: import("@types").ItchListingMetadata, scoped = false, direct = false, platform = "windows", preferLatest = false, language = "original") => ipcRenderer.invoke("itch:enable-browser-download", autoInstall,listing,scoped,direct,platform,preferLatest,language),
+  cancelItchBrowserDownload: (id?: string) => ipcRenderer.invoke("itch:cancel-browser-download", id),
+  rememberItchBrowserListing: () => ipcRenderer.invoke("itch:remember-browser-listing"),
+  lookupCatalogueOwnership: (profileId: number, title: string, url: string) => ipcRenderer.invoke("itch:catalogue-ownership", profileId, title, url),
+  getItchDiscovery: (feed: string) => ipcRenderer.invoke("itch:discovery", feed),
+  getItchConnectionState: () => ipcRenderer.invoke("itch:connection-state"),
+  checkItchButlerConnection: () => ipcRenderer.invoke("itch:check-butler"),
+  runItchOperation: (action: "install" | "play" | "update" | "uninstall", profileId: number, gameId: number) => ipcRenderer.invoke("itch:operation", action, profileId, gameId),
+  getItchOperationState: () => ipcRenderer.invoke("itch:operation-state"),
+  cancelItchOperation: () => ipcRenderer.invoke("itch:operation-cancel"),
+  beginItchLogin: () => ipcRenderer.invoke("itch:login"),
+  listItchAccounts: () => ipcRenderer.invoke("itch:accounts"),
+  forgetItchAccount: (id: number) => ipcRenderer.invoke("itch:forget", id),
+  listInstalledItchLibrary: (preferred: number | null) => ipcRenderer.invoke("itch:installed-library", preferred),
+  getOwnedItchDetails: (profileId: number, gameId: number) => ipcRenderer.invoke("itch:owned-details", profileId, gameId),
+  listOwnedItchGames: (id: number, offset: number) => ipcRenderer.invoke("itch:owned-library", id, offset),
   browserOpen: (url: string) => ipcRenderer.invoke("browser:open", url),
   browserNavigate: (url: string) => ipcRenderer.invoke("browser:navigate", url),
   browserGoBack: () => ipcRenderer.invoke("browser:back"),
@@ -189,6 +234,8 @@ contextBridge.exposeInMainWorld("electron", {
   onBrowserState: (callback: (state: {
     url: string; title: string; loading: boolean; canGoBack: boolean;
     canGoForward: boolean; error?: string;
+    downloadArmed?: boolean; downloadActive?: boolean; downloadMessage?: string; downloadedZipReady?: boolean;
+    downloadAutoInstallArmed?: boolean; downloadAutoInstallActive?: boolean; autoInstallZipId?: string; preparingItchZip?: boolean;
   }) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, state: Parameters<typeof callback>[0]) => callback(state);
     ipcRenderer.on("browser:state", listener);

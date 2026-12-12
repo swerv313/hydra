@@ -1,3 +1,4 @@
+import { ItchUpdateBadge } from "../itch-connection/itch-game-updates";
 import { LibraryGame } from "@types";
 import { getDisplayedPlayTimeInMilliseconds } from "@shared";
 import cn from "classnames";
@@ -264,6 +265,7 @@ export const LibraryGameCard = memo(function LibraryGameCard({
       >
         <div className="library-game-card__top-section">
           <div className="library-game-card__top-left">
+            <ItchUpdateBadge game={game}/>
             <GameVisibilityBadge
               isHiddenFromOthers={game.isHiddenFromOthers}
               isConcealed={game.isConcealed}

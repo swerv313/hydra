@@ -13,6 +13,7 @@
     "src/types/**/*",
     ".storybook/**/*"
   ],
+  "exclude": ["src/renderer/src/pages/itch-connection/discovery-metadata.test.ts", "src/renderer/src/pages/itch-connection/catalogue-install-state.test.ts"],
   "compilerOptions": {
     "composite": true,
     "jsx": "react-jsx",

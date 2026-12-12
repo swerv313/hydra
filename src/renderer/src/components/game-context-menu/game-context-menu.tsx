@@ -83,6 +83,24 @@ export function GameContextMenu({
   const preferenceGame = group ?? game;
   const { library, updateLibrary } = useLibrary();
   const [searchParams] = useSearchParams();
+  const [managedZip, setManagedZip] = useState(false);
+  const [uninstallingZip, setUninstallingZip] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setManagedZip(false);
+    if (visible && game.shop === "custom" && game.executablePath) void window.electron.hasManagedItchZip(game.objectId).then(value=>{if(active)setManagedZip(value);}).catch(()=>{});
+    return ()=>{active=false;};
+  },[visible,game.shop,game.objectId,game.executablePath]);
+  async function uninstallZip() {
+    if (uninstallingZip) return;
+    setUninstallingZip(true);
+    try {
+      const result = await window.electron.uninstallItchZip(game.objectId);
+      if (result.ok) { showSuccessToast(result.message); await updateLibrary(); onClose(); }
+      else if (result.message !== "Uninstall cancelled.") showErrorToast(result.message);
+    } catch { showErrorToast("Could not uninstall itch.io game."); }
+    finally { setUninstallingZip(false); }
+  }
   const [showConfirmRemoveLibrary, setShowConfirmRemoveLibrary] =
     useState(false);
   const [showConfirmRemoveFiles, setShowConfirmRemoveFiles] = useState(false);
@@ -534,6 +552,7 @@ export function GameContextMenu({
           danger: true,
           closeOnClick: false,
         },
+        ...(managedZip ? [{id:"uninstall-itch-zip",label:"Uninstall itch.io game",icon:<TrashIcon size={16}/>,onClick:()=>void uninstallZip(),disabled:isGameRunning || uninstallingZip || isDeleting,danger:true,closeOnClick:false}] : []),
         ...(showRemoveFiles
           ? [
               {

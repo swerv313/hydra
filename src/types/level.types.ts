@@ -48,8 +48,43 @@ export interface LibraryCatalogueMetadata {
   availableShops?: GameShop[];
 }
 
+/** Public catalogue snapshot for locally installed itch.io ZIP games. */
+export interface ItchListingMetadata {
+  url: string;
+  title: string;
+  creator: string;
+  description: string;
+  genre: string;
+  tags: string[];
+  platforms: string[];
+  cover?: string;
+  screenshots: string[];
+}
+
+/** Local archive release identity, not a claim that a newer file is installed. */
+export interface ItchInstalledRelease {
+  archiveName: string;
+  version: string;
+  family: string;
+  language: string;
+  source: "archive" | "confirmed" | "recovered";
+}
+export interface ItchGameUpdate {
+  status: "available" | "current" | "unknown" | "unavailable";
+  checkedAt: number;
+  latestVersion?: string;
+  message: string;
+  notes?: { title: string; url: string };
+}
 export interface Game extends LibraryCatalogueMetadata {
   title: string;
+  itchListing?: ItchListingMetadata;
+  itchInstalledRelease?: ItchInstalledRelease;
+  itchGameUpdate?: ItchGameUpdate;
+  /** Only created by the isolated Windows test package. */
+  itchUpdateFixture?: {originalId:string;latest:number;mode:"normal"|"corrupt"};
+  /** A failed/interrupted cleanup is never treated as a completed disk cleanup. */
+  itchUpdateCleanup?: {oldExecutable:string;oldToken:string;newExecutable:string};
   iconUrl: string | null;
   libraryHeroImageUrl: string | null;
   logoImageUrl: string | null;

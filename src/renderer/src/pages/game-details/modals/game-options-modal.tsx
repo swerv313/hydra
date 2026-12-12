@@ -553,6 +553,7 @@ export function GameOptionsModal({
       default:
         return {
           title: t("transfer_failed"),
+          message: result.error,
         };
     }
   };
@@ -570,8 +571,9 @@ export function GameOptionsModal({
     }
     showSuccessToast(
       t("transfer_complete"),
-      t("transfer_complete_description", { game: game.title })
+      result.warning ?? t("transfer_complete_description", { game: game.title })
     );
+    await Promise.allSettled([updateGame(), updateLibrary()]);
   };
 
   const handleChangeExecutableLocation = async () => {

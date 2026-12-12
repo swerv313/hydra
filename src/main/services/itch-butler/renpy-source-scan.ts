@@ -1,0 +1,234 @@
+import { saveDirectoryEvidence } from "./renpy-save-profile.ts";
+import { compiledExpressions, readRpaIndex, readRpaScript, MAX_PACKED_SCRIPT } from "./renpy-packed-data.ts";
+import { lstat, realpath, readdir, open } from "node:fs/promises";
+import path from "node:path";
+
+export type CheatCandidate={code:string;file:string;line:number;purpose:"cheat"|"gallery";reason:string;effect?:string;entry?:string};
+export type GalleryReference={file:string;line:number;kind:"gallery"|"replay"|"unlock";mechanism?:"persistent"|"seen"|"condition"|"menu";summary?:string};
+export type GalleryFieldEvidence={name:string;file:string;line:number};
+export type RenpySourceReport={sources:number;compiled:number;archives:number;archivesRead:number;compiledRead:number;partial:boolean;resultsLimited:boolean;saveDirectory:{values:string[];uncertain:boolean};galleryFields:GalleryFieldEvidence[];cheats:CheatCandidate[];gallery:GalleryReference[]};
+const MAX_SOURCE=2*1024*1024,MAX_TOTAL=32*1024*1024,MAX_FILES=1000,MAX_ENTRIES=20000,MAX_RESULTS=100;
+const same=(a:string,b:string)=>path.relative(a,b)==="";
+const codePattern=/^(?:[A-Za-z0-9][A-Za-z0-9 _!?.@#$%+-]{1,79})$/;
+const identifier="[A-Za-z_][A-Za-z0-9_.]*";
+// Do not decode Python escape sequences, execute scripts or unpickle compiled data.
+const comparisons=new RegExp("\\b("+identifier+")\\s*==\\s*([\"'])([^\"'\\\\\\r\\n]{2,80})\\2|([\"'])([^\"'\\\\\\r\\n]{2,80})\\4\\s*==\\s*("+identifier+")","g");
+const explicitCheat=/(?:cheat_?code|cheat_?input|cheat_?password|cheat_?answer|cheat_?key|gallery_?(?:unlock_?)?code|unlock_?gallery_?code)/i;
+const genericInput=/^(?:code|entered_?code|input_?code|user_?code|secret_?code|answer|entered_?text|user_?input)$/i;
+const galleryUnlock=/(?:unlock[_ ]?(?:all[_ ]?)?galler(?:y|ies)|galler(?:y|ies)[_ ]?unlock|galler(?:y|ies)[_ ]?code)/i;
+const codeContext=/(?:cheat[_ ]?code|cheat[_ ]?menu|enter[_ ]?(?:a[_ ]?)?cheat|unlock[_ ]?(?:all[_ ]?)?gallery|gallery[_ ]?code)/i;
+function withoutComment(line:string){
+  let quote="",escape=false;
+  for(let i=0;i<line.length;i++){
+    const ch=line[i];
+    if(escape){escape=false;continue;}
+    if(quote){if(ch==="\\")escape=true;else if(ch===quote)quote="";continue;}
+    if(ch==="#" )return line.slice(0,i);
+    if(ch==="\""||ch==="'")quote=ch;
+  }
+  return line;
+}
+const accessControl=/(?:patreon|subscriber|subscription|purchase|payment|premium|licen[cs]e|authenticat|authorization|api[_ ]?key|token|password|supporter|donat|entitlement|dlc|paywall|patron|paid[_ ]?content)/i;
+const indent=(s:string)=>s.match(/^[ \t]*/)?.[0].replace(/\t/g,"    ").length??0;
+function branchBody(lines:string[],index:number){
+  const level=indent(lines[index]),body:string[]=[];
+  for(let i=index+1;i<Math.min(lines.length,index+41);i++){
+    if(!lines[i].trim())continue;
+    if(indent(lines[i])<=level)break;
+    body.push(lines[i]);
+  }
+  return body.join("\n");
+}
+function menuContext(lines:string[],index:number){
+  const level=indent(lines[index]);
+  for(let i=index-1;i>=Math.max(0,index-250);i--){
+    if(indent(lines[i])>=level)continue;
+    const m=/^\s*(?:label|screen|def)\s+([A-Za-z_]\w*)\b/.exec(lines[i]);
+    if(m)return {name:m[1],text:lines.slice(i,Math.min(index+1,i+251)).join("\n")};
+  }
+  return undefined;
+}
+function effectOf(body:string){
+  if(!body)return undefined;
+  const effects=new Set<string>();
+  for(const m of body.matchAll(/(?:^|\n)\s*(?:\$\s*)?((?:persistent\.|store\.)?[A-Za-z_]\w*)\s*(\+=|=(?!=))\s*(True|False|-?\d{1,12})(?:\s*(?:#.*)?$)/gm)){
+    const [,name,op,value]=m;
+    if(accessControl.test(name))continue;
+    if(/^(?:persistent\.)?\w*(?:gallery|replay)\w*$/i.test(name)&&value==="True"&&op==="=")effects.add("Enables a gallery/replay flag");
+    else if(/(?:money|cash|coins|gold|currency|credits)/i.test(name)&&/^\d+$/.test(value))effects.add(op==="+="?"Adds "+value+" to an in-game currency variable":"Sets an in-game currency variable to "+value);
+    else if(/(?:relationship|affection|love|friendship|points|stats?|energy|health|stamina)/i.test(name)&&/^\d+$/.test(value))effects.add(op==="+="?"Increases a game statistic by "+value:"Sets a game statistic to "+value);
+    else if(/(?:cheat|debug)_?(?:enabled|mode|active|on)/i.test(name)&&value==="True"&&op==="=")effects.add("Enables a cheat/debug mode flag");
+  }
+  return [...effects].slice(0,3).join("; ")||undefined;
+}
+function galleryFinding(line:string,context:string,file:string,lineNumber:number):GalleryReference|undefined{
+  const kind=galleryUnlock.test(line)?"unlock":/\bReplay\s*\(|\brenpy\.replay\s*\(/i.test(line)?"replay":/\bGallery\s*\(|\b(?:screen|label)\s+\w*gallery\w*\b|\bpersistent\.\w*gallery\w*/i.test(line)?"gallery":undefined;
+  if(accessControl.test(line+" "+context+" "+file))return undefined;
+  const galleryContext=!!kind||/(?:gallery|replay)/i.test(file+" "+context);
+  if(!galleryContext)return undefined;
+  if(/\b(?:renpy\.)?(?:seen_image|seen_label|seen_audio)\s*\(|\.\s*unlock(?:_image)?\s*\(/i.test(line))return {file,line:lineNumber,kind:kind??"gallery",mechanism:"seen",summary:"May depend on previously seen content or standard gallery unlock calls"};
+  if(/\bpersistent\.[A-Za-z_]\w*/.test(line)&&/\b(?:if|condition|unlocked|gallery|replay)\b|gallery_|_gallery/i.test(line))return {file,line:lineNumber,kind:kind??"gallery",mechanism:"persistent",summary:"Persistent game data appears involved in gallery progression"};
+  if(/\b(?:condition|unlocked)\s*\(|\b(?:if|elif)\s+.*(?:unlock|gallery|replay)/i.test(line))return {file,line:lineNumber,kind:kind??"gallery",mechanism:"condition",summary:"Custom gallery condition detected; requires game-specific verification"};
+  if(kind)return {file,line:lineNumber,kind,mechanism:"menu",summary:kind==="unlock"?"Possible built-in unlock feature":kind==="replay"?"Replay feature reference":"Gallery feature reference"};
+  return undefined;
+}
+export function scanRenpyText(source:string,file:string){
+  const cheats:CheatCandidate[]=[],gallery:GalleryReference[]=[];
+  const galleryFields:GalleryFieldEvidence[]=[];
+  const fieldNames=new Set<string>();
+  const excludedFile=accessControl.test(file+" "+source);
+  let resultsLimited=false;
+  const lines=source.split(/\r?\n/).map(withoutComment);
+  for(let index=0;index<lines.length;index++){
+    const line=lines[index];
+    if(!line.trim())continue;
+    const context=lines.slice(Math.max(0,index-6),Math.min(lines.length,index+5)).join("\n");
+    const galleryContext=galleryUnlock.test(file+" "+context);
+    for(const m of line.matchAll(comparisons)){
+      const menu=menuContext(lines,index);
+      const body=branchBody(lines,index);
+      const cheatContext=codeContext.test(file+" "+context+" "+(menu?.name??""));
+      const variable=m[1]??m[6],code=m[3]??m[5];
+      if(!codePattern.test(code)||/^(?:true|false|none|null|password|cheatcode|yourcode)$/i.test(code))continue;
+      const explicit=explicitCheat.test(variable);
+      if(!explicit&&!(genericInput.test(variable)&&cheatContext))continue;
+      if(accessControl.test(variable+" "+file+" "+context+" "+body+" "+(menu?.text??"")))continue;
+      if(cheats.length>=MAX_RESULTS){resultsLimited=true;break;}
+      const effect=effectOf(body);
+      cheats.push({code,file,line:index+1,purpose:galleryContext||effect?.includes("gallery/replay")?"gallery":"cheat",reason:explicit?"Explicit cheat/gallery code comparison":"Code comparison in a cheat/gallery context",effect,entry:menu&&codeContext.test(menu.name)?menu.name:undefined});
+    }
+    const ref=galleryFinding(line,context,file,index+1);
+    // Read-only evidence, not a decision about which values to change.
+    // Inspect custom field names in explicitly gallery-related conditions.
+    if(!excludedFile&&/\bpersistent\./.test(line)&&!accessControl.test(context)){
+      const scope=menuContext(lines,index);
+      const galleryScope=/(?:gallery|replay)/i.test(file+" "+(scope?.name??"")+" "+context);
+      const condition=/\b(?:if|elif|condition|unlocked|locked|sensitive|Replay)\b/i.test(line);
+      if(galleryScope&&condition){
+        for(const match of line.matchAll(/\bpersistent\.([A-Za-z_][A-Za-z0-9_]{0,79})\b/g)){
+          const name=match[1];
+          if(accessControl.test(name)||fieldNames.has(name)||name.startsWith("__"))continue;
+          if(galleryFields.length>=100){resultsLimited=true;break;}
+          fieldNames.add(name);galleryFields.push({name,file,line:index+1});
+        }
+      }
+    }
+    if(ref){
+      if(gallery.length<MAX_RESULTS)gallery.push(ref);
+      else resultsLimited=true;
+    }
+  }
+  return {cheats,gallery,galleryFields,resultsLimited};
+}
+async function readBounded(file:string,size:number,limit=MAX_SOURCE){
+  const handle=await open(file,"r");
+  try{
+    const info=await handle.stat();
+    if(!info.isFile()||info.size!==size||size>limit)return undefined;
+    const buffer=Buffer.alloc(size);
+    let offset=0;
+    while(offset<size){const result=await handle.read(buffer,offset,size-offset,offset);if(!result.bytesRead)return undefined;offset+=result.bytesRead;}
+    const after=await handle.stat();
+    if(after.size!==size||after.mtimeMs!==info.mtimeMs)return undefined;
+    return buffer;
+  }finally{await handle.close();}
+}
+export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
+  const info=await lstat(root);
+  if(!info.isDirectory()||info.isSymbolicLink())throw Error("Unsafe game source folder.");
+  const canonical=await realpath(root);
+  const report:RenpySourceReport={sources:0,compiled:0,archives:0,archivesRead:0,compiledRead:0,partial:false,resultsLimited:false,saveDirectory:{values:[],uncertain:false},galleryFields:[],cheats:[],gallery:[]};
+  let visited=0,total=0,packedTotal=0;
+  const pending=[canonical],seen=new Set<string>();
+  function add(findings:ReturnType<typeof scanRenpyText>,compiled=false){
+    if(findings.resultsLimited)report.resultsLimited=true;
+    if(!compiled)for(const field of findings.galleryFields){
+      if(report.galleryFields.some(x=>x.name===field.name))continue;
+      if(report.galleryFields.length>=100){report.resultsLimited=true;break;}
+      report.galleryFields.push(field);
+    }
+    for(const hit of findings.cheats){
+      const key=hit.code+"|"+hit.purpose;
+      if(seen.has(key)){
+        const i=report.cheats.findIndex(x=>x.code===hit.code&&x.purpose===hit.purpose);
+        if(i>=0&&!compiled&&(!report.cheats[i].line||(!report.cheats[i].effect&&hit.effect)))report.cheats[i]=hit;
+        continue;
+      }
+      if(report.cheats.length>=MAX_RESULTS){report.resultsLimited=true;break;}
+      seen.add(key);report.cheats.push(compiled?{...hit,line:0,reason:hit.reason+" (compiled expression; not decompiled)"}:hit);
+    }
+    for(const ref of findings.gallery){
+      if(report.gallery.length>=MAX_RESULTS){report.resultsLimited=true;break;}
+      report.gallery.push(compiled?{...ref,line:0}:ref);
+    }
+  }
+  function inspect(data:Buffer,file:string){
+    if(/\.rpyc$/i.test(file)){
+      const expressions=compiledExpressions(data);
+      for(const expression of expressions)add(scanRenpyText(expression,file),true);
+      report.compiledRead++;
+      return;
+    }
+    if(data.includes(0))throw Error("Binary source");
+    const source=data.toString("utf8");
+    const evidence=saveDirectoryEvidence(source);
+    for(const name of evidence.values){
+      if(!report.saveDirectory.values.includes(name)){
+        if(report.saveDirectory.values.length<20)report.saveDirectory.values.push(name);
+        else report.saveDirectory.uncertain=true;
+      }
+    }
+    if(evidence.uncertain)report.saveDirectory.uncertain=true;
+    add(scanRenpyText(source,file));report.sources++;
+  }
+  async function archive(file:string,relative:string){
+    if(report.archives>32){report.partial=true;return;}
+    const handle=await open(file,"r");
+    try{
+      const entries=await readRpaIndex(handle);
+      report.archivesRead++;
+      for(const entry of entries){
+        if(/\.rpyc$/i.test(entry.name))report.compiled++;
+        if(entry.bytes>MAX_PACKED_SCRIPT||packedTotal+entry.bytes>MAX_TOTAL||report.sources+report.compiledRead>=MAX_FILES){report.partial=true;continue;}
+        try{
+          const data=await readRpaScript(handle,entry);
+          packedTotal+=data.length;
+          inspect(data,relative+" :: "+entry.name);
+        }catch{report.partial=true;}
+      }
+    }finally{await handle.close();}
+  }
+  while(pending.length){
+    const dir=pending.pop()!;
+    if(!same(await realpath(dir),dir)){report.partial=true;continue;}
+    for(const entry of await readdir(dir,{withFileTypes:true})){
+      if(++visited>MAX_ENTRIES){report.partial=true;return report;}
+      const file=path.join(dir,entry.name),rel=path.relative(canonical,file);
+      try{
+        const stat=await lstat(file);
+        if(stat.isSymbolicLink()){report.partial=true;continue;}
+        if(stat.isDirectory()){
+          if(!/^(?:saves?|cache|screenshots|tl|translations?)$/i.test(entry.name))pending.push(file);
+          continue;
+        }
+        if(!stat.isFile())continue;
+        if(/\.rpa$/i.test(entry.name)){
+          report.archives++;
+          if(!same(await realpath(file),file)){report.partial=true;continue;}
+          await archive(file,rel);continue;
+        }
+        const compiled=/\.rpyc$/i.test(entry.name);
+        if(compiled)report.compiled++;
+        if(!compiled&&!/\.rpy$/i.test(entry.name))continue;
+        const limit=compiled?MAX_PACKED_SCRIPT:MAX_SOURCE;
+        if(stat.size>limit||total+stat.size>MAX_TOTAL||report.sources+report.compiledRead>=MAX_FILES){report.partial=true;continue;}
+        if(!same(await realpath(file),file)){report.partial=true;continue;}
+        const data=await readBounded(file,stat.size,limit);
+        if(data===undefined){report.partial=true;continue;}
+        total+=stat.size;
+        inspect(data,rel);
+      }catch{report.partial=true;}
+    }
+  }
+  return report;
+}

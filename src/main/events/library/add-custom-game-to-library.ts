@@ -1,15 +1,16 @@
 import { registerEvent } from "../register-event";
 import { gamesSublevel, gamesShopAssetsSublevel, levelKeys } from "@main/level";
 import { randomUUID } from "node:crypto";
-import type { GameShop } from "@types";
+import type { GameShop, ItchListingMetadata, ItchInstalledRelease } from "@types";
 
-const addCustomGameToLibrary = async (
-  _event: Electron.IpcMainInvokeEvent,
+export const addCustomGameToLibrary = async (
   title: string,
   executablePath: string,
   iconUrl?: string,
   logoImageUrl?: string,
-  libraryHeroImageUrl?: string
+  libraryHeroImageUrl?: string,
+  itchListing?: ItchListingMetadata,
+  itchInstalledRelease?: ItchInstalledRelease
 ) => {
   const objectId = randomUUID();
   const shop: GameShop = "custom";
@@ -43,6 +44,8 @@ const addCustomGameToLibrary = async (
 
   const game = {
     title,
+    ...(itchListing ? {itchListing} : {}),
+    ...(itchListing && itchInstalledRelease ? {itchInstalledRelease} : {}),
     iconUrl: iconUrl || null,
     logoImageUrl: logoImageUrl || null,
     libraryHeroImageUrl: libraryHeroImageUrl || null,
@@ -66,4 +69,4 @@ const addCustomGameToLibrary = async (
   return game;
 };
 
-registerEvent("addCustomGameToLibrary", addCustomGameToLibrary);
+registerEvent("addCustomGameToLibrary", (_event, title: string, executablePath: string, iconUrl?: string, logoImageUrl?: string, libraryHeroImageUrl?: string) => addCustomGameToLibrary(title, executablePath, iconUrl, logoImageUrl, libraryHeroImageUrl));

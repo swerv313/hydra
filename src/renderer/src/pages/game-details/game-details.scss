@@ -21,6 +21,43 @@
     z-index: 1;
   }
 
+  &__itch-metadata, &__itch-description {
+    @include globals.page-column;
+    display:flex;
+    flex-direction:column;
+    gap:12px;
+    min-width:0;
+    overflow-wrap:anywhere;
+  }
+  &__itch-heading {
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    flex-wrap:wrap;
+    gap:12px;
+  }
+  &__itch-label {
+    font-size:12px;
+    color:#c4a4ff;
+  }
+  &__itch-tags {
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px;
+    span {
+      background:rgba(255,255,255,.07);
+      border:1px solid globals.$border-color;
+      border-radius:5px;
+      padding:5px 9px;
+      font-size:12px;
+    }
+  }
+  &__itch-description {
+    user-select:text;
+    line-height:22px;
+    white-space:pre-wrap;
+  }
+
   // Description Section Styles
   &__description-container {
     display: flex;

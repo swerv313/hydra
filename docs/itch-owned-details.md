@@ -1,0 +1,3 @@
+# Owned library metadata
+
+The official Butler GameRecord cover is displayed only for HTTPS img.itch.zone URLs, with a fallback. Clicking Details verifies the selected profile and ownership before calling Fetch.Game, and returns an allowlisted title, developer, short description, declared platforms and official itch.io link. No credential fields are returned. The general marketplace is still browsed through its official website and existing isolated browser; a separate indexed marketplace is not implemented. No game downloads or installation changes. The platform and genre discovery controls are those provided by the official site. Live Windows testing is required.

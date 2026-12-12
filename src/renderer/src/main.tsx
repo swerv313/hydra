@@ -31,6 +31,7 @@ import { levelDBService } from "./services/leveldb.service";
 import Catalogue from "./pages/catalogue/catalogue";
 import ExternalGames from "./pages/external-games/external-games";
 import { EmbeddedBrowser } from "./pages/embedded-browser/embedded-browser";
+import { ItchConnection } from "./pages/itch-connection/itch-connection";
 import Home from "./pages/home/home";
 import Downloads from "./pages/downloads/downloads";
 import GameDetails from "./pages/game-details/game-details";
@@ -145,6 +146,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
                   <Route path="/catalogue" element={<Catalogue />} />
                   <Route path="/external-games" element={<ExternalGames />} />
                   <Route path="/browser" element={<EmbeddedBrowser />} />
+                  <Route path="/itch-connection" element={<ItchConnection />} />
+                  <Route path="/itch-catalogue" element={<ItchConnection />} />
                   <Route path="/library" element={<Library />} />
                   <Route path="/downloads" element={<Downloads />} />
                   <Route

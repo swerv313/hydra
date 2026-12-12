@@ -13,15 +13,21 @@
     padding: 10px 12px;
     background: #202020;
     flex: 0 0 auto;
-    button {
-      border: 1px solid #454545;
-      border-radius: 5px;
-      padding: 7px 12px;
-      background: #303030;
-      color: #f4f4f4;
-      cursor: pointer;
-      &:disabled { opacity: 0.35; cursor: not-allowed; }
-    }
+  }
+  &__download-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 12px;
+    background: #202020;
+    flex: 0 0 auto;
+  }
+  &__status {
+    color: inherit;
+    background: #252525;
+    padding: 8px 12px;
+    flex: 0 0 auto;
   }
   &__address-form {
     display: flex;

@@ -127,7 +127,7 @@ function SaveCopies({objectId}:{objectId:string}){
         <p>Format: {analysis.inspection.format==="zlib-pickle"?"Ren’Py compressed pickle (recognised tokens)":analysis.inspection.format==="raw-pickle"?"Raw binary pickle (recognised tokens)":"Unrecognised or unsupported"}</p>
         <p>Container: {analysis.inspection.container} · Stage: {analysis.inspection.stage} · Protocol: {analysis.inspection.protocol??"No explicit marker"} · Decoded bytes: {analysis.inspection.decodedBytes.toLocaleString()}</p>
         <p>{analysis.inspection.diagnostic}</p>
-        {!analysis.fields?.length&&<small>No eligible gallery field references found in readable source. This is separate from file format recognition.</small>
+        {!analysis.fields?.length&&<small>No eligible gallery field references found in readable source. This is separate from file format recognition.</small>}
         {analysis.inspection.trailingData&&<p>Additional data detected after the compressed stream. It may contain a save-token signature. Hydra will not alter or bypass it.</p>}
         <p>{analysis.inspection.matchedFields.length} of {analysis.inspection.fieldCount} candidate field name(s) found as string tokens. This is not an unlocked scene count or proof of stored values.</p>
         {analysis.comparison&&<div>

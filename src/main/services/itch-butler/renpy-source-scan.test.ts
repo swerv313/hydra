@@ -105,3 +105,8 @@ test("reports gallery field name evidence without treating it as a writable valu
   const restricted=scanRenpyText('screen gallery():\n    if persistent.gallery_progress:\n        text "Gallery"\n    if premium:\n        pass',"gallery.rpy");
   assert.equal(restricted.galleryFields.length,0);
 });
+
+test("reports custom gallery condition field names without inferring values",()=>{
+  const r=scanRenpyText('screen gallery():\n    if persistent.chapters_done:\n        text "Example"\n    if persistent._seen_images:\n        pass',"gallery.rpy");
+  assert.deepEqual(r.galleryFields.map(x=>x.name),["chapters_done","_seen_images"]);
+});

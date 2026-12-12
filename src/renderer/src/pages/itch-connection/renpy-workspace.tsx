@@ -124,12 +124,16 @@ function SaveCopies({objectId}:{objectId:string}){
       {analysis&&<p role="status">{analysis.message}</p>}
       {analysis?.inspection&&<div className="itch-connection__panel">
         <strong>Persistent analysis · {analysis.profileId}</strong>
-        <p>Format: {analysis.inspection.format==="zlib-pickle"?"Ren’Py compressed pickle (recognised tokens)":"Unrecognised or unsupported"}</p>
+        <p>Format: {analysis.inspection.format==="zlib-pickle"?"Ren’Py compressed pickle (recognised tokens)":analysis.inspection.format==="raw-pickle"?"Raw binary pickle (recognised tokens)":"Unrecognised or unsupported"}</p>
+        <p>Container: {analysis.inspection.container} · Stage: {analysis.inspection.stage} · Protocol: {analysis.inspection.protocol??"No explicit marker"} · Decoded bytes: {analysis.inspection.decodedBytes.toLocaleString()}</p>
+        <p>{analysis.inspection.diagnostic}</p>
+        {!analysis.fields?.length&&<small>No eligible gallery field references found in readable source. This is separate from file format recognition.</small>
         {analysis.inspection.trailingData&&<p>Additional data detected after the compressed stream. It may contain a save-token signature. Hydra will not alter or bypass it.</p>}
         <p>{analysis.inspection.matchedFields.length} of {analysis.inspection.fieldCount} candidate field name(s) found as string tokens. This is not an unlocked scene count or proof of stored values.</p>
         {analysis.comparison&&<div>
           <strong>Comparison · {analysis.comparison.id}</strong>
           <p>{analysis.comparison.identical?"Persistent files are byte-for-byte identical.":"Persistent files differ. The reason and active game state are not established."}</p>
+          <p>Comparison stage: {analysis.comparison.other.stage} · {analysis.comparison.other.diagnostic}</p>
           <p>{analysis.comparison.other.matchedFields.length} of {analysis.comparison.other.fieldCount} candidate field name(s) found in the comparison copy.</p>
         </div>}
         {!!analysis.fields?.length&&<details><summary>Gallery field evidence</summary>

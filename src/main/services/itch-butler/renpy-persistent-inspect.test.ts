@@ -26,3 +26,29 @@ test("unrecognised or malformed data yields no claimed matches",()=>{
   assert.equal(inspectPersistent(Buffer.from("not a pickle"),["gallery_progress"]).format,"unrecognised");
   assert.equal(inspectPersistent(deflateSync(Buffer.from([0xff])),["gallery_progress"]).format,"unrecognised");
 });
+
+const fixtures=[
+"eJwVjk2qwzAMBvffSbwq/ouTXKBQ6OotvDWpI4LBTUTs19LbVwUtRgINo1bWiNtSK52fxOexndQa2OCmNVqsy7lRKnsHW9yd13ayLoTZ6tlNPjgZN/qgR+/MGCZrjB/CXR5fpZVOK9ghp/T4L7WXPSU0EpWHUpUHxP4+wAFLPHYCj1g6T/jjWQTP0rJ0aKic8rFSbqD9B3I0UPHx6fQLtZBIcRthh87Gi8AMuLqLoOwB7fIFu+5CrQ==",
+"eJwdTrtuwjAUDeXVuC++gK6ekBMbJ2xsFRILTF6QBeYqspQm3PjSioGRf+o/9SfqIp3h6Lx0rphwM0mSpNrXNXQXe+raqoMQsLcSgpk0WvW+q8D6hvBhLZXIy1xqvcjFQpZKywhZKC0KJbNCl3mWqbleMzOOzS8fPMER+87aw9nX5BtrWQBiOOA7HHLTjyn6bnF0Z20DOAbCxy2mZhCFTx8cMu6sa4/gAoPmnzB84mYY7cOFIOCzGd1fxvUMXwhft/j2sUynP5vf2zvh5Dz7A6AHPk4=",
+"eJxdTjsOwjAUSz9QGv4XgLUTEjdgY4YpC4poeKoilRY3KagDEgtIcCLuxCUIHfFgWbZl+eZfwRIxYYxl+zynqpGnqswqMgbeU8TOz/dVRlIXFv5ryv7gicjxWRtt6YBASZnWOre6kJIbshzhDp1EBK5kLyW6rSoLQkR39LaIReiMozYKXElVHkgZTsVPcPRFx4VpY8lgILrtFze9xPCB0Rbj9SqevTef+/yBSb34AvdXNmc=",
+"eJxrYK4tZNCIEGBgYEhPzMlJLaqMLyjKTy9KLS4uZOyM4ASK5yQWpafGZ+aVFDJ1CTKgAcYIdiBZllmcWZKaUsicnFSamVOSmVfMVZxawlXIElvIqhHBDFRRUp5fyAZm5eelFrKnthZyBBVyRrAABXIzi5MLuZxZkypLUosLud0dOOV2BL5ulW8r5CnVAwDf2SoY",
+"eJxrYJmawwABtVM0egTSE3NyUosq4wuK8tOLUouLp3T2cOYkFqWnxmfmlUzpEmRAA4w97GWZxZklqSlT+oH6mUvK86f0MOfnpU6Z0MOSm1mcPMWZNamyJLV4irsDp9yOwNet8m1TSvUAYMsmaA==",
+"eJxrYJ2awwABtVM0egTSE3NyUosq4wuK8tOLUouLp3T2cOYkFqWnxmfmlUzpEmRAA4w97GWZxZklqSlT+oH6mUvK86f0MOfnpU6Z0MOSm1mcPMWZNamyJLV4irsDp9yOwNet8m1TSvUAYUEmaQ=="
+];
+test("reads real CPython protocol 0–5 fixture tokens with large integers, sets and bytes",()=>{
+  for(const [i,fixture] of fixtures.entries()){
+    const report=inspectPersistent(Buffer.from(fixture,"base64"),["gallery_progress"]);
+    assert.equal(report.stage,"complete","protocol "+i+": "+report.diagnostic);
+    assert.deepEqual(report.matchedFields,["gallery_progress"]);
+    assert.equal(report.protocol,i<2?null:i);
+  }
+});
+test("distinguishes unknown headers, broken compression and broken pickle",()=>{
+  assert.equal(inspectPersistent(Buffer.from("unknown"),[]).stage,"header");
+  assert.equal(inspectPersistent(Buffer.from([0x78,0x9c,0xff]),[]).stage,"compression");
+  const bad=inspectPersistent(Buffer.concat([deflateSync(Buffer.from([0xff])),Buffer.from("tail")]),[]);
+  assert.equal(bad.stage,"pickle");
+  assert.equal(bad.trailingData,true);
+  assert.match(bad.diagnostic,/0xff/);
+  assert.equal(inspectPersistent(raw,[]).format,"raw-pickle");
+});

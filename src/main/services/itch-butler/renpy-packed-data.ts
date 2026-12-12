@@ -5,13 +5,13 @@ const MiB=1024*1024;
 export const MAX_PACKED_SCRIPT=4*MiB;
 const MAX_PICKLE=16*MiB,MAX_OPS=500000;
 type Token={op:number;value?:string|number|Buffer};
-export function* tokens(data:Buffer):Generator<Token>{
+export function* tokens(data:Buffer,options:{opaqueIntegers?:boolean}={}):Generator<Token>{
   let pos=0,count=0;
   const take=(n:number)=>{if(!Number.isSafeInteger(n)||n<0||n>data.length-pos)throw Error("Truncated pickle");const b=data.subarray(pos,pos+n);pos+=n;return b;};
   const u8=()=>take(1)[0],u32=()=>take(4).readUInt32LE(),u64=()=>{const n=take(8).readBigUInt64LE();if(n>BigInt(Number.MAX_SAFE_INTEGER))throw Error("Oversized pickle value");return Number(n);};
   const line=()=>{const end=data.indexOf(10,pos);if(end<0)throw Error("Truncated pickle line");return take(end-pos+1).subarray(0,-1).toString("utf8");};
   const text=(n:number)=>take(n).toString("utf8");
-  const long=(n:number)=>{if(n>8)throw Error("Oversized integer");const b=take(n);let v=0n;for(let i=n-1;i>=0;i--)v=(v<<8n)|BigInt(b[i]);if(n&&b[n-1]&128)v-=1n<<BigInt(8*n);if(v>BigInt(Number.MAX_SAFE_INTEGER)||v<BigInt(Number.MIN_SAFE_INTEGER))throw Error("Oversized integer");return Number(v);};
+  const long=(n:number)=>{if(n>8){if(options.opaqueIntegers){take(n);return undefined;}throw Error("Oversized integer");}const b=take(n);let v=0n;for(let i=n-1;i>=0;i--)v=(v<<8n)|BigInt(b[i]);if(n&&b[n-1]&128)v-=1n<<BigInt(8*n);if(v>BigInt(Number.MAX_SAFE_INTEGER)||v<BigInt(Number.MIN_SAFE_INTEGER)){if(options.opaqueIntegers)return undefined;throw Error("Oversized integer");}return Number(v);};
   while(pos<data.length){
     if(++count>MAX_OPS)throw Error("Pickle operation limit");
     const op=u8();let value:Token["value"];
@@ -36,7 +36,7 @@ export function* tokens(data:Buffer):Generator<Token>{
       case 0x82:take(1);break;
       case 0x83:take(2);break;
       case 0x84:take(4);break;
-      default:if(![0x28,0x29,0x2e,0x30,0x31,0x32,0x4e,0x51,0x52,0x61,0x62,0x64,0x65,0x6c,0x6f,0x73,0x74,0x75,0x5d,0x7d,0x81,0x85,0x86,0x87,0x88,0x89,0x8f,0x90,0x91,0x92,0x93,0x94,0x97,0x98].includes(op))throw Error("Unknown pickle opcode");
+      default:if(![0x28,0x29,0x2e,0x30,0x31,0x32,0x4e,0x51,0x52,0x61,0x62,0x64,0x65,0x6c,0x6f,0x73,0x74,0x75,0x5d,0x7d,0x81,0x85,0x86,0x87,0x88,0x89,0x8f,0x90,0x91,0x92,0x93,0x94,0x97,0x98].includes(op))throw Error("Unknown pickle opcode 0x"+op.toString(16).padStart(2,"0")+" at byte "+(pos-1));
     }
     yield {op,value};
     if(op===0x2e){if(pos!==data.length)throw Error("Trailing pickle data");return;}

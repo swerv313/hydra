@@ -98,14 +98,19 @@ export function scanRenpyText(source:string,file:string){
       cheats.push({code,file,line:index+1,purpose:galleryContext||effect?.includes("gallery/replay")?"gallery":"cheat",reason:explicit?"Explicit cheat/gallery code comparison":"Code comparison in a cheat/gallery context",effect,entry:menu&&codeContext.test(menu.name)?menu.name:undefined});
     }
     const ref=galleryFinding(line,context,file,index+1);
-    // Evidence only: restrict to gallery-related identifiers occurring in
-    // an actual conditional expression. Never infer a writable value.
-    if(ref&&ref.mechanism==="persistent"&&!excludedFile){
-      for(const match of line.matchAll(/\bpersistent\.([A-Za-z][A-Za-z0-9_]{0,79})\b/g)){
-        const name=match[1];
-        if(!/(?:gallery|replay|seen|viewed|unlocked|progress)/i.test(name)||accessControl.test(name)||fieldNames.has(name))continue;
-        if(galleryFields.length>=100){resultsLimited=true;break;}
-        fieldNames.add(name);galleryFields.push({name,file,line:index+1});
+    // Read-only evidence, not a decision about which values to change.
+    // Inspect custom field names in explicitly gallery-related conditions.
+    if(!excludedFile&&/\bpersistent\./.test(line)&&!accessControl.test(context)){
+      const scope=menuContext(lines,index);
+      const galleryScope=/(?:gallery|replay)/i.test(file+" "+(scope?.name??"")+" "+context);
+      const condition=/\b(?:if|elif|condition|unlocked|locked|sensitive|Replay)\b/i.test(line);
+      if(galleryScope&&condition){
+        for(const match of line.matchAll(/\bpersistent\.([A-Za-z_][A-Za-z0-9_]{0,79})\b/g)){
+          const name=match[1];
+          if(accessControl.test(name)||fieldNames.has(name)||name.startsWith("__"))continue;
+          if(galleryFields.length>=100){resultsLimited=true;break;}
+          fieldNames.add(name);galleryFields.push({name,file,line:index+1});
+        }
       }
     }
     if(ref){

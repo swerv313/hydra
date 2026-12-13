@@ -4,20 +4,22 @@ on:
   push:
     branches:
       - feature/itch-butler-connection
+    paths-ignore:
+      - 'docs/**/*.md'
+      - 'README.md'
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: hydra-butler-windows-test
-  cancel-in-progress: false
-
 jobs:
-  build:
+  validate:
     if: github.ref == 'refs/heads/feature/itch-butler-connection'
+    concurrency:
+      group: butler-validate-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: windows-2022
-    timeout-minutes: 90
+    timeout-minutes: 15
     steps:
       - name: Check out Git repository
         uses: actions/checkout@v4
@@ -28,9 +30,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22.21.0
-          cache: "yarn"
 
-      - name: Run Butler validation before build
+      - name: Run Butler validation
         run: node --experimental-strip-types --test src/main/services/itch-butler/oauth.test.ts src/main/services/itch-butler/library.test.ts src/main/services/itch-butler/zip-receipt.test.ts src/main/services/itch-butler/zip-executable.test.ts src/main/services/itch-butler/zip-install-preferences.test.ts src/main/services/itch-butler/zip-transfer-files.test.ts src/main/services/itch-butler/browser-zip-auto-install.test.ts src/main/services/itch-butler/browser-download-state.test.ts src/main/services/itch-butler/release-identity.test.ts src/main/services/itch-butler/update-save-data.test.ts src/main/services/itch-butler/update-fixture-zip.test.ts src/main/services/itch-butler/renpy-source-scan.test.ts src/main/services/itch-butler/renpy-save-copy.test.ts src/main/services/itch-butler/renpy-save-profile.test.ts src/main/services/itch-butler/renpy-persistent-inspect.test.ts src/main/services/itch-butler/renpy-profile-fixture.test.ts src/main/services/itch-butler/renpy-playable-fixture.test.ts src/main/services/itch-butler/renpy-layout.test.ts src/main/services/itch-butler/sevenzip-install.test.ts src/main/services/itch-butler/listing-metadata.test.ts src/main/services/itch-butler/operation-state.test.ts src/main/services/itch-butler/package-info.test.ts src/main/services/itch-butler/discovery.test.ts src/renderer/src/pages/itch-connection/discovery-metadata.test.ts
       - name: Test Windows ZIP extraction
         shell: pwsh
@@ -54,6 +55,25 @@ jobs:
           }
           & $exe.FullName -V
           if ($LASTEXITCODE -ne 0) { throw "Butler version check failed" }
+
+  build:
+    if: github.ref == 'refs/heads/feature/itch-butler-connection'
+    concurrency:
+      group: butler-build-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.21.0
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
@@ -94,23 +114,6 @@ jobs:
           restore-keys: |
             ${{ steps.native-cache.outputs.prefix }}-
 
-      - name: Install Linux native build prerequisites
-        if: runner.os == 'Linux'
-        run: |
-          rustup target add x86_64-pc-windows-gnu
-          sudo apt-get update && sudo apt-get install -y build-essential cmake ninja-build pkg-config curl zip unzip tar autoconf automake libtool gcc-mingw-w64-x86-64
-
-      - name: Install dependencies
-        run: yarn --frozen-lockfile
-      - name: Run catalogue feed and cache regression tests
-        run: node --import ./scripts/register-ts-node.mjs --test src/renderer/src/pages/itch-connection/discovery-feed.test.cjs src/renderer/src/pages/itch-connection/catalogue-install-state.test.ts src/renderer/src/pages/itch-connection/listing-page-actions.test.cjs
-
-      - name: Configure isolated test package
-        shell: pwsh
-        run: |
-          node scripts/configure-butler-test-build.cjs
-      - name: Typecheck
-        run: yarn typecheck
       - name: Cache Electron downloads
         uses: actions/cache@v4
         with:
@@ -120,8 +123,35 @@ jobs:
           key: electron-windows-${{ runner.arch }}-${{ hashFiles('yarn.lock') }}
           restore-keys: |
             electron-windows-${{ runner.arch }}-
-      - name: Build native modules
-        run: yarn build:native
+
+      # Yarn Classic's expanded cache takes minutes to unpack on Windows.
+      # Cache compressed package tarballs and still verify the frozen lockfile.
+      - name: Cache Yarn package archives
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/yarn-mirror
+          key: butler-yarn-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            butler-yarn-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      # postinstall builds and load-tests the native addon in Electron.
+      - name: Install dependencies
+        shell: pwsh
+        env:
+          YARN_YARN_OFFLINE_MIRROR: ${{ runner.temp }}/yarn-mirror
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:YARN_YARN_OFFLINE_MIRROR | Out-Null
+          yarn --frozen-lockfile --prefer-offline
+
+      - name: Run catalogue feed and cache regression tests
+        run: node --import ./scripts/register-ts-node.mjs --test src/renderer/src/pages/itch-connection/discovery-feed.test.cjs src/renderer/src/pages/itch-connection/catalogue-install-state.test.ts src/renderer/src/pages/itch-connection/listing-page-actions.test.cjs
+
+      - name: Configure isolated test package
+        shell: pwsh
+        run: |
+          node scripts/configure-butler-test-build.cjs
+      - name: Typecheck
+        run: yarn typecheck
       # Save compiled native dependencies before packaging.
       - name: Save vcpkg binary packages
         if: steps.torrent-bridge.outputs.current != 'true' && steps.vcpkg-cache.outputs.cache-hit != 'true'
@@ -154,7 +184,11 @@ jobs:
           retention-days: 7
           compression-level: 0
   publish-test-channel:
-    needs: build
+    needs: [validate, build]
+    # Never cancel an upload between publishing the installer and its manifest.
+    concurrency:
+      group: hydra-butler-windows-test
+      cancel-in-progress: false
     if: github.ref == 'refs/heads/feature/itch-butler-connection'
     runs-on: ubuntu-latest
     permissions:

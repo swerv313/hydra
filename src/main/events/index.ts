@@ -1,4 +1,5 @@
-import { scanInstalledRenpyGame, importRenpySave, openRenpyProfiles, detectRenpySaves, backupRenpyProfile, getRenpyProfileHistory, manageRenpyProfile, inspectRenpyProfile, renpyProfileFixtureStatus, runRenpyProfileFixture, restoreRenpyProfile, exportRenpyPlayableFixture, scanRenpyGalleryCompatibility, captureRenpyGalleryProfile } from "../services/itch-butler/renpy-toolkit";
+import { inspectInstalledGame, scanInstalledRenpyGame } from "../services/itch-butler/engines/installed";
+import { importRenpySave, openRenpyProfiles, detectRenpySaves, backupRenpyProfile, getRenpyProfileHistory, manageRenpyProfile, inspectRenpyProfile, renpyProfileFixtureStatus, runRenpyProfileFixture, restoreRenpyProfile, exportRenpyPlayableFixture, scanRenpyGalleryCompatibility, captureRenpyGalleryProfile } from "../services/itch-butler/renpy-toolkit";
 import { normalizeDownloadLanguage } from "../services/itch-butler/listing-page-actions";
 import { appVersion, defaultDownloadsPath, isStaging } from "@main/constants";
 import { ipcMain } from "electron";
@@ -71,6 +72,10 @@ ipcMain.handle("itch:renpy-detect-saves",(event,id:unknown)=>{assertItchSender(e
 ipcMain.handle("itch:renpy-backup-profile",(event,id:unknown,location:unknown)=>{assertItchSender(event);return backupRenpyProfile(id,location);});
 ipcMain.handle("itch:renpy-import-save",(event,id:unknown)=>{assertItchSender(event);return importRenpySave(id);});
 ipcMain.handle("itch:renpy-open-profiles",(event,id:unknown)=>{assertItchSender(event);return openRenpyProfiles(id);});
+ipcMain.handle("itch:toolkit-inspect", (event, id: unknown, operation: unknown) => {
+  assertItchSender(event);
+  return inspectInstalledGame(id, operation);
+});
 ipcMain.handle("itch:renpy-scan",(event,id:unknown)=>{assertItchSender(event);return scanInstalledRenpyGame(id);});
 ipcMain.handle("itch:fixture-status",event=>{assertItchSender(event);return WindowManager.getItchUpdateFixture();});
 ipcMain.handle("itch:fixture-clear-downloads",event=>{assertItchSender(event);return WindowManager.clearItchUpdateFixtureDownloads();});

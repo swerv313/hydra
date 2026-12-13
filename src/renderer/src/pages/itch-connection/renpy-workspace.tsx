@@ -1,10 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
-import { useLibrary } from "@renderer/hooks";
-import { RenpyToolkit } from "./renpy-toolkit";
 import "./itch-connection.css";
 
-function SaveCopies({objectId}:{objectId:string}){
+export function SaveCopies({objectId}:{objectId:string}){
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   const [copy,setCopy]=useState<{name:string;bytes:number;sha256:string}|null>(null);
@@ -221,7 +218,7 @@ function SaveCopies({objectId}:{objectId:string}){
   </section>;
 }
 
-function ProfileGenerationTest(){
+export function ProfileGenerationTest(){
   const [enabled,setEnabled]=useState(false);
   const [busy,setBusy]=useState(false);
   const [result,setResult]=useState<Awaited<ReturnType<typeof window.electron.runRenpyProfileFixture>>|null>(null);
@@ -263,32 +260,4 @@ function ProfileGenerationTest(){
       </>}
     </div>}
   </section>;
-}
-
-export function RenpyWorkspace(){
-  const navigate=useNavigate(),location=useLocation();
-  const {library}=useLibrary();
-  const games=library.filter(g=>g.shop==="custom"&&!g.isDeleted&&!!g.executablePath&&!!g.itchListing&&!g.itchUpdateFixture).sort((a,b)=>a.title.localeCompare(b.title));
-  const initial=new URLSearchParams(location.search).get("game")??"";
-  const [chosen,setChosen]=useState(initial);
-  const selected=games.find(g=>g.objectId===chosen);
-  return <div className="itch-connection">
-    <header className="itch-connection__header"><div><span className="itch-connection__eyebrow">ITCH.IO CONNECTION / TOOLS</span><h1>Gallery Unlock &amp; Cheat Code Tool</h1><p>Ren’Py Toolkit · Experimental local tools</p></div>
-      <button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>navigate("/itch-connection")}>Back to itch.io Connection</button>
-    </header>
-    <section className="itch-connection__panel" aria-label="Choose game">
-      <h2>1. Choose your game</h2>
-      <div className="itch-connection__filters"><select aria-label="Installed game" value={selected?.objectId??""} onChange={e=>setChosen(e.target.value)}>
-        <option value="">Select an installed itch.io game</option>
-        {games.map(game=><option key={game.objectId} value={game.objectId}>{game.title}</option>)}
-      </select></div>
-      {!games.length&&<p>No installed itch.io games are available. Install a game first.</p>}
-      {selected&&<p>Selected: {selected.title}. Ren’Py compatibility is checked when scanning.</p>}
-    </section>
-    <details className="itch-connection__panel"><summary>Developer tests (optional)</summary><ProfileGenerationTest/></details>
-    {selected&&<div key={selected.objectId} style={{display:"flex",flexDirection:"column",gap:16}}>
-      <section className="itch-connection__panel"><h2>2. Find cheat codes and gallery features</h2><RenpyToolkit objectId={selected.objectId} standalone/></section>
-      <SaveCopies objectId={selected.objectId}/>
-    </div>}
-  </div>;
 }

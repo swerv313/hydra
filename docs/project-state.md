@@ -1,6 +1,30 @@
 # Hydra Butler project state
 
-Updated 13 December 2026. Read [AGENTS.md](../AGENTS.md) and the [development guide](butler-development.md). The owner authorized a timed local gallery feature after the fast checks. Windows distribution remains unverified.
+Updated 14 December 2026 (Sydney). Read [AGENTS.md](../AGENTS.md), the [development guide](butler-development.md) and [engine registration notes](toolkit-engines.md). Entries below the current milestone are historical snapshots.
+
+## Multi-engine foundation for independent review
+
+Review branch `codex/toolkit-engine-foundation` starts at `feature/itch-butler-connection` commit `9b86fa3ba7bae22cf77183cc89b7cb910f8912f9`. Verified the [Windows run list](https://github.com/swerv313/hydra/actions/workflows/itch-butler-windows.yml) reported success for build 310 and the live test manifest returned `4.4.2-test.310`. The beta tip remained `6f86e3963`. This milestone is review only. No merge, Windows build, installer or feed change.
+
+- The shared toolkit now detects an engine from a verified managed installation. Ren’Py is the first and only scanner. The Windows Unity marker reports unsupported, RPG Maker remains unimplemented. Unknown, ambiguous, unreadable and limited results do not dispatch a scanner.
+- The existing toolkit route shows the detected engine, evidence and capabilities. The legacy scan endpoint and Ren’Py report shape remain available. Profile handling, restore confirmations, backups and access-control exclusions remain engine-specific. No updater, workflow, app identity or channel settings changed.
+- Owner feedback on 310 reported two possible menu files, two input/action indicators, two in-menu warnings and zero resolved links for World Tamer. Treat this as read-only compatibility evidence. Access requirements remain unverified. No real game files were used for this milestone.
+
+### Local evidence
+
+Linux, two CPUs, Node 22.21.0, existing dependencies and isolated Electron watcher. Timings are elapsed wall time with concurrent watcher rebuilds and overlapping TypeScript checks. Suites overlap, so do not add their counts.
+
+| Check | Result | Time |
+| --- | --- | --- |
+| `npm run test:renpy` before changes | 49 passed | 8.3 s |
+| `npm run test:renpy` after changes | 57 passed, including 8 new tests | 10.8 s |
+| `npm run test:butler` | 123 service/metadata and 27 renderer tests passed, 1 Windows-only archive test skipped | 63.8 s |
+| `npm run typecheck:node` | Main and preload passed | 76.6 s |
+| `npm run typecheck:web` | Renderer passed | 146.6 s |
+
+The nine new TypeScript and TSX files passed ESLint and Prettier. The new registry suite also passed through the repository’s ts-node loader. Local smoke checks used a simulated Library and receipt store for invalid inputs, locks, receipt changes and legacy response parity, and a simulated renderer bridge in JSDOM for unsupported state, retry, detection, profile visibility and report rendering. Those one-off checks are separate from the committed synthetic suite. Early type checks caught unsupported shared subpath aliases, replaced with relative type imports.
+
+Next step is independent review. Native Windows receipts, live library/download interactions, installation via updater and real-game UI remain untested here. Review the [branch comparison](https://github.com/swerv313/hydra/compare/feature/itch-butler-connection...codex/toolkit-engine-foundation) before any later integration. A push to the active feature branch can publish a public test build.
 
 ## Build 309 owner verification and next milestone
 

@@ -1,10 +1,10 @@
+import type { TraceEvidence, TraceDiagnostics } from "../../../shared/renpy-report";
+export type { TraceEvidence, TraceDiagnostics } from "../../../shared/renpy-report";
 // Static, bounded source analysis. Never executes Ren'Py/Python or resolves
 // computed credentials. Only literal comparisons linked to ordinary gameplay
 // menu paths and a directly visible gallery effect become new code candidates.
 export type TraceSource={file:string;source:string};
 export type TraceHit={code:string;file:string;line:number;purpose:"gallery";reason:string;effect:string;entry:string};
-export type TraceEvidence={file:string;line:number;entry:string;target:string;status:"linked"|"unresolved"|"excluded"};
-export type TraceDiagnostics={menuScopes:number;inputScopes:number;actionScopes:number;excludedScopes:number;unsupportedScopes:number;menuIndicatorFiles:number;outsideIndicatorFiles:number;uncertainIndicatorFiles:number};
 type Scope={file:string;name:string;kind:string;line:number;lines:string[];restricted:boolean};
 const protectedTerms=/(?:patreon|subscriber|subscription|purchase|payment|premium|licen[cs]e|authenticat|authorization|api[_ ]?key|token|password|supporter|donat|entitlement|dlc|paywall|patron|paid[_ ]?content|access[_ ]?key|secret|redeem|tier)/i;
 const safeName=/^[A-Za-z_]\w{0,79}$/;

@@ -1,4 +1,4 @@
-import { RenpyWorkspace } from "./renpy-workspace";
+import { ToolkitWorkspace } from "./toolkit-workspace";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import "./itch-connection.css";
@@ -201,7 +201,7 @@ export function ItchConnection() {
     }
   }
 
-  if (!cataloguePage && new URLSearchParams(location.search).get("toolkit")==="1") return <RenpyWorkspace/>;
+  if (!cataloguePage && new URLSearchParams(location.search).get("toolkit")==="1") return <ToolkitWorkspace/>;
 
   if (cataloguePage) return (
     <div className="itch-connection itch-connection--catalogue">

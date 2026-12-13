@@ -1,5 +1,6 @@
 // See the Electron documentation for details on how to use preload scripts:
 // https://www.electronjs.org/docs/latest/tutorial/process-model#preload-scripts
+import type { ToolkitRequest, ToolkitResult, LegacyRenpyResult } from "../shared/toolkit";
 import { contextBridge, ipcRenderer } from "electron";
 import { randomUUID } from "node:crypto";
 
@@ -195,7 +196,9 @@ contextBridge.exposeInMainWorld("electron", {
   backupRenpyProfile:(objectId:string,location:"local"|"appdata"|"all")=>ipcRenderer.invoke("itch:renpy-backup-profile",objectId,location),
   importRenpySave:(objectId:string)=>ipcRenderer.invoke("itch:renpy-import-save",objectId),
   openRenpyProfiles:(objectId:string)=>ipcRenderer.invoke("itch:renpy-open-profiles",objectId),
-  scanRenpyToolkit:(objectId:string)=>ipcRenderer.invoke("itch:renpy-scan",objectId),
+  inspectToolkit: ({objectId, operation}: ToolkitRequest): Promise<ToolkitResult> =>
+    ipcRenderer.invoke("itch:toolkit-inspect", objectId, operation),
+  scanRenpyToolkit:(objectId:string): Promise<LegacyRenpyResult> =>ipcRenderer.invoke("itch:renpy-scan",objectId),
   startItchGameUpdate:(objectId:string,limit:number)=>ipcRenderer.invoke("itch:start-game-update",objectId,limit),
   checkItchGameUpdates:(objectId?:string)=>ipcRenderer.invoke("itch:check-game-updates",objectId),
   setItchInstalledRelease:(objectId:string,filename:string,version:string,language:string)=>ipcRenderer.invoke("itch:set-installed-release",objectId,filename,version,language),

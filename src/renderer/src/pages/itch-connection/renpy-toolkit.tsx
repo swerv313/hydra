@@ -1,32 +1,13 @@
 import { useState } from "react";
-import "../../components/hydra-custom-buttons.css";
+import type { RenpySourceReport } from "../../../../shared/renpy-report";
 
-type Result=Awaited<ReturnType<typeof window.electron.scanRenpyToolkit>>;
-export function RenpyToolkit({objectId,standalone=false}:{objectId:string;standalone?:boolean}){
-  const [expanded,setExpanded]=useState(false);
-  const [busy,setBusy]=useState(false);
-  const [result,setResult]=useState<Result|null>(null);
+export function RenpyReport({report}:{report:RenpySourceReport}){
   const [message,setMessage]=useState("");
-  async function scan(){
-    if(busy)return;
-    setBusy(true);setResult(null);setMessage("");
-    try{setResult(await window.electron.scanRenpyToolkit(objectId));}
-    catch{setMessage("Could not scan the game.");}
-    finally{setBusy(false);}
-  }
   async function copy(code:string){
     try{await navigator.clipboard.writeText(code);setMessage("Candidate code copied. Try it in the game's own cheat or gallery menu.");}
     catch{setMessage("Clipboard unavailable. Select and copy the candidate manually.");}
   }
-  const report=result?.report;
   return <section aria-label="Ren’Py Toolkit" style={{display:"flex",flexDirection:"column",gap:10,padding:"12px 0"}}>
-    {!standalone&&<h3>Ren’Py Toolkit (experimental)</h3>}
-    {!standalone&&<button type="button" className="hydra-custom-button hydra-custom-button--secondary" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?"Hide Ren’Py Toolkit":"Open Ren’Py Toolkit"}</button>}
-    {(standalone||expanded)&&<>
-      <p>Scan locally installed Ren’Py source and supported packed scripts for existing cheat codes, gallery-unlock codes and gallery or replay features. No game files, saves, or unlock flags are changed. No source is uploaded. Use only developer-provided features; this tool does not bypass purchases or authentication.</p>
-      <button type="button" className="hydra-custom-button" disabled={busy} onClick={()=>void scan()}>{busy?"Scanning game scripts…":"Scan game for codes and gallery"}</button>
-      {result&&<p role="status">{result.message}</p>}
-      {report&&<>
         <div className="itch-connection__panel">
           <h4>Gallery analysis</h4>
           <strong>{report.gallery.length?"Gallery/replay features detected":"No matching gallery features detected"}</strong>
@@ -82,8 +63,6 @@ export function RenpyToolkit({objectId,standalone=false}:{objectId:string;standa
           </div>
         </details>
         <small>These are heuristic results, not verified working codes. If a developer-provided gallery-unlock code is found, enter it using the game's own menu. Universal gallery unlocking is not supported.</small>
-      </>}
       {message&&<p role="status">{message}</p>}
-    </>}
   </section>;
 }

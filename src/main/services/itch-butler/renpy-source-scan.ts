@@ -1,14 +1,12 @@
+import type { CheatCandidate, GalleryReference, GalleryFieldEvidence, RenpySourceReport } from "../../../shared/renpy-report";
+export type { CheatCandidate, GalleryReference, GalleryFieldEvidence, RenpySourceReport } from "../../../shared/renpy-report";
 import { traceGalleryMenus } from "./renpy-gallery-trace.ts";
-import type { TraceSource, TraceEvidence, TraceDiagnostics } from "./renpy-gallery-trace.ts";
+import type { TraceSource } from "./renpy-gallery-trace.ts";
 import { saveDirectoryEvidence } from "./renpy-save-profile.ts";
 import { compiledExpressions, readRpaIndex, readRpaScript, MAX_PACKED_SCRIPT } from "./renpy-packed-data.ts";
 import { lstat, realpath, readdir, open } from "node:fs/promises";
 import path from "node:path";
 
-export type CheatCandidate={code:string;file:string;line:number;purpose:"cheat"|"gallery";reason:string;effect?:string;entry?:string};
-export type GalleryReference={file:string;line:number;kind:"gallery"|"replay"|"unlock";mechanism?:"persistent"|"seen"|"condition"|"menu";summary?:string};
-export type GalleryFieldEvidence={name:string;file:string;line:number};
-export type RenpySourceReport={sources:number;compiled:number;archives:number;archivesRead:number;compiledRead:number;partial:boolean;resultsLimited:boolean;saveDirectory:{values:string[];uncertain:boolean};galleryFields:GalleryFieldEvidence[];galleryTrace:TraceEvidence[];galleryDiagnostics:TraceDiagnostics;traceLimited:boolean;cheats:CheatCandidate[];gallery:GalleryReference[]};
 const MAX_SOURCE=2*1024*1024,MAX_TOTAL=32*1024*1024,MAX_FILES=1000,MAX_ENTRIES=20000,MAX_RESULTS=100;
 const same=(a:string,b:string)=>path.relative(a,b)==="";
 function priority(ref:GalleryReference){

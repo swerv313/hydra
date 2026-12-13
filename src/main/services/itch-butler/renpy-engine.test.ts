@@ -177,3 +177,38 @@ test("search limit is distinct from unsupported or unknown", () =>
     const result = await inspectInstallation(install, "detect");
     assert.ok(!result.ok && result.reason === "limited");
   }));
+
+test("loose-script entry limit distinguishes a complete search from truncation", () =>
+  fixture(async (install) => {
+    const game = path.join(install.folder, "game");
+    await mkdir(game);
+    for (let start = 0; start < 1000; start += 50) {
+      await Promise.all(
+        Array.from({ length: 50 }, (_, i) =>
+          writeFile(path.join(game, String(start + i)), "")
+        )
+      );
+    }
+    const complete = await inspectInstallation(install, "detect");
+    assert.ok(!complete.ok && complete.reason === "unknown");
+    await writeFile(path.join(game, "overflow"), "");
+    const truncated = await inspectInstallation(install, "scan");
+    assert.ok(!truncated.ok && truncated.reason === "limited");
+    assert.equal("report" in truncated, false);
+  }));
+
+test("nested layout depth limit prevents dispatch to a competing clear layout", () =>
+  fixture(async (install) => {
+    const boundary = path.join(install.folder, "A", "game", "a", "b", "c");
+    await mkdir(path.join(boundary, "saves"), { recursive: true });
+    const ignored = await inspectInstallation(install, "detect");
+    assert.ok(!ignored.ok && ignored.reason === "unknown");
+    await mkdir(path.join(boundary, "deeper"));
+    await writeFile(path.join(boundary, "deeper", "script.rpy"), "pass");
+    const truncated = await inspectInstallation(install, "detect");
+    assert.ok(!truncated.ok && truncated.reason === "limited");
+    await renpy(path.join(install.folder, "B"));
+    const competing = await inspectInstallation(install, "scan");
+    assert.ok(!competing.ok && competing.reason === "limited");
+    assert.equal("report" in competing, false);
+  }));

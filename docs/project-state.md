@@ -2,6 +2,12 @@
 
 Updated 14 December 2026 (Sydney). Read [AGENTS.md](../AGENTS.md), the [development guide](butler-development.md) and [engine registration notes](toolkit-engines.md). Entries below the current milestone are historical snapshots.
 
+## Engine review corrections
+
+The owner reported that independent architecture review passed. The Windows Butler validation job now includes `renpy-engine.test.ts`. Loose-script searches that exceed 1,000 entries or skip eligible directories beyond depth three without finding evidence now return `limited`. This blocks fallback dispatch even when a different nested layout looks valid. Intentionally ignored directories do not cause a depth warning.
+
+Both new regression tests failed before the fix. On Linux with Node 22.21.0, `npm run test:renpy` passed 59/59 in 8.9 s. Running the updated workflow’s Node validation command locally passed 125/126 in 13.9 s, with the Windows-only 7-Zip test skipped. Targeted strict TypeScript checks for the engine and layout tests and their dependencies passed. Review branch only. No Windows run, merge or publication.
+
 ## Multi-engine foundation for independent review
 
 Review branch `codex/toolkit-engine-foundation` starts at `feature/itch-butler-connection` commit `9b86fa3ba7bae22cf77183cc89b7cb910f8912f9`. Verified the [Windows run list](https://github.com/swerv313/hydra/actions/workflows/itch-butler-windows.yml) reported success for build 310 and the live test manifest returned `4.4.2-test.310`. The beta tip remained `6f86e3963`. This milestone is review only. No merge, Windows build, installer or feed change.

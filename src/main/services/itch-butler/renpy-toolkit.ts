@@ -158,7 +158,7 @@ export function manageRenpyProfile(id:unknown,profileId:unknown,action:unknown){
       const forbidden=[receipt.folder,...context.locations.map(x=>x.folder),parent];
       if(forbidden.some(root=>overlaps(root,destination)))throw Error("Choose a separate export folder, not a game, live save or Hydra profile folder.");
       // createSaveProfile uses a new child folder and verifies every copied file.
-      const exported=await createSaveProfile(folder,destination,async()=>{},summary.origin);
+      const exported=await createSaveProfile(folder,destination,async()=>{},summary.origin,summary.purpose);
       return {ok:true as const,message:"Exported a separate copy to "+path.join(destination,exported.id)+". No live saves were changed."};
     }
     if(action==="trash"){
@@ -224,7 +224,7 @@ export function restoreRenpyProfile(id:unknown,profileId:unknown){
     if(origin==="appdata"&&(context.report.saveDirectory.uncertain||context.report.saveDirectory.values.length!==1||context.report.partial))return fail("The current AppData location cannot be established safely.");
     const selected=context.locations.find(x=>x.id===origin);
     if(!selected||!selected.files)return fail("The recorded live save folder could not be located or is empty.");
-    const choice=await dialog.showMessageBox({type:"warning",title:"Restore original save profile",message:"Restore "+verified.summary.id+" for "+context.title+"?",detail:"Close every instance of the game, including ones launched outside Hydra. Files in the backup will replace matching files at:\n"+selected.folder+"\n\nA verified safety backup of the current recognised saves will be created first. Newer files not present in the backup are retained. Other save locations are not changed. Game versions and persistent-data merging may affect the result. If interrupted, the safety backup remains available.",buttons:["Cancel","Continue with restore"],defaultId:0,cancelId:0,noLink:true});
+    const choice=await dialog.showMessageBox({type:"warning",title:verified.summary.purpose==="persistent-only"?"Activate captured persistent profile":"Restore original save profile",message:"Restore "+verified.summary.id+" for "+context.title+"?",detail:(verified.summary.purpose==="persistent-only"?"This restores captured persistent data, including global preferences and progression, not just the gallery. Story save slots are not replaced. ":"")+"Close every instance of the game, including ones launched outside Hydra. Files in the backup will replace matching files at:\n"+selected.folder+"\n\nA verified safety backup of the current recognised saves will be created first. Newer files not present in the backup are retained. Other save locations are not changed. Game versions and persistent-data merging may affect the result. If interrupted, the safety backup remains available.",buttons:["Cancel","Continue with restore"],defaultId:0,cancelId:0,noLink:true});
     if(choice.response!==1)return fail("Restoration cancelled.");
     const assertIdle=async()=>{if(isGameRunning(gameId,"custom"))throw Error("Close the game before restoring.");await context.assertCurrent();};
     await assertIdle();
@@ -240,4 +240,38 @@ export async function exportRenpyPlayableFixture(){
     const folder=await exportPlayableFixture(choice.filePaths[0]);
     return {ok:true as const,message:"Playable test project exported to "+folder+". Open it in the official Ren’Py 8 SDK launcher. The SDK is not bundled.",folder};
   }catch(error){return fail(error instanceof Error?error.message:"Could not export demo project.");}
+}
+
+export function scanRenpyGalleryCompatibility(id:unknown){
+  return withSaveLock(id,async gameId=>{
+    const context=await saveContext(gameId);
+    const fields=context.report.galleryFields.map(x=>x.name);
+    const locations=[];
+    for(const location of context.locations.filter(x=>x.persistent)){
+      try{
+        const report=await inspectPersistentFile(location.folder,fields);
+        const supported=report.stage==="complete"&&report.state?.structure==="persistent-state";
+        locations.push({...location,readable:supported,trailingData:report.trailingData,matchedFields:report.state?.fields.length??0,reason:report.trailingData?"Additional data may contain integrity information; original bytes will be preserved.":supported?"Recognised persistent data; automatic unlock behaviour is not established.":"Unresolved persistent format; no automatic modification."});
+      }catch{locations.push({...location,readable:false,trailingData:false,matchedFields:0,reason:"Could not inspect this persistent file."});}
+    }
+    await context.assertCurrent();
+    return {ok:true as const,locations,uncertain:context.uncertain,possibleBuiltIn:context.report.gallery.some(x=>x.kind==="unlock"&&x.mechanism==="menu"),message:locations.length?"Persistent profile capture available where the save location is verified. Automatic gallery unlocking has not been verified for this game.":"No standard persistent save file found. Launch the game and save progress first."};
+  });
+}
+export function captureRenpyGalleryProfile(id:unknown,origin:unknown){
+  return withSaveLock(id,async gameId=>{
+    if(origin!=="local"&&origin!=="appdata")return fail("Choose a detected save location.");
+    if(isGameRunning(gameId,"custom"))return fail("Close the game before capturing a profile.");
+    const context=await saveContext(gameId);
+    if(origin==="appdata"&&context.uncertain)return fail("The AppData location cannot be established safely.");
+    const selected=context.locations.find(x=>x.id===origin&&x.persistent);
+    if(!selected)return fail("No standard persistent file at this location.");
+    const choice=await dialog.showMessageBox({type:"warning",title:"Capture current gallery progress",message:"Capture existing persistent progress for "+context.title+"?",detail:"Close all instances of the game. Hydra will copy the original persistent file and its recognised backup file, preserving their bytes. This captures current gallery progress, preferences and other persistent settings, not story save slots. It does not unlock any new entries. Location:\n"+selected.folder,buttons:["Cancel","Capture profile"],defaultId:0,cancelId:0,noLink:true});
+    if(choice.response!==1)return fail("Capture cancelled.");
+    const parent=await profileFolder(gameId);
+    const assertIdle=async()=>{if(isGameRunning(gameId,"custom"))throw Error("Close the game before capturing a profile.");await context.assertCurrent();};
+    const copy=await createSaveProfile(selected.folder,parent,assertIdle,origin,"persistent-only");
+    await verifyStoredProfile(parent,copy.id);
+    return {ok:true as const,copy,message:"Captured persistent profile "+copy.id+". Original files and story save slots were not changed."};
+  });
 }

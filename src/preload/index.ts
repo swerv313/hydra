@@ -183,6 +183,8 @@ contextBridge.exposeInMainWorld("electron", {
   createItchUpdateFixture:()=>ipcRenderer.invoke("itch:fixture-create"),
   publishItchUpdateFixture:(mode:"normal"|"corrupt")=>ipcRenderer.invoke("itch:fixture-publish",mode),
   detectRenpySaves:(objectId:string)=>ipcRenderer.invoke("itch:renpy-detect-saves",objectId),
+  scanRenpyGalleryCompatibility:(objectId:string)=>ipcRenderer.invoke("itch:renpy-gallery-compatibility",objectId),
+  captureRenpyGalleryProfile:(objectId:string,origin:"local"|"appdata")=>ipcRenderer.invoke("itch:renpy-gallery-capture",objectId,origin),
   restoreRenpyProfile:(objectId:string,profileId:string)=>ipcRenderer.invoke("itch:renpy-restore-profile",objectId,profileId),
   exportRenpyPlayableFixture:()=>ipcRenderer.invoke("itch:renpy-export-playable-fixture"),
   renpyProfileFixtureStatus:()=>ipcRenderer.invoke("itch:renpy-profile-fixture-status"),

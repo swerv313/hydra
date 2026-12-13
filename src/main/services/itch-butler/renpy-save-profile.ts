@@ -66,18 +66,23 @@ async function digest(file:string){
   for await(const chunk of createReadStream(file))h.update(chunk);
   return h.digest("hex");
 }
-export async function createSaveProfile(source:string,parent:string,assertIdle:()=>Promise<void>=async()=>{},origin:ProfileOrigin="unknown"){
+export type ProfilePurpose="full"|"persistent-only";
+const isPersistent=(name:string)=>/^persistent(?:\.bak)?$/i.test(name);
+export async function createSaveProfile(source:string,parent:string,assertIdle:()=>Promise<void>=async()=>{},origin:ProfileOrigin="unknown",purpose:ProfilePurpose="full"){
   await checkedDir(source);await checkedDir(parent);
   if(same(source,parent)||inside(source,parent)||inside(parent,source))throw Error("Profile and save folders must be separate.");
   const before=await snapshot(source);
-  if(!before.files.length)throw Error("No recognised save files found. Create a save in the game first.");
+  const selected=purpose==="persistent-only"?before.files.filter(f=>isPersistent(f.name)):before.files;
+  if(purpose==="persistent-only"&&!selected.some(f=>f.name==="persistent"))throw Error("No standard persistent file to capture.");
+  const selectedBytes=selected.reduce((sum,f)=>sum+f.bytes,0);
+  if(!selected.length)throw Error("No recognised save files found. Create a save in the game first.");
   const free=await statfs(parent);
-  if(before.bytes>free.bavail*free.bsize)throw Error("Not enough free disk space.");
+  if(selectedBytes>free.bavail*free.bsize)throw Error("Not enough free disk space.");
   await assertIdle();
   const folder=await mkdtemp(path.join(parent,"profile-"));
   try{
     const entries:{name:string;bytes:number;sha256:string}[]=[];
-    for(const f of before.files){
+    for(const f of selected){
       await assertIdle();await checkedDir(source);
       const from=path.join(source,f.name),to=path.join(folder,f.name);
       const stat=await lstat(from);
@@ -93,13 +98,13 @@ export async function createSaveProfile(source:string,parent:string,assertIdle:(
       if(await digest(path.join(source,f.name))!==f.sha256)throw Error("Original save changed during verification.");
     }
     await assertIdle();
-    await writeFile(path.join(folder,"manifest.json"),JSON.stringify({version:1,kind:"original-copy",origin,createdAt:new Date().toISOString(),entries},null,2),{flag:"wx"});
-    return {id:path.basename(folder),files:entries.length,bytes:before.bytes};
+    await writeFile(path.join(folder,"manifest.json"),JSON.stringify({version:1,kind:"original-copy",origin,purpose,createdAt:new Date().toISOString(),entries},null,2),{flag:"wx"});
+    return {id:path.basename(folder),files:entries.length,bytes:selectedBytes};
   }catch(error){await rm(folder,{recursive:true,force:true}).catch(()=>{});throw error;}
 }
 
 export type ProfileOrigin="local"|"appdata"|"manual"|"unknown";
-export type SavedProfile={id:string;origin:ProfileOrigin;createdAt:string;files:number;bytes:number;persistent:boolean;status:"recorded"|"legacy-import"|"needs-attention"};
+export type SavedProfile={id:string;origin:ProfileOrigin;createdAt:string;files:number;bytes:number;persistent:boolean;purpose?:ProfilePurpose;status:"recorded"|"legacy-import"|"needs-attention"};
 const profileId=/^(?:profile|original)-[A-Za-z0-9]{6}$/;
 export async function checkedProfileFolder(parent:string,id:unknown){
   if(typeof id!=="string"||!profileId.test(id))throw Error("Invalid saved profile.");
@@ -111,7 +116,7 @@ export async function checkedProfileFolder(parent:string,id:unknown){
 async function readProfileManifest(folder:string){
   const file=path.join(folder,"manifest.json"),stat=await lstat(file);
   if(!stat.isFile()||stat.isSymbolicLink()||stat.size>2*1024**2||!same(await realpath(file),file))throw Error("Invalid profile manifest.");
-  const m=JSON.parse(await readFile(file,"utf8")) as {version?:unknown;kind?:unknown;origin?:unknown;createdAt?:unknown;entries?:unknown};
+  const m=JSON.parse(await readFile(file,"utf8")) as {version?:unknown;kind?:unknown;origin?:unknown;purpose?:unknown;createdAt?:unknown;entries?:unknown};
   if(m.version!==1||m.kind!=="original-copy"||typeof m.createdAt!=="string"||!Number.isFinite(Date.parse(m.createdAt))||!Array.isArray(m.entries)||m.entries.length>MAX_FILES||!m.entries.length)throw Error("Invalid profile manifest.");
   const entries=m.entries as {name:string;bytes:number;sha256:string}[];
   const names=new Set<string>();
@@ -120,7 +125,10 @@ async function readProfileManifest(folder:string){
     names.add(e.name.toLowerCase());
   }
   const origin:ProfileOrigin=m.origin==="local"||m.origin==="appdata"||m.origin==="manual"?m.origin:"unknown";
-  return {origin,createdAt:m.createdAt,entries};
+  if(m.purpose!==undefined&&m.purpose!=="full"&&m.purpose!=="persistent-only")throw Error("Invalid profile purpose.");
+  const purpose:ProfilePurpose=m.purpose==="persistent-only"?"persistent-only":"full";
+  if(purpose==="persistent-only"&&(!entries.some(e=>e.name==="persistent")||entries.some(e=>!isPersistent(e.name))))throw Error("Invalid persistent-only profile.");
+  return {origin,purpose,createdAt:m.createdAt,entries};
 }
 async function describeProfile(parent:string,id:string):Promise<SavedProfile>{
   const folder=await checkedProfileFolder(parent,id),stat=await lstat(folder);
@@ -129,7 +137,7 @@ async function describeProfile(parent:string,id:string):Promise<SavedProfile>{
   try{
     const m=await readProfileManifest(folder);
     const matches=m.entries.length===s.files.length&&m.entries.every(e=>s.files.some(f=>f.name===e.name&&f.bytes===e.bytes));
-    return {...basic,origin:m.origin,createdAt:m.createdAt,status:matches?"recorded":"needs-attention"};
+    return {...basic,origin:m.origin,purpose:m.purpose,createdAt:m.createdAt,status:matches?"recorded":"needs-attention"};
   }catch(error){
     const missing=(error as NodeJS.ErrnoException).code==="ENOENT";
     return {...basic,origin:id.startsWith("original-")?"manual":"unknown",status:missing&&id.startsWith("original-")&&s.files.length===1?"legacy-import":"needs-attention"};

@@ -12,6 +12,21 @@ function SaveCopies({objectId}:{objectId:string}){
   const [location,setLocation]=useState<"local"|"appdata"|null>(null);
   type History=Awaited<ReturnType<typeof window.electron.getRenpyProfileHistory>>;
   const [history,setHistory]=useState<History|null>(null);
+  const [compatibility,setCompatibility]=useState<Awaited<ReturnType<typeof window.electron.scanRenpyGalleryCompatibility>>|null>(null);
+  async function scanCompatibility(){
+    if(busy)return;
+    setBusy(true);setCompatibility(null);
+    try{setCompatibility(await window.electron.scanRenpyGalleryCompatibility(objectId));}
+    catch{setCompatibility({ok:false,message:"Could not check gallery compatibility."});}
+    finally{setBusy(false);}
+  }
+  async function capture(origin:"local"|"appdata"){
+    if(busy)return;
+    setBusy(true);setMessage("");
+    try{const result=await window.electron.captureRenpyGalleryProfile(objectId,origin);setMessage(result.message);await refresh();}
+    catch{setMessage("Could not capture persistent progress.");}
+    finally{setBusy(false);}
+  }
   const [inspectId,setInspectId]=useState("");
   const [compareId,setCompareId]=useState("");
   const [analysis,setAnalysis]=useState<Awaited<ReturnType<typeof window.electron.inspectRenpyProfile>>|null>(null);
@@ -83,6 +98,23 @@ function SaveCopies({objectId}:{objectId:string}){
   const label=(origin:string)=>origin==="local"?"Game folder":origin==="appdata"?"Windows AppData":origin==="manual"?"Manual import":"Earlier backup — location not recorded";
   return <section className="itch-connection__panel" aria-label="Save profiles">
     <h2>3. Gallery Manager — save profiles</h2>
+    <section className="itch-connection__panel" aria-label="Gallery profile workflow">
+      <h3>Gallery progression profiles</h3>
+      <p>Capture gallery progress already earned or enabled using a game's own supported features, and activate the captured persistent profile later. This also captures global persistent settings. Story save slots are left untouched.</p>
+      <button type="button" className="hydra-custom-button" disabled={busy} onClick={()=>void scanCompatibility()}>Scan gallery compatibility</button>
+      {compatibility&&<div role="status">
+        <p>{compatibility.message}</p>
+        {compatibility.possibleBuiltIn&&<p>A possible in-game gallery unlock feature was found. Use the game's own menu if available; the scan does not establish access or behaviour.</p>}
+        {compatibility.locations?.map(loc=><div key={loc.id} className="itch-connection__panel">
+          <strong>{label(loc.id)}</strong>
+          <p>{loc.readable?"Recognised persistent state":"Format not fully resolved"} · {loc.matchedFields} candidate stored field(s)</p>
+          <small>{loc.reason}</small>
+          <button type="button" className="hydra-custom-button" disabled={busy||(loc.id==="appdata"&&!!compatibility.uncertain)} onClick={()=>void capture(loc.id)}>Capture current gallery profile</button>
+        </div>)}
+        {compatibility.uncertain&&<small>AppData capture requires an unambiguous save location.</small>}
+      </div>}
+      <small>Automatic generation of newly unlocked real-game profiles is not supported. Signed or custom game data is never edited by this workflow. If a game merges multiple save locations, activating one profile may not determine the final gallery state.</small>
+    </section>
     <p>Locate standard save folders and create a separate verified copy of the recognised save and persistent files. Close the game first.</p>
     <button type="button" className="hydra-custom-button" disabled={busy} onClick={()=>void detect()}>{busy?"Working…":"Locate game saves"}</button>
     {detected?.locations?.map(loc=><label key={loc.id} className="itch-connection__panel"><span><input type="radio" name={"save-location-"+objectId} checked={location===loc.id} disabled={busy||!loc.files} onChange={()=>setLocation(loc.id)}/> {loc.id==="local"?"Game folder saves":"Windows AppData saves"}</span><p style={{overflowWrap:"anywhere"}}>{loc.folder}</p><small>{loc.files} recognised file(s) · {(loc.bytes/1048576).toFixed(2)} MiB · {loc.persistent?"Persistent file found":"No persistent file found"}</small></label>)}
@@ -95,7 +127,7 @@ function SaveCopies({objectId}:{objectId:string}){
     {!!history?.skipped&&<p role="status">{history.skipped} folder(s) could not be safely listed. No files were removed.</p>}
     {history?.ok&&!history.profiles?.length&&<p>No saved profiles yet.</p>}
     {history?.profiles?.map(item=><div className="itch-connection__panel" key={item.id}>
-      <strong>{label(item.origin)}</strong>
+      <strong>{item.purpose==="persistent-only"?"Captured persistent profile — ":""}{label(item.origin)}</strong>
       <p>{item.files} file(s) · {(item.bytes/1048576).toFixed(2)} MiB · {item.persistent?"Persistent file included":"No persistent file"}</p>
       <small>{new Date(item.createdAt).toLocaleString()} · {item.id}</small>
       <small>{item.status==="recorded"?"Checksum manifest recorded — select Verify to recheck":item.status==="legacy-import"?"Legacy import — original checksum unavailable":"Needs attention — missing or inconsistent manifest"}</small>
@@ -103,7 +135,7 @@ function SaveCopies({objectId}:{objectId:string}){
         <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={busy} onClick={()=>void manage(item.id,"open")}>Open copy</button>
         <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={busy||item.status==="needs-attention"} onClick={()=>void manage(item.id,"verify")}>Verify</button>
         <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={busy||item.status==="needs-attention"} onClick={()=>void manage(item.id,"export")}>Export copy</button>
-        {(item.origin==="local"||item.origin==="appdata")&&item.status==="recorded"&&<button type="button" className="hydra-custom-button" disabled={busy} onClick={()=>void restore(item.id)}>Restore profile</button>}
+        {(item.origin==="local"||item.origin==="appdata")&&item.status==="recorded"&&<button type="button" className="hydra-custom-button" disabled={busy} onClick={()=>void restore(item.id)}>{item.purpose==="persistent-only"?"Activate profile":"Restore profile"}</button>}
         <button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={busy} onClick={()=>void manage(item.id,"trash")}>Remove backup</button>
       </div>
     </div>)}
@@ -238,7 +270,7 @@ export function RenpyWorkspace(){
       {!games.length&&<p>No installed itch.io games are available. Install a game first.</p>}
       {selected&&<p>Selected: {selected.title}. Ren’Py compatibility is checked when scanning.</p>}
     </section>
-    <ProfileGenerationTest/>
+    <details className="itch-connection__panel"><summary>Developer tests (optional)</summary><ProfileGenerationTest/></details>
     {selected&&<div key={selected.objectId} style={{display:"flex",flexDirection:"column",gap:16}}>
       <section className="itch-connection__panel"><h2>2. Find cheat codes and gallery features</h2><RenpyToolkit objectId={selected.objectId} standalone/></section>
       <SaveCopies objectId={selected.objectId}/>

@@ -87,3 +87,25 @@ test("restores a recorded backup and retains newer unrelated saves and a reversi
   assert.equal(await readFile(path.join(live,"notes.txt"),"utf8"),"untouched");
   await verifyStoredProfile(parent,original.id);
 }));
+
+test("persistent-only capture keeps story slots untouched during activation and preserves original bytes",()=>fixture(async root=>{
+  const live=path.join(root,"live"),parent=path.join(root,"profiles");
+  await mkdir(live);await mkdir(parent);
+  const original=Buffer.from([0x78,0x9c,1,2,3,0,255]);
+  await writeFile(path.join(live,"persistent"),original);
+  await writeFile(path.join(live,"persistent.bak"),"original backup bytes");
+  await writeFile(path.join(live,"1-1.save"),"old story");
+  const capture=await createSaveProfile(live,parent,async()=>{},"local","persistent-only");
+  assert.equal(capture.files,2);
+  const verified=await verifyStoredProfile(parent,capture.id);
+  assert.equal(verified.summary.purpose,"persistent-only");
+  assert.deepEqual((await readdir(verified.folder)).sort(),["manifest.json","persistent","persistent.bak"]);
+  await writeFile(path.join(live,"persistent"),"new progress");
+  await writeFile(path.join(live,"1-1.save"),"new story");
+  const restored=await restoreSaveProfile(parent,capture.id,live,"local");
+  assert.deepEqual(await readFile(path.join(live,"persistent")),original);
+  assert.equal(await readFile(path.join(live,"1-1.save"),"utf8"),"new story");
+  const safety=await verifyStoredProfile(parent,restored.safetyId);
+  assert.equal(safety.summary.purpose,"full");
+  assert.equal(await readFile(path.join(safety.folder,"persistent"),"utf8"),"new progress");
+}));

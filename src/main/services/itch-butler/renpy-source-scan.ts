@@ -154,7 +154,7 @@ export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
   const info=await lstat(root);
   if(!info.isDirectory()||info.isSymbolicLink())throw Error("Unsafe game source folder.");
   const canonical=await realpath(root);
-  const report:RenpySourceReport={sources:0,compiled:0,archives:0,archivesRead:0,compiledRead:0,partial:false,resultsLimited:false,saveDirectory:{values:[],uncertain:false},galleryFields:[],galleryTrace:[],galleryDiagnostics:{menuScopes:0,inputScopes:0,actionScopes:0,excludedScopes:0,unsupportedScopes:0},traceLimited:false,cheats:[],gallery:[]};
+  const report:RenpySourceReport={sources:0,compiled:0,archives:0,archivesRead:0,compiledRead:0,partial:false,resultsLimited:false,saveDirectory:{values:[],uncertain:false},galleryFields:[],galleryTrace:[],galleryDiagnostics:{menuScopes:0,inputScopes:0,actionScopes:0,excludedScopes:0,unsupportedScopes:0,menuIndicatorFiles:0,outsideIndicatorFiles:0,uncertainIndicatorFiles:0},traceLimited:false,cheats:[],gallery:[]};
   let visited=0,total=0,packedTotal=0,traceBytes=0;
   const traceSources:TraceSource[]=[];
   const pending=[canonical],seen=new Set<string>();

@@ -38,7 +38,13 @@ export function RenpyToolkit({objectId,standalone=false}:{objectId:string;standa
           {report.galleryDiagnostics&&<div className="itch-connection__panel">
             <h4>Gallery menu diagnostics</h4>
             <p>{report.galleryDiagnostics.menuScopes} source file(s) with possible unlock-menu evidence · {report.galleryDiagnostics.inputScopes} with input evidence · {report.galleryDiagnostics.actionScopes} with action evidence</p>
-            {!!report.galleryDiagnostics.excludedScopes&&<small>{report.galleryDiagnostics.excludedScopes} file(s) excluded from code tracing because of access-control indicators. Protected checks are not analysed.</small>}
+            {!!report.galleryDiagnostics.excludedScopes&&<div className="itch-connection__panel">
+              <strong>Access-control warning placement</strong>
+              <p>{report.galleryDiagnostics.menuIndicatorFiles} file(s): indicators within a possible gallery menu</p>
+              <p>{report.galleryDiagnostics.outsideIndicatorFiles} file(s): indicators outside identified gallery menus</p>
+              <p>{report.galleryDiagnostics.uncertainIndicatorFiles} file(s): placement uncertain</p>
+              <small>These are static indicators, not proof of a paid or unrestricted feature. All {report.galleryDiagnostics.excludedScopes} flagged file(s) remain excluded from code tracing. Use an official code or developer documentation for restricted or ambiguous features.</small>
+            </div>}
             {!!report.galleryDiagnostics.unsupportedScopes&&<small>{report.galleryDiagnostics.unsupportedScopes} file(s) skipped by conservative multiline-string handling.</small>}
             {!report.galleryTrace.length&&<p>No supported cross-file menu links resolved. The menu may use unsupported screen structures, or the relevant source may have been excluded.</p>}
             <small>Counts describe file-level indicators, not verified menus or code availability.</small>

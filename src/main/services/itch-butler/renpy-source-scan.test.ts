@@ -208,7 +208,35 @@ test("menu diagnostics report aggregate evidence without exposing protected sour
     {file:"gallery.rpy",source:'screen gallery():\n    textbutton "Unlock gallery" action Show("bonus")\n    input value ScreenVariableInputValue("answer")\n    text "premium"'},
     {file:"replay.rpy",source:'screen replay():\n    text "Unlock gallery"\n    input:\n        length 20'}
   ]);
-  assert.deepEqual(r.diagnostics,{menuScopes:2,inputScopes:2,actionScopes:1,excludedScopes:1,unsupportedScopes:0});
+  assert.deepEqual(r.diagnostics,{menuScopes:2,inputScopes:2,actionScopes:1,excludedScopes:1,unsupportedScopes:0,menuIndicatorFiles:1,outsideIndicatorFiles:0,uncertainIndicatorFiles:0});
   assert.equal(r.hits.length,0);
   assert.equal(r.evidence.length,0);
+});
+
+test("distinguishes warning placement without making excluded codes available",()=>{
+  const separate=screenDemo+"\n\nscreen account_settings():\n    text \"premium\"";
+  const direct=screenDemo.replace("Unlock gallery","Unlock premium gallery");
+  const unknown=screenDemo+"\n# premium\n\"\"\"ambiguous multiline source\"\"\"";
+  const report=traceGalleryMenus([
+    {file:"gallery.rpy",source:separate},
+    {file:"replay.rpy",source:direct},
+    {file:"gallery_extra.rpy",source:unknown}
+  ]);
+  assert.equal(report.diagnostics.excludedScopes,3);
+  assert.equal(report.diagnostics.menuIndicatorFiles,1);
+  assert.equal(report.diagnostics.outsideIndicatorFiles,1);
+  assert.equal(report.diagnostics.uncertainIndicatorFiles,1);
+  assert.deepEqual(report.hits,[]);
+  assert.deepEqual(report.evidence,[]);
+  assert.ok(!JSON.stringify(report).includes("DEMO42"));
+});
+test("keeps ordinary gameplay tracing functional alongside excluded files",()=>{
+  const report=traceGalleryMenus([
+    {file:"gallery.rpy",source:screenDemo},
+    {file:"other_gallery.rpy",source:screenDemo.replace("Unlock gallery","Unlock premium gallery").replace("DEMO42","BLOCKED42")}
+  ]);
+  assert.equal(report.hits.length,1);
+  assert.equal(report.hits[0].code,"DEMO42");
+  assert.equal(report.diagnostics.menuIndicatorFiles,1);
+  assert.ok(!JSON.stringify(report).includes("BLOCKED42"));
 });

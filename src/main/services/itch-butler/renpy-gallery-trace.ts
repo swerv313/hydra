@@ -4,7 +4,7 @@
 export type TraceSource={file:string;source:string};
 export type TraceHit={code:string;file:string;line:number;purpose:"gallery";reason:string;effect:string;entry:string};
 export type TraceEvidence={file:string;line:number;entry:string;target:string;status:"linked"|"unresolved"|"excluded"};
-export type TraceDiagnostics={menuScopes:number;inputScopes:number;actionScopes:number;excludedScopes:number;unsupportedScopes:number};
+export type TraceDiagnostics={menuScopes:number;inputScopes:number;actionScopes:number;excludedScopes:number;unsupportedScopes:number;menuIndicatorFiles:number;outsideIndicatorFiles:number;uncertainIndicatorFiles:number};
 type Scope={file:string;name:string;kind:string;line:number;lines:string[];restricted:boolean};
 const protectedTerms=/(?:patreon|subscriber|subscription|purchase|payment|premium|licen[cs]e|authenticat|authorization|api[_ ]?key|token|password|supporter|donat|entitlement|dlc|paywall|patron|paid[_ ]?content|access[_ ]?key|secret|redeem|tier)/i;
 const safeName=/^[A-Za-z_]\w{0,79}$/;
@@ -34,11 +34,34 @@ function body(lines:string[],at:number){
 }
 const galleryEffect=(s:string)=>/^\s*(?:\$\s*)?(?:persistent\.)?[A-Za-z_]\w*(?:gallery|replay)\w*\s*=\s*True\s*$/im.test(s)||/^\s*(?:\$\s*)?persistent\.(?:gallery|replay)\w*\s*=\s*True\s*$/im.test(s);
 const ordinaryEffects=(s:string)=>s.split("\n").every(l=>!l.trim()||/^\s*(?:\$\s*)?persistent\.[A-Za-z_]\w*(?:gallery|replay)\w*\s*=\s*True\s*$/i.test(l)||/^\s*(?:\$\s*)?persistent\.(?:gallery|replay)\w*\s*=\s*True\s*$/i.test(l)||/^\s*(?:\$\s*)?renpy\.save_persistent\(\)\s*$/.test(l)||/^\s*(?:pass|return(?: True)?)\s*$/.test(l));
+// This pass classifies warning placement only. It never reads code values,
+// follows validation functions, or overrides the existing exclusion.
+function classifyMenuIndicators(src:TraceSource):"menu"|"outside"|"uncertain"{
+  if(protectedTerms.test(src.file)||/'''|"""/.test(src.source))return "uncertain";
+  const lines=src.source.split(/\r?\n/);
+  let menuCount=0,menuIndicator=false,scanned=0;
+  for(let i=0;i<lines.length;i++){
+    const header=/^(?:screen|label)\s+([A-Za-z_]\w*)\s*(?:\([^)]*\))?\s*:\s*$/.exec(stripComment(lines[i]));
+    if(!header)continue;
+    if(++scanned>5000)return "uncertain";
+    let end=i+1;
+    while(end<lines.length&&(!lines[end].trim()||indent(lines[end])>0))end++;
+    if(end-i>2000)return "uncertain";
+    const block=lines.slice(i,end).join("\n");
+    if((gallery.test(header[1])||gallery.test(src.file))&&unlock.test(block)){
+      menuCount++;
+      if(protectedTerms.test(block))menuIndicator=true;
+    }
+    i=end-1;
+  }
+  if(!menuCount)return "uncertain";
+  return menuIndicator?"menu":"outside";
+}
 export function traceGalleryMenus(sources:readonly TraceSource[]){
   const scopes:Scope[]=[];
   const evidence:TraceEvidence[]=[],hits:TraceHit[]=[];
   let limited=false,visits=0;
-  const diagnostics:TraceDiagnostics={menuScopes:0,inputScopes:0,actionScopes:0,excludedScopes:0,unsupportedScopes:0};
+  const diagnostics:TraceDiagnostics={menuScopes:0,inputScopes:0,actionScopes:0,excludedScopes:0,unsupportedScopes:0,menuIndicatorFiles:0,outsideIndicatorFiles:0,uncertainIndicatorFiles:0};
   const definitions=new Map<string,string|null>();
   for(const src of sources){
     // Count broad gallery UI evidence independently of code extraction.
@@ -51,7 +74,13 @@ export function traceGalleryMenus(sources:readonly TraceSource[]){
       diagnostics.menuScopes++;
       if(/\brenpy\.input\s*\(|^\s*input(?:\s|:)/m.test(src.source))diagnostics.inputScopes++;
       if(/\b(?:action|call|jump|use|Function|Show|Call|Jump)\b/.test(src.source))diagnostics.actionScopes++;
-      if(excluded)diagnostics.excludedScopes++;
+      if(excluded){
+        diagnostics.excludedScopes++;
+        const placement=classifyMenuIndicators(src);
+        if(placement==="menu")diagnostics.menuIndicatorFiles++;
+        else if(placement==="outside")diagnostics.outsideIndicatorFiles++;
+        else diagnostics.uncertainIndicatorFiles++;
+      }
       else if(multiline)diagnostics.unsupportedScopes++;
     }
     if(excluded)continue;

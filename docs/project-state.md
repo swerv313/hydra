@@ -2,6 +2,10 @@
 
 Updated 13 December 2026. Read [AGENTS.md](../AGENTS.md) and the [development guide](butler-development.md). The owner authorized a timed local gallery feature after the fast checks. Windows distribution remains unverified.
 
+## Build 309 owner verification and next milestone
+
+Build 309 passed Windows build, validation, protocol and publication. World Tamer owner screenshot confirmed two possible unlock-menu files, two input/action indicators, both files excluded and zero resolved links. This does not establish the gallery's entitlement requirements. The next change reports aggregate warning placement (inside identified menu, elsewhere, uncertain), keeps protected/ambiguous files excluded and adds synthetic negative tests. No code extraction from excluded files or access changes. Windows CI and real-game verification pending. Build 309 restored all 1,319 Yarn archives but dependency installation took 294 s, with approximately 10m58s total processing versus 9m55s for build 308. Warm cache has not improved end-to-end duration; keep local watcher as the preferred development route.
+
 ## Next scanner milestone
 
 Build 308 passed Windows packaging, validation (111/111), catalogue regression tests (27/27) and test publication. The owner confirmed a World Tamer scan with 102 readable sources, 102/102 compiled scripts, 5/5 archive indexes, 100 displayed references and zero code candidates. Full compiled control flow is not established. This change prioritises unlock references within bounded result lists and adds aggregate menu/input/action diagnostics, with protected and unsupported source exclusions retained. No actual game code or access checks resolved. Added synthetic regression tests; Windows CI and owner verification pending. Build 308 was the first cold archive-cache run (1,319 Yarn archives populated); a warm-cache comparison is still needed.

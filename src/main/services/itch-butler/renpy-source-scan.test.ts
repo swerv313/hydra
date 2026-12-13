@@ -147,3 +147,39 @@ test("integrates cross-file trace in the installed source scanner",async()=>{
     assert.equal(await readFile(path.join(root,"bonus.rpy"),"utf8"),demoHandler.source);
   }finally{await rm(root,{recursive:true,force:true});}
 });
+
+const screenDemo = [
+  "screen gallery():",
+  '    default answer = ""',
+  '    input value ScreenVariableInputValue("answer")',
+  '    if answer.strip() == "DEMO42":',
+  '        textbutton "Unlock gallery" action SetField(persistent, "gallery_open", True)',
+].join("\n");
+
+test("links a screen-bound gallery input to a guarded gameplay button", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "hydra-gallery-screen-"));
+  try {
+    await writeFile(path.join(root, "gallery.rpy"), screenDemo);
+    const report = await scanRenpySource(root);
+    const hit = report.cheats.find(item => item.code === "DEMO42");
+    assert.equal(hit?.entry, "gallery");
+    assert.equal(hit?.line, 4);
+    assert.match(hit?.effect ?? "", /Button sets/);
+    assert.equal(await readFile(path.join(root, "gallery.rpy"), "utf8"), screenDemo);
+  } finally {
+    await rm(root, {recursive: true, force: true});
+  }
+});
+
+test("screen tracing requires a matching input and one ordinary gallery action", () => {
+  for (const source of [
+    screenDemo.replace('Value("answer")', 'Value("other")'),
+    screenDemo.replace("gallery_open", "other_setting"),
+    screenDemo.replace("Unlock gallery", "Unlock premium gallery"),
+    screenDemo.replace("True)", "False)"),
+    screenDemo + "\n        timer 1 action Function(other)",
+    screenDemo.replace("    if answer", "screen gallery_unlock():\n    if answer"),
+  ]) {
+    assert.deepEqual(traceGalleryMenus([{file: "gallery.rpy", source}]).hits, []);
+  }
+});

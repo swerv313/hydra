@@ -8,6 +8,10 @@ Gallery Manager → Scan gallery compatibility now compares the game folder and 
 
 Local Linux timing from the initial test start through the retest was 68 seconds. Baseline 39/39 in 15 s, implementation 39 s and retest 42/42 in 14 s. The three new synthetic tests cover equality, differing candidates, trailing bytes, missing and unsupported inputs. Timing excludes separate TypeScript checks and packaging.
 
+## Gallery screen discovery
+
+The installed-source scanner now links a screen-local text input to a literal comparison and a single guarded gallery or replay button. It only reports a possible code. No game code runs and no save is modified. The Ren’Py suite passed 44/44 in 4.8 s, including a synthetic installed folder and negative cases for mismatched inputs, protected or unrelated effects, other screens and additional actions. The scanner edit and retest took 28 s after inspection. Targeted TypeScript checks passed for the comparison and scanner. No World Tamer scan, unlock, Windows package or release was performed.
+
 ## Feature priorities
 
 The immediate goal is to determine how existing Ren’Py saves or persistent profiles affect gallery availability, starting with World Tamer. Test known profiles on verified copies, preserve story slots and keep a recoverable backup. No gallery unlock or safe direct flag edit is established. Refine existing cheat and gallery detection across more games. Later extend the toolkit with separate engine support for Unity Mono/IL2CPP and potentially RPG Maker.

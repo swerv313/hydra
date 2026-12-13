@@ -69,10 +69,16 @@ export function traceGalleryMenus(sources:readonly TraceSource[]){
     if(scope.restricted||seen.has(scope.name))return;
     seen.add(scope.name);
     const inputNames=new Set<string>();
-    // Only actual renpy.input assignments qualify as a user-input origin.
+    // A screen input and its guarded button must belong to the same screen.
+    // Only accept a single explicit action with no additional side effects.
+    const screenInputs = new Set<string>();
     for(const line of scope.lines){
       const input=/^\s*(?:\$\s*)?([A-Za-z_]\w*)\s*=\s*renpy\.input\(/.exec(line);
       if(input&&!protectedTerms.test(input[1]))inputNames.add(input[1]);
+      if (scope.kind === "screen") {
+        const binding = /^\s*input\s+value\s+ScreenVariableInputValue\(\s*(["'])([A-Za-z_]\w{0,79})\1\s*\)\s*$/.exec(line);
+        if (binding) screenInputs.add(binding[2]);
+      }
     }
     for(let i=1;i<scope.lines.length;i++){
       const line=scope.lines[i];
@@ -80,9 +86,18 @@ export function traceGalleryMenus(sources:readonly TraceSource[]){
       const reverse=/^\s*(?:if|elif)\s+(["'])([^"'\\\r\n]{2,80})\1\s*==\s*([A-Za-z_]\w*)\s*:\s*$/.exec(line);
       const variable=cond?.[1]??reverse?.[3];
       const code=cond?(cond[3]??definitions.get(cond[4])):reverse?.[2];
-      if(variable&&inputNames.has(variable)&&code&&safeCode.test(code)&&!protectedTerms.test(code)){
+      if(variable&&(inputNames.has(variable)||screenInputs.has(variable))&&code&&safeCode.test(code)&&!protectedTerms.test(code)){
         const effect=body(scope.lines,i);
-        if(galleryEffect(effect)&&ordinaryEffects(effect)){
+        const button = screenInputs.has(variable) &&
+          /^\s*textbutton\s+(["'])[^"'\\\r\n]{1,80}\1\s+action\s+SetField\(\s*persistent\s*,\s*(["'])(?:gallery|replay)\w{0,72}\2\s*,\s*True\s*\)\s*$/.test(effect);
+        if (button) {
+          if (hits.length < 100) hits.push({
+            code, file: scope.file, line: scope.line+i, purpose: "gallery",
+            reason: "Gallery screen input → literal comparison → gallery button (static source evidence)",
+            effect: "Button sets a gallery/replay flag", entry: entry.name,
+          });
+          else limited = true;
+        } else if(inputNames.has(variable)&&galleryEffect(effect)&&ordinaryEffects(effect)){
           if(hits.length<100)hits.push({code,file:scope.file,line:scope.line+i,purpose:"gallery",reason:"Gallery menu → input → literal comparison → visible gallery flag (static source evidence)",effect:"Enables a gallery/replay flag",entry:entry.name});
           else limited=true;
         }

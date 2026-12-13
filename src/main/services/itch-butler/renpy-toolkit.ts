@@ -246,7 +246,7 @@ export function scanRenpyGalleryCompatibility(id:unknown){
   return withSaveLock(id,async gameId=>{
     const context=await saveContext(gameId);
     const fields=context.report.galleryFields.map(x=>x.name);
-    const locations=[];
+    const locations:(typeof context.locations[number]&{readable:boolean;trailingData:boolean;matchedFields:number;reason:string})[]=[];
     for(const location of context.locations.filter(x=>x.persistent)){
       try{
         const report=await inspectPersistentFile(location.folder,fields);

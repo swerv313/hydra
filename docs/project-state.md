@@ -28,6 +28,8 @@ The cloud workspace started on a main-based checkout. Local work on `local/butle
 
 ## Workflow milestone
 
+- Fixed a local watcher race where a second rebuild removed the Electron entry during restart. Local watch mode retains compiled files and batches rapid saves. Two consecutive Linux main-process rebuilds restarted Electron with the entry present and Hydra Launcher reopened. Release build settings are unchanged.
+
 - The base optimization runs validation and packaging in parallel, cancels superseded work before publishing, caches Electron earlier and uses compressed Yarn archives. Postinstall retains the native Electron load check. Manual dispatch and feature code pushes remain enabled.
 - Added isolated development watch mode, a Windows launcher and focused test command. Added mirror counts and a locked comparison with the published test version. Older or repeated runs skip upload. Missing or malformed state stops publication.
 - Focused Ren’Py checks passed 39/39 twice with the development app open on Linux. End-to-end local command times were 13.8 s and 10.4 s. Use the focused watch command for edits and keep broader release checks intact. No benchmark builds requested.

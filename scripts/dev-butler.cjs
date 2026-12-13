@@ -29,9 +29,15 @@ process.env.ELECTRON_CLI_ARGS = JSON.stringify([
   `--user-data-dir=${profile}`,
 ]);
 
-// Same watch configuration as electron-vite dev --watch.
+// Keep the previous entry and chunks available if another save starts a
+// rebuild while Electron is restarting. Release builds still clean output.
 import("electron-vite")
-  .then(({ createServer }) => createServer({ build: { watch: {} } }, {}))
+  .then(({ createServer }) =>
+    createServer(
+      { build: { watch: { buildDelay: 200 }, emptyOutDir: false } },
+      {}
+    )
+  )
   .catch((error) => {
     console.error(error);
     process.exit(1);

@@ -56,6 +56,7 @@ export function RenpyReport({report}:{report:RenpySourceReport}){
             {(report.partial||report.compiledRead<report.compiled||report.archivesRead<report.archives)&&<small>Some files could not be read within supported formats or scan limits.</small>}
             {report.resultsLimited&&<small>Results capped at 100 per category. This does not indicate a file read failure or a scene count.</small>}
             <small>Compiled analysis reads embedded expressions, not full decompiled code. Translations are skipped.</small>
+            {!!report.compiledExcluded&&<small>{report.compiledExcluded} compiled script(s) withheld from code discovery due to possible access-control indicators.</small>}
             <h4>Gallery and replay references — unlock menus first ({report.gallery.length})</h4>
             <div style={{maxHeight:240,overflowY:"auto",display:"flex",flexDirection:"column",gap:6}}>
               {report.gallery.map((ref,i)=><small key={i} style={{overflowWrap:"anywhere"}}>{ref.summary??ref.kind} · {ref.file}{ref.line?":"+ref.line:" (compiled)"}</small>)}

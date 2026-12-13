@@ -1,3 +1,4 @@
+import type { ToolkitCodeRequest, ToolkitCodeResult } from "../shared/toolkit-codes";
 // See the Electron documentation for details on how to use preload scripts:
 // https://www.electronjs.org/docs/latest/tutorial/process-model#preload-scripts
 import type { ToolkitRequest, ToolkitResult, LegacyRenpyResult } from "../shared/toolkit";
@@ -196,6 +197,7 @@ contextBridge.exposeInMainWorld("electron", {
   backupRenpyProfile:(objectId:string,location:"local"|"appdata"|"all")=>ipcRenderer.invoke("itch:renpy-backup-profile",objectId,location),
   importRenpySave:(objectId:string)=>ipcRenderer.invoke("itch:renpy-import-save",objectId),
   openRenpyProfiles:(objectId:string)=>ipcRenderer.invoke("itch:renpy-open-profiles",objectId),
+  manageToolkitCodes:(request:ToolkitCodeRequest):Promise<ToolkitCodeResult>=>ipcRenderer.invoke("itch:toolkit-user-codes",request),
   inspectToolkit: ({objectId, operation}: ToolkitRequest): Promise<ToolkitResult> =>
     ipcRenderer.invoke("itch:toolkit-inspect", objectId, operation),
   scanRenpyToolkit:(objectId:string): Promise<LegacyRenpyResult> =>ipcRenderer.invoke("itch:renpy-scan",objectId),

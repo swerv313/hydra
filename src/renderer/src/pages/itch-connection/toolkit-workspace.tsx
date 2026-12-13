@@ -8,6 +8,7 @@ import type {
 } from "../../../../shared/toolkit";
 import { ProfileGenerationTest } from "./renpy-workspace";
 import { engineViews } from "./engine-views";
+import { ToolkitUserCodes } from "./toolkit-user-codes";
 import "./itch-connection.css";
 import "../../components/hydra-custom-buttons.css";
 
@@ -165,7 +166,7 @@ export function ToolkitWorkspace() {
         <ProfileGenerationTest />
       </details>
       {selected && (
-        <InstalledTools key={selected.objectId} objectId={selected.objectId} />
+        <div key={selected.objectId} style={{display:"flex",flexDirection:"column",gap:16}}><InstalledTools objectId={selected.objectId}/><ToolkitUserCodes objectId={selected.objectId}/></div>
       )}
     </div>
   );

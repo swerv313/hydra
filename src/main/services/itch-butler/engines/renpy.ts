@@ -32,7 +32,7 @@ export const renpyAdapter: EngineAdapter<"renpy"> = {
           diagnostics.push("partial");
         if (report.resultsLimited || report.traceLimited)
           diagnostics.push("limited");
-        if (report.galleryDiagnostics.excludedScopes)
+        if (report.galleryDiagnostics.excludedScopes || report.compiledExcluded)
           diagnostics.push("excluded");
         return {
           ...detection,

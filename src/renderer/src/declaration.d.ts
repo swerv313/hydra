@@ -1,3 +1,4 @@
+import type { ToolkitCodeRequest, ToolkitCodeResult } from "../../shared/toolkit-codes";
 import type { ToolkitRequest, ToolkitResult, LegacyRenpyResult } from "../../shared/toolkit";
 import type { AuthPage, Downloader } from "@shared";
 import type {
@@ -206,6 +207,7 @@ declare global {
     backupRenpyProfile:(objectId:string,location:"local"|"appdata"|"all")=>Promise<{ok:boolean;message:string;profiles?:{id:string;files:number;bytes:number}[]}>;
     importRenpySave:(objectId:string)=>Promise<{ok:boolean;message:string;copy?:{name:string;bytes:number;sha256:string}}>;
     openRenpyProfiles:(objectId:string)=>Promise<{ok:boolean;message:string}>;
+    manageToolkitCodes:(request:ToolkitCodeRequest)=>Promise<ToolkitCodeResult>;
     inspectToolkit:(request:ToolkitRequest)=>Promise<ToolkitResult>;
     scanRenpyToolkit:(objectId:string)=>Promise<LegacyRenpyResult>;
     startItchGameUpdate:(objectId:string,limit:number)=>Promise<{ok:boolean;message:string}>;

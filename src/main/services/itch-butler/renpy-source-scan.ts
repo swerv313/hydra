@@ -3,7 +3,7 @@ export type { CheatCandidate, GalleryReference, GalleryFieldEvidence, RenpySourc
 import { traceGalleryMenus } from "./renpy-gallery-trace.ts";
 import type { TraceSource } from "./renpy-gallery-trace.ts";
 import { saveDirectoryEvidence } from "./renpy-save-profile.ts";
-import { compiledExpressions, readRpaIndex, readRpaScript, MAX_PACKED_SCRIPT } from "./renpy-packed-data.ts";
+import { inspectCompiledExpressions, readRpaIndex, readRpaScript, MAX_PACKED_SCRIPT } from "./renpy-packed-data.ts";
 import { lstat, realpath, readdir, open } from "node:fs/promises";
 import path from "node:path";
 
@@ -92,6 +92,7 @@ export function scanRenpyText(source:string,file:string){
   const cheats:CheatCandidate[]=[],gallery:GalleryReference[]=[];
   const galleryFields:GalleryFieldEvidence[]=[];
   const fieldNames=new Set<string>();
+  const galleryObjects=new Set<string>();
   const excludedFile=accessControl.test(file+" "+source);
   let resultsLimited=false;
   const lines=source.split(/\r?\n/).map(withoutComment);
@@ -100,7 +101,7 @@ export function scanRenpyText(source:string,file:string){
     if(!line.trim())continue;
     const context=lines.slice(Math.max(0,index-6),Math.min(lines.length,index+5)).join("\n");
     const galleryContext=galleryUnlock.test(file+" "+context);
-    for(const m of line.matchAll(comparisons)){
+    for(const m of excludedFile?[]:line.matchAll(comparisons)){
       const menu=menuContext(lines,index);
       const body=branchBody(lines,index);
       const cheatContext=codeContext.test(file+" "+context+" "+(menu?.name??""));
@@ -113,7 +114,20 @@ export function scanRenpyText(source:string,file:string){
       const effect=effectOf(body);
       cheats.push({code,file,line:index+1,purpose:galleryContext||effect?.includes("gallery/replay")?"gallery":"cheat",reason:explicit?"Explicit cheat/gallery code comparison":"Code comparison in a cheat/gallery context",effect,entry:menu&&codeContext.test(menu.name)?menu.name:undefined});
     }
-    const ref=galleryFinding(line,context,file,index+1);
+    // Recognise direct declarations and known Gallery API calls in readable
+    // source, without guessing object identities from unrelated method names.
+    if(!excludedFile){
+      const declared=/^\s*(?:(?:define|default)\s+|\$\s*)?([A-Za-z_]\w{0,79})\s*=\s*Gallery\(\s*\)\s*$/.exec(line);
+      if(declared&&galleryObjects.size<100)galleryObjects.add(declared[1]);
+    }
+    let ref=galleryFinding(line,context,file,index+1);
+    if(!ref&&!excludedFile){
+      const call=/^\s*(?:\$\s*)?([A-Za-z_]\w{0,79})\.(button|image|condition|allprior|unlock|unlock_image)\s*\(/.exec(line);
+      if(call&&galleryObjects.has(call[1])){
+        const method=call[2];
+        ref={file,line:index+1,kind:"gallery",mechanism:method==="condition"?"condition":/^(?:allprior|unlock|unlock_image)$/.test(method)?"seen":"menu",summary:"Standard Ren’Py Gallery API reference"};
+      }
+    }
     // Read-only evidence, not a decision about which values to change.
     // Inspect custom field names in explicitly gallery-related conditions.
     if(!excludedFile&&/\bpersistent\./.test(line)&&!accessControl.test(context)){
@@ -152,7 +166,7 @@ export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
   const info=await lstat(root);
   if(!info.isDirectory()||info.isSymbolicLink())throw Error("Unsafe game source folder.");
   const canonical=await realpath(root);
-  const report:RenpySourceReport={sources:0,compiled:0,archives:0,archivesRead:0,compiledRead:0,partial:false,resultsLimited:false,saveDirectory:{values:[],uncertain:false},galleryFields:[],galleryTrace:[],galleryDiagnostics:{menuScopes:0,inputScopes:0,actionScopes:0,excludedScopes:0,unsupportedScopes:0,menuIndicatorFiles:0,outsideIndicatorFiles:0,uncertainIndicatorFiles:0},traceLimited:false,cheats:[],gallery:[]};
+  const report:RenpySourceReport={sources:0,compiled:0,archives:0,archivesRead:0,compiledRead:0,compiledExcluded:0,partial:false,resultsLimited:false,saveDirectory:{values:[],uncertain:false},galleryFields:[],galleryTrace:[],galleryDiagnostics:{menuScopes:0,inputScopes:0,actionScopes:0,excludedScopes:0,unsupportedScopes:0,menuIndicatorFiles:0,outsideIndicatorFiles:0,uncertainIndicatorFiles:0},traceLimited:false,cheats:[],gallery:[]};
   let visited=0,total=0,packedTotal=0,traceBytes=0;
   const traceSources:TraceSource[]=[];
   const pending=[canonical],seen=new Set<string>();
@@ -179,8 +193,13 @@ export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
   }
   function inspect(data:Buffer,file:string){
     if(/\.rpyc$/i.test(file)){
-      const expressions=compiledExpressions(data);
-      for(const expression of expressions)add(scanRenpyText(expression,file),true);
+      const {expressions,restricted}=inspectCompiledExpressions(data,accessControl);
+      if(restricted)report.compiledExcluded=(report.compiledExcluded??0)+1;
+      for(const expression of expressions){
+        const findings=scanRenpyText(expression,file);
+        if(restricted)findings.cheats=[];
+        add(findings,true);
+      }
       report.compiledRead++;
       return;
     }

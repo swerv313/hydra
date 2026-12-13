@@ -212,3 +212,15 @@ test("nested layout depth limit prevents dispatch to a competing clear layout", 
     assert.ok(!competing.ok && competing.reason === "limited");
     assert.equal("report" in competing, false);
   }));
+
+import { addCodeRecord, parseCodeRecords, removeCodeRecord } from "./engines/code-records.ts";
+test("user-entered codes remain separate records and preserve exact text",()=>{
+  const id="12345678-1234-1234-1234-123456789abc";
+  const records=addCodeRecord([],id," Official demo ","Demo42!");
+  assert.deepEqual(parseCodeRecords(JSON.stringify(records)),[{id,label:"Official demo",code:"Demo42!"}]);
+  assert.throws(()=>addCodeRecord(records,id,"duplicate","Demo42!"));
+  assert.throws(()=>addCodeRecord([],id,"bad","line\nbreak"));
+  assert.deepEqual(removeCodeRecord(records,id),[]);
+  assert.throws(()=>parseCodeRecords('{"bad":true}'));
+  assert.throws(()=>parseCodeRecords(JSON.stringify([...records,...records])));
+});

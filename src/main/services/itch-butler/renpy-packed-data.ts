@@ -119,7 +119,7 @@ export async function readRpaScript(handle:FileHandle,entry:PackedEntry){
   for(const part of entry.parts){parts.push(part.prefix,await exact(handle,part.offset,part.length));}
   return Buffer.concat(parts,entry.bytes);
 }
-export function compiledExpressions(data:Buffer){
+export function inspectCompiledExpressions(data:Buffer,warning?:RegExp){
   if(data.length>MAX_PACKED_SCRIPT)throw Error("Compiled script exceeds limit");
   let compressed=data;
   if(data.subarray(0,10).toString("ascii")==="RENPY RPC2"){
@@ -135,12 +135,15 @@ export function compiledExpressions(data:Buffer){
   }
   const raw=inflateSync(compressed,{maxOutputLength:MAX_PICKLE});
   const expressions:string[]=[];
+  let restricted=false;
   // Tokenize only: do not reconstruct AST objects, resolve globals or call Python.
   for(const {op,value} of tokens(raw)){
     if(![0x58,0x8c,0x8d,0x55,0x54].includes(op))continue;
     const s=typeof value==="string"?value:Buffer.isBuffer(value)?value.toString("utf8"):"";
-    if(s.length<=32768&&/(?:==|Gallery\s*\(|Replay\s*\(|renpy\.replay|persistent\.\w*gallery|unlock[_ ]?gallery)/i.test(s))expressions.push(s);
+    if(warning?.test(s))restricted=true;
+    if(s.length<=32768&&/(?:==|Gallery\s*\(|Replay\s*\(|renpy\.replay|persistent\.\w*gallery|unlock[_ ]?gallery|\b(?:renpy\.)?(?:seen_label|seen_image|seen_audio)\s*\()/i.test(s))expressions.push(s);
     if(expressions.length>2000)throw Error("Too many compiled expressions");
   }
-  return expressions;
+  return {expressions,restricted};
 }
+export function compiledExpressions(data:Buffer){return inspectCompiledExpressions(data).expressions;}

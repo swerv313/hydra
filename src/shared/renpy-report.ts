@@ -38,6 +38,7 @@ export type RenpySourceReport = {
   archives: number;
   archivesRead: number;
   compiledRead: number;
+  compiledExcluded?: number;
   partial: boolean;
   resultsLimited: boolean;
   saveDirectory: { values: string[]; uncertain: boolean };

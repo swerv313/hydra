@@ -2,6 +2,10 @@
 
 Updated 14 December 2026 (Sydney). Read [AGENTS.md](../AGENTS.md), the [development guide](butler-development.md) and [engine registration notes](toolkit-engines.md). Entries below the current milestone are historical snapshots.
 
+## Next toolkit milestone
+
+Owner reported all nine manual regression checks for 311 passed (automatic update, Library/settings, toolkit, Ren’Py detection, scan, diagnostics, save profile visibility, switching games and launch). The next change adds engine-neutral encrypted personal code management, with per-Library-game isolation, masked display, explicit reveal/copy and removal, no automatic application or plaintext fallback. Standard Gallery API evidence is improved and additional compiled seen-content expressions are recognised; compiled analysis is still expression-only. Whole-file access indicators also exclude legacy literal candidates. No protected codes, game files or saves modified. Synthetic regression coverage added; Windows encryption, UI and CI validation pending. No local Codex environment available. Beta unchanged.
+
 ## Butler Test 311 published
 
 The reviewed engine foundation fast-forwarded into `feature/itch-butler-connection` at [65f005b61](https://github.com/swerv313/hydra/commit/65f005b61cd4bbe12cde3ae6f38fcdbec0bcaaed). The [normal Windows workflow](https://github.com/swerv313/hydra/actions/runs/49116512766) passed in 11 min, including 126/126 validation tests and 27/27 catalogue checks, type checking, packaging and publication. Protocol validation passed separately. All 1,319 Yarn archives restored. Dependency installation took 281 s and Windows packaging took 236 s.

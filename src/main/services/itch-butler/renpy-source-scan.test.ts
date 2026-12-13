@@ -240,3 +240,34 @@ test("keeps ordinary gameplay tracing functional alongside excluded files",()=>{
   assert.equal(report.diagnostics.menuIndicatorFiles,1);
   assert.ok(!JSON.stringify(report).includes("BLOCKED42"));
 });
+
+test("recognises standard gallery methods on a directly declared Gallery object",()=>{
+  const r=scanRenpyText('init python:\n    photos = Gallery()\n    photos.button("example")\n    photos.image("example")\n    photos.allprior()\n    unrelated.button("other")',"extras.rpy");
+  assert.ok(r.gallery.some(x=>x.line===3&&x.summary==="Standard Ren’Py Gallery API reference"));
+  assert.ok(r.gallery.some(x=>x.line===5&&x.mechanism==="seen"));
+  assert.ok(!r.gallery.some(x=>x.line===6));
+});
+test("does not disclose literal codes from a file with distant access-control indicators",()=>{
+  const source='label cheat_menu:\n    if cheat_code == "DEMO42":\n        pass\n'+Array(20).fill("    pass").join("\n")+'\nlabel premium_menu:\n    pass';
+  assert.deepEqual(scanRenpyText(source,"extras.rpy").cheats,[]);
+});
+
+import { deflateSync } from "node:zlib";
+function compiledStringFixture(strings:string[]){
+  const raw=Buffer.concat([Buffer.from([0x80,4,0x5d,0x28]),...strings.map(s=>{
+    const b=Buffer.from(s);return Buffer.concat([Buffer.from([0x8c,b.length]),b]);
+  }),Buffer.from([0x65,0x2e])]);
+  return deflateSync(raw);
+}
+test("recognises compiled seen-content references and withholds candidates when access warnings appear elsewhere",async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),"hydra-compiled-evidence-"));
+  try{
+    const file=path.join(root,"gallery.rpyc");
+    await writeFile(file,compiledStringFixture(['renpy.seen_label("demo")','cheat_code == "DEMO42"','premium']));
+    const report=await scanRenpySource(root);
+    assert.equal(report.compiledRead,1);
+    assert.equal(report.compiledExcluded,1);
+    assert.ok(report.gallery.some(x=>x.mechanism==="seen"));
+    assert.deepEqual(report.cheats,[]);
+  }finally{await rm(root,{recursive:true,force:true});}
+});

@@ -22,6 +22,7 @@ The watcher uses `%LOCALAPPDATA%\Hydra Butler Dev` on Windows and a dedicated fo
 | Change | Local check |
 | --- | --- |
 | One service, for example OAuth | `node --experimental-strip-types --test src/main/services/itch-butler/oauth.test.ts` |
+| Ren’Py scanner, profiles and saves | `npm run watch:renpy` during edits or `npm run test:renpy` once |
 | Butler services and catalogue | `npm run test:butler` |
 | Main or preload | `npm run typecheck:node` |
 | Renderer | `npm run typecheck:web` |

@@ -2,6 +2,12 @@
 
 Updated 14 December 2026 (Sydney). Read [AGENTS.md](../AGENTS.md), the [development guide](butler-development.md) and [engine registration notes](toolkit-engines.md). Entries below the current milestone are historical snapshots.
 
+## Butler Test 311 published
+
+The reviewed engine foundation fast-forwarded into `feature/itch-butler-connection` at [65f005b61](https://github.com/swerv313/hydra/commit/65f005b61cd4bbe12cde3ae6f38fcdbec0bcaaed). The [normal Windows workflow](https://github.com/swerv313/hydra/actions/runs/49116512766) passed in 11 min, including 126/126 validation tests and 27/27 catalogue checks, type checking, packaging and publication. Protocol validation passed separately. All 1,319 Yarn archives restored. Dependency installation took 281 s and Windows packaging took 236 s.
+
+Verified the live `test.yml` version `4.4.2-test.311`, the downloadable blockmap and the installer’s size and SHA-512. Beta branch and beta manifest were unchanged. Installed Windows update, real-game toolkit and profile UI checks remain for the owner. No new engine scanner beyond Ren’Py.
+
 ## Engine review corrections
 
 The owner reported that independent architecture review passed. The Windows Butler validation job now includes `renpy-engine.test.ts`. Loose-script searches that exceed 1,000 entries or skip eligible directories beyond depth three without finding evidence now return `limited`. This blocks fallback dispatch even when a different nested layout looks valid. Intentionally ignored directories do not cause a depth warning.

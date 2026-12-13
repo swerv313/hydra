@@ -1,8 +1,14 @@
 # Hydra Butler project state
 
-Updated 13 December 2026. Read [AGENTS.md](../AGENTS.md) and the [development guide](butler-development.md). Feature work is paused until the workflow is optimized and the owner requests resumption.
+Updated 13 December 2026. Read [AGENTS.md](../AGENTS.md) and the [development guide](butler-development.md). The owner authorized a timed local gallery feature after the fast checks. Windows distribution remains unverified.
 
-## Feature priorities after workflow verification
+## First local feature after workflow changes
+
+Gallery Manager → Scan gallery compatibility now compares the game folder and AppData when both persistent files can be read and the location is unambiguous. It checks whole-file equality and lists differing comparable literal field names from recognized persistent states. It reuses the existing scan, keeps hashes and values local to main and writes nothing. Results clear on restore. No real-game or packaged Windows verification yet.
+
+Local Linux timing from the initial test start through the retest was 68 seconds. Baseline 39/39 in 15 s, implementation 39 s and retest 42/42 in 14 s. The three new synthetic tests cover equality, differing candidates, trailing bytes, missing and unsupported inputs. Timing excludes separate TypeScript checks and packaging.
+
+## Feature priorities
 
 The immediate goal is to determine how existing Ren’Py saves or persistent profiles affect gallery availability, starting with World Tamer. Test known profiles on verified copies, preserve story slots and keep a recoverable backup. No gallery unlock or safe direct flag edit is established. Refine existing cheat and gallery detection across more games. Later extend the toolkit with separate engine support for Unity Mono/IL2CPP and potentially RPG Maker.
 

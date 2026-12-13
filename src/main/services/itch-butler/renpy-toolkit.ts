@@ -1,7 +1,7 @@
 import { exportPlayableFixture } from "./renpy-playable-fixture";
 import { runProfileFixture } from "./renpy-profile-fixture";
 import { fixtureEnabled } from "./update-fixture";
-import { inspectPersistentFile } from "./renpy-persistent-inspect";
+import { compareGalleryLocations, inspectPersistentFile, type PersistentInspection } from "./renpy-persistent-inspect";
 import { findSaveLocations, createSaveProfile, listSaveProfiles, checkedProfileFolder, verifyStoredProfile, restoreSaveProfile } from "./renpy-save-profile";
 import { isGameRunning } from "../game-running-state";
 import { locateRenpyGame } from "./renpy-layout";
@@ -247,15 +247,18 @@ export function scanRenpyGalleryCompatibility(id:unknown){
     const context=await saveContext(gameId);
     const fields=context.report.galleryFields.map(x=>x.name);
     const locations:(typeof context.locations[number]&{readable:boolean;trailingData:boolean;matchedFields:number;reason:string})[]=[];
+    const reports: Partial<Record<"local"|"appdata", PersistentInspection>> = {};
     for(const location of context.locations.filter(x=>x.persistent)){
       try{
         const report=await inspectPersistentFile(location.folder,fields);
+        reports[location.id] = report;
         const supported=report.stage==="complete"&&report.state?.structure==="persistent-state";
         locations.push({...location,readable:supported,trailingData:report.trailingData,matchedFields:report.state?.fields.length??0,reason:report.trailingData?"Additional data may contain integrity information; original bytes will be preserved.":supported?"Recognised persistent data; automatic unlock behaviour is not established.":"Unresolved persistent format; no automatic modification."});
       }catch{locations.push({...location,readable:false,trailingData:false,matchedFields:0,reason:"Could not inspect this persistent file."});}
     }
     await context.assertCurrent();
-    return {ok:true as const,locations,uncertain:context.uncertain,possibleBuiltIn:context.report.gallery.some(x=>x.kind==="unlock"&&x.mechanism==="menu"),message:locations.length?"Persistent profile capture available where the save location is verified. Automatic gallery unlocking has not been verified for this game.":"No standard persistent save file found. Launch the game and save progress first."};
+    const comparison = context.uncertain ? undefined : compareGalleryLocations(reports.local, reports.appdata);
+    return {ok:true as const,locations,comparison,uncertain:context.uncertain,possibleBuiltIn:context.report.gallery.some(x=>x.kind==="unlock"&&x.mechanism==="menu"),message:locations.length?"Persistent profile capture available where the save location is verified. Automatic gallery unlocking has not been verified for this game.":"No standard persistent save file found. Launch the game and save progress first."};
   });
 }
 export function captureRenpyGalleryProfile(id:unknown,origin:unknown){

@@ -193,7 +193,7 @@ declare global {
     createItchUpdateFixture:()=>Promise<{ok:boolean;message:string;objectId?:string}>;
     publishItchUpdateFixture:(mode:"normal"|"corrupt")=>Promise<{ok:boolean;message:string;objectId?:string}>;
     detectRenpySaves:(objectId:string)=>Promise<{ok:boolean;message:string;uncertain?:boolean;locations?:{id:"local"|"appdata";folder:string;files:number;bytes:number;persistent:boolean}[]}>;
-    scanRenpyGalleryCompatibility:(objectId:string)=>Promise<{ok:boolean;message:string;uncertain?:boolean;possibleBuiltIn?:boolean;locations?:{id:"local"|"appdata";folder:string;files:number;bytes:number;persistent:boolean;readable:boolean;trailingData:boolean;matchedFields:number;reason:string}[]}>;
+    scanRenpyGalleryCompatibility:(objectId:string)=>Promise<{ok:boolean;message:string;uncertain?:boolean;possibleBuiltIn?:boolean;comparison?:{identical:boolean;compared:number;differences:string[]};locations?:{id:"local"|"appdata";folder:string;files:number;bytes:number;persistent:boolean;readable:boolean;trailingData:boolean;matchedFields:number;reason:string}[]}>;
     captureRenpyGalleryProfile:(objectId:string,origin:"local"|"appdata")=>Promise<{ok:boolean;message:string;copy?:{id:string;files:number;bytes:number}}>;
     restoreRenpyProfile:(objectId:string,profileId:string)=>Promise<{ok:boolean;message:string;restored?:number;safetyId?:string}>;
     exportRenpyPlayableFixture:()=>Promise<{ok:boolean;message:string;folder?:string}>;

@@ -77,3 +77,29 @@ export async function inspectPersistentFile(folder:string,fields:readonly string
     return inspectPersistent(data,fields);
   }finally{await handle.close();}
 }
+
+// Reuse the two bounded reads. Never send file hashes or raw values to the UI.
+export function compareGalleryLocations(
+  local: PersistentInspection | undefined,
+  appdata: PersistentInspection | undefined
+) {
+  if (!local || !appdata) return undefined;
+  const identical = local.sha256 === appdata.sha256;
+  const differences: string[] = [];
+  let compared = 0;
+  if (
+    !identical &&
+    local.stage === "complete" && appdata.stage === "complete" &&
+    local.state?.structure === "persistent-state" &&
+    appdata.state?.structure === "persistent-state"
+  ) {
+    const other = new Map(appdata.state.fields.map(field => [field.name, field]));
+    for (const field of local.state.fields) {
+      const match = other.get(field.name);
+      if (field.value === undefined || match?.value === undefined || field.kind !== match.kind) continue;
+      compared++;
+      if (field.value !== match.value) differences.push(field.name);
+    }
+  }
+  return { identical, compared, differences };
+}

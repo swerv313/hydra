@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deflateSync } from "node:zlib";
-import { inspectPersistent } from "./renpy-persistent-inspect.ts";
+import { compareGalleryLocations, inspectPersistent } from "./renpy-persistent-inspect.ts";
 // Synthetic pickle protocol 2 dictionary with a single key and boolean.
 // No Python runtime or game data is required.
 const key=Buffer.from("gallery_progress");
@@ -75,4 +75,40 @@ test("does not confuse a matching value with a root field or execute arbitrary g
   assert.deepEqual(report.state?.fields,[]);
   const opaque=Buffer.concat([Buffer.from([0x80,2,0x63]),Buffer.from("builtins\nprint\n"),Buffer.from([0x29,0x52,0x2e])]);
   assert.equal(inspectPersistent(deflateSync(opaque),[]).state?.structure,"unsupported");
+});
+
+function galleryFixture(value: number, tail = "") {
+  const dict = Buffer.from(raw.subarray(2, -1));
+  dict[dict.length - 2] = value;
+  const payload = Buffer.concat([
+    Buffer.from([0x80, 2, 0x63]), Buffer.from("renpy.persistent\nPersistent\n"),
+    Buffer.from([0x29, 0x81]), dict, Buffer.from([0x62, 0x2e]),
+  ]);
+  return inspectPersistent(Buffer.concat([deflateSync(payload), Buffer.from(tail)]), ["gallery_progress"]);
+}
+
+test("compares verified location snapshots without exposing values or digests", () => {
+  const local = galleryFixture(0x89);
+  assert.deepEqual(compareGalleryLocations(local, galleryFixture(0x89)), {
+    identical: true, compared: 0, differences: [],
+  });
+  assert.deepEqual(compareGalleryLocations(local, galleryFixture(0x88)), {
+    identical: false, compared: 1, differences: ["gallery_progress"],
+  });
+});
+
+test("different trailing bytes alone do not imply changed gallery fields", () => {
+  assert.deepEqual(compareGalleryLocations(galleryFixture(0x89), galleryFixture(0x89, "tail")), {
+    identical: false, compared: 1, differences: [],
+  });
+});
+
+test("missing or unresolved data never creates a gallery difference", () => {
+  const local = galleryFixture(0x89);
+  assert.equal(compareGalleryLocations(local, undefined), undefined);
+  for (const other of [galleryFixture(0x4e), inspectPersistent(raw, ["gallery_progress"]), inspectPersistent(Buffer.from("unknown"), [])]) {
+    assert.deepEqual(compareGalleryLocations(local, other), {
+      identical: false, compared: 0, differences: [],
+    });
+  }
 });

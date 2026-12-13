@@ -13,6 +13,7 @@ function SaveCopies({objectId}:{objectId:string}){
   type History=Awaited<ReturnType<typeof window.electron.getRenpyProfileHistory>>;
   const [history,setHistory]=useState<History|null>(null);
   const [compatibility,setCompatibility]=useState<Awaited<ReturnType<typeof window.electron.scanRenpyGalleryCompatibility>>|null>(null);
+  const comparison = compatibility?.comparison;
   async function scanCompatibility(){
     if(busy)return;
     setBusy(true);setCompatibility(null);
@@ -90,7 +91,7 @@ function SaveCopies({objectId}:{objectId:string}){
   }
   async function restore(profileId:string){
     if(busy)return;
-    setBusy(true);setMessage("");setAnalysis(null);
+    setBusy(true);setMessage("");setAnalysis(null);setCompatibility(null);
     try{const result=await window.electron.restoreRenpyProfile(objectId,profileId);setMessage(result.message);await refresh();}
     catch{setMessage("Restore could not complete. Check saved profiles for a safety backup before retrying.");}
     finally{setBusy(false);}
@@ -105,6 +106,20 @@ function SaveCopies({objectId}:{objectId:string}){
       {compatibility&&<div role="status">
         <p>{compatibility.message}</p>
         {compatibility.possibleBuiltIn&&<p>A possible in-game gallery unlock feature was found. Use the game's own menu if available; the scan does not establish access or behaviour.</p>}
+        {comparison && <div className="itch-connection__panel">
+          <strong>Game folder and Windows AppData</strong>
+          {comparison.identical ? <p>Both persistent files were identical at scan time.</p> : <>
+            <p>The persistent files differ.</p>
+            {comparison.compared === 0
+              ? <p>No gallery fields could be compared reliably.</p>
+              : <p>{comparison.differences.length} of {comparison.compared} comparable gallery candidates differ.</p>}
+            {comparison.differences.length > 0 && <ul>
+              {comparison.differences.map(name => <li key={name}>{name}</li>)}
+            </ul>}
+            <small>Back up both locations before switching profiles. The game may merge them.</small>
+          </>}
+          <small>File comparison cannot establish which scenes are unlocked.</small>
+        </div>}
         {compatibility.locations?.map(loc=><div key={loc.id} className="itch-connection__panel">
           <strong>{label(loc.id)}</strong>
           <p>{loc.readable?"Recognised persistent state":"Format not fully resolved"} · {loc.matchedFields} candidate stored field(s)</p>

@@ -110,3 +110,40 @@ test("reports custom gallery condition field names without inferring values",()=
   const r=scanRenpyText('screen gallery():\n    if persistent.chapters_done:\n        text "Example"\n    if persistent._seen_images:\n        pass',"gallery.rpy");
   assert.deepEqual(r.galleryFields.map(x=>x.name),["chapters_done","_seen_images"]);
 });
+
+import { traceGalleryMenus } from "./renpy-gallery-trace.ts";
+const demoMenu={file:"ui/gallery.rpy",source:'screen gallery():\n    textbutton "Unlock gallery" action Call("bonus_entry")'};
+const demoHandler={file:"logic/bonus.rpy",source:'label bonus_entry:\n    $ reply = renpy.input("Enter code").strip()\n    if reply.lower() == "demo42":\n        $ persistent.gallery_open = True\n        $ renpy.save_persistent()'};
+test("traces a gallery button across files to a simple ordinary gameplay literal",()=>{
+  const result=traceGalleryMenus([demoMenu,demoHandler]);
+  assert.equal(result.hits.length,1);
+  assert.equal(result.hits[0].code,"demo42");
+  assert.equal(result.hits[0].entry,"gallery");
+  assert.equal(result.hits[0].file,"logic/bonus.rpy");
+  assert.equal(result.evidence[0].status,"linked");
+});
+test("follows static call chains and named literal definitions",()=>{
+  const r=traceGalleryMenus([demoMenu,{file:"logic/entry.rpy",source:'label bonus_entry:\n    call bonus_check'},{file:"logic/check.rpy",source:'define demo_value = "DEMO99"\nlabel bonus_check:\n    $ response = renpy.input("Code")\n    if response == demo_value:\n        $ persistent.replay_open = True'}]);
+  assert.equal(r.hits[0]?.code,"DEMO99");
+  assert.equal(r.evidence.length,2);
+});
+test("traces simple function actions but refuses protected effects and ambiguous targets",()=>{
+  const menu={file:"gallery.rpy",source:'screen gallery():\n    textbutton "Unlock gallery" action Function(bonus_check)'};
+  const valid={file:"bonus.rpy",source:'init python:\n    def bonus_check():\n        answer = renpy.input("Code")\n        if answer == "DEMO88":\n            persistent.gallery_open = True'};
+  assert.equal(traceGalleryMenus([menu,valid]).hits[0]?.code,"DEMO88");
+  assert.equal(traceGalleryMenus([menu,valid,{...valid,file:"duplicate.rpy"}]).hits.length,0);
+  assert.equal(traceGalleryMenus([menu,{...valid,source:valid.source+"\n            persistent.premium = True"}]).hits.length,0);
+  assert.equal(traceGalleryMenus([menu,{...valid,source:valid.source+"\n            unknown_operation()"}]).hits.length,0);
+  assert.equal(traceGalleryMenus([menu,{...valid,source:valid.source.replace('answer = renpy.input("Code")','answer = "unrelated"')}]).hits.length,0);
+});
+test("integrates cross-file trace in the installed source scanner",async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),"hydra-renpy-trace-"));
+  try{
+    await writeFile(path.join(root,"gallery.rpy"),demoMenu.source);
+    await writeFile(path.join(root,"bonus.rpy"),demoHandler.source);
+    const report=await scanRenpySource(root);
+    assert.equal(report.cheats.find(x=>x.code==="demo42")?.entry,"gallery");
+    assert.equal(report.galleryTrace[0]?.target,"bonus_entry");
+    assert.equal(await readFile(path.join(root,"bonus.rpy"),"utf8"),demoHandler.source);
+  }finally{await rm(root,{recursive:true,force:true});}
+});

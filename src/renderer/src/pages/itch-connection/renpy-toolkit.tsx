@@ -35,6 +35,13 @@ export function RenpyToolkit({objectId,standalone=false}:{objectId:string;standa
           {report.gallery.some(r=>r.mechanism==="seen")&&<p>Previously seen content or standard gallery unlock calls appear relevant.</p>}
           {report.gallery.some(r=>r.mechanism==="condition")&&<p>Custom gallery conditions detected. These require game-specific verification.</p>}
           <small>Scene counts and current unlock status are not known. Save files are unchanged.</small>
+          {!!report.galleryTrace?.length&&<details open><summary>Gallery menu trace ({report.galleryTrace.length})</summary>
+            <div style={{display:"flex",flexDirection:"column",gap:6,maxHeight:240,overflowY:"auto"}}>
+              {report.galleryTrace.map((edge,i)=><small key={i} style={{overflowWrap:"anywhere"}}>{edge.entry} → {edge.target} · {edge.status} · {edge.file}:{edge.line}</small>)}
+            </div>
+          </details>}
+          {report.traceLimited&&<small>Cross-file trace reached its inspection limits.</small>}
+          <small>Static menu links, direct input checks and literal definitions can be traced across readable scripts. Dynamic or protected checks are not resolved; compiled scripts remain expression-only.</small>
         </div>
         <h4>Potential cheat and gallery codes ({report.cheats.length})</h4>
         {!report.cheats.length&&<p>No matching literal codes found. This does not mean the game has no codes.</p>}

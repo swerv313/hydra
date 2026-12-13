@@ -1,3 +1,5 @@
+import { traceGalleryMenus } from "./renpy-gallery-trace.ts";
+import type { TraceSource, TraceEvidence } from "./renpy-gallery-trace.ts";
 import { saveDirectoryEvidence } from "./renpy-save-profile.ts";
 import { compiledExpressions, readRpaIndex, readRpaScript, MAX_PACKED_SCRIPT } from "./renpy-packed-data.ts";
 import { lstat, realpath, readdir, open } from "node:fs/promises";
@@ -6,7 +8,7 @@ import path from "node:path";
 export type CheatCandidate={code:string;file:string;line:number;purpose:"cheat"|"gallery";reason:string;effect?:string;entry?:string};
 export type GalleryReference={file:string;line:number;kind:"gallery"|"replay"|"unlock";mechanism?:"persistent"|"seen"|"condition"|"menu";summary?:string};
 export type GalleryFieldEvidence={name:string;file:string;line:number};
-export type RenpySourceReport={sources:number;compiled:number;archives:number;archivesRead:number;compiledRead:number;partial:boolean;resultsLimited:boolean;saveDirectory:{values:string[];uncertain:boolean};galleryFields:GalleryFieldEvidence[];cheats:CheatCandidate[];gallery:GalleryReference[]};
+export type RenpySourceReport={sources:number;compiled:number;archives:number;archivesRead:number;compiledRead:number;partial:boolean;resultsLimited:boolean;saveDirectory:{values:string[];uncertain:boolean};galleryFields:GalleryFieldEvidence[];galleryTrace:TraceEvidence[];traceLimited:boolean;cheats:CheatCandidate[];gallery:GalleryReference[]};
 const MAX_SOURCE=2*1024*1024,MAX_TOTAL=32*1024*1024,MAX_FILES=1000,MAX_ENTRIES=20000,MAX_RESULTS=100;
 const same=(a:string,b:string)=>path.relative(a,b)==="";
 const codePattern=/^(?:[A-Za-z0-9][A-Za-z0-9 _!?.@#$%+-]{1,79})$/;
@@ -137,8 +139,9 @@ export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
   const info=await lstat(root);
   if(!info.isDirectory()||info.isSymbolicLink())throw Error("Unsafe game source folder.");
   const canonical=await realpath(root);
-  const report:RenpySourceReport={sources:0,compiled:0,archives:0,archivesRead:0,compiledRead:0,partial:false,resultsLimited:false,saveDirectory:{values:[],uncertain:false},galleryFields:[],cheats:[],gallery:[]};
-  let visited=0,total=0,packedTotal=0;
+  const report:RenpySourceReport={sources:0,compiled:0,archives:0,archivesRead:0,compiledRead:0,partial:false,resultsLimited:false,saveDirectory:{values:[],uncertain:false},galleryFields:[],galleryTrace:[],traceLimited:false,cheats:[],gallery:[]};
+  let visited=0,total=0,packedTotal=0,traceBytes=0;
+  const traceSources:TraceSource[]=[];
   const pending=[canonical],seen=new Set<string>();
   function add(findings:ReturnType<typeof scanRenpyText>,compiled=false){
     if(findings.resultsLimited)report.resultsLimited=true;
@@ -180,6 +183,9 @@ export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
     }
     if(evidence.uncertain)report.saveDirectory.uncertain=true;
     add(scanRenpyText(source,file));report.sources++;
+    if(traceBytes+data.length<=16*1024*1024&&traceSources.length<500){
+      traceSources.push({file,source});traceBytes+=data.length;
+    }else report.traceLimited=true;
   }
   async function archive(file:string,relative:string){
     if(report.archives>32){report.partial=true;return;}
@@ -198,11 +204,23 @@ export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
       }
     }finally{await handle.close();}
   }
+  function finish(){
+    const traced=traceGalleryMenus(traceSources);
+    report.galleryTrace=traced.evidence;
+    report.traceLimited||=traced.limited;
+    for(const hit of traced.hits){
+      const old=report.cheats.findIndex(x=>x.code===hit.code&&x.purpose===hit.purpose);
+      if(old>=0){report.cheats[old]=hit;continue;}
+      if(report.cheats.length>=MAX_RESULTS){report.resultsLimited=true;break;}
+      report.cheats.push(hit);
+    }
+    return report;
+  }
   while(pending.length){
     const dir=pending.pop()!;
     if(!same(await realpath(dir),dir)){report.partial=true;continue;}
     for(const entry of await readdir(dir,{withFileTypes:true})){
-      if(++visited>MAX_ENTRIES){report.partial=true;return report;}
+      if(++visited>MAX_ENTRIES){report.partial=true;return finish();}
       const file=path.join(dir,entry.name),rel=path.relative(canonical,file);
       try{
         const stat=await lstat(file);
@@ -230,5 +248,5 @@ export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
       }catch{report.partial=true;}
     }
   }
-  return report;
+  return finish();
 }

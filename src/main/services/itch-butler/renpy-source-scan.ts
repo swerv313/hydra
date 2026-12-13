@@ -1,5 +1,5 @@
 import { traceGalleryMenus } from "./renpy-gallery-trace.ts";
-import type { TraceSource, TraceEvidence } from "./renpy-gallery-trace.ts";
+import type { TraceSource, TraceEvidence, TraceDiagnostics } from "./renpy-gallery-trace.ts";
 import { saveDirectoryEvidence } from "./renpy-save-profile.ts";
 import { compiledExpressions, readRpaIndex, readRpaScript, MAX_PACKED_SCRIPT } from "./renpy-packed-data.ts";
 import { lstat, realpath, readdir, open } from "node:fs/promises";
@@ -8,9 +8,25 @@ import path from "node:path";
 export type CheatCandidate={code:string;file:string;line:number;purpose:"cheat"|"gallery";reason:string;effect?:string;entry?:string};
 export type GalleryReference={file:string;line:number;kind:"gallery"|"replay"|"unlock";mechanism?:"persistent"|"seen"|"condition"|"menu";summary?:string};
 export type GalleryFieldEvidence={name:string;file:string;line:number};
-export type RenpySourceReport={sources:number;compiled:number;archives:number;archivesRead:number;compiledRead:number;partial:boolean;resultsLimited:boolean;saveDirectory:{values:string[];uncertain:boolean};galleryFields:GalleryFieldEvidence[];galleryTrace:TraceEvidence[];traceLimited:boolean;cheats:CheatCandidate[];gallery:GalleryReference[]};
+export type RenpySourceReport={sources:number;compiled:number;archives:number;archivesRead:number;compiledRead:number;partial:boolean;resultsLimited:boolean;saveDirectory:{values:string[];uncertain:boolean};galleryFields:GalleryFieldEvidence[];galleryTrace:TraceEvidence[];galleryDiagnostics:TraceDiagnostics;traceLimited:boolean;cheats:CheatCandidate[];gallery:GalleryReference[]};
 const MAX_SOURCE=2*1024*1024,MAX_TOTAL=32*1024*1024,MAX_FILES=1000,MAX_ENTRIES=20000,MAX_RESULTS=100;
 const same=(a:string,b:string)=>path.relative(a,b)==="";
+function priority(ref:GalleryReference){
+  return ref.kind==="unlock"?4:ref.mechanism==="menu"?3:ref.mechanism==="condition"?2:1;
+}
+// Retain useful menu evidence even when earlier scenes fill the display cap.
+// The cap bounds memory, not the number of lines examined.
+function retainGallery(list:GalleryReference[],ref:GalleryReference){
+  if(list.some(x=>x.file===ref.file&&x.line===ref.line&&x.kind===ref.kind&&x.mechanism===ref.mechanism))return false;
+  if(list.length<MAX_RESULTS){list.push(ref);return false;}
+  let weakest=0;
+  for(let i=1;i<list.length;i++)if(priority(list[i])<priority(list[weakest]))weakest=i;
+  if(priority(ref)>priority(list[weakest]))list[weakest]=ref;
+  return true;
+}
+function sortGallery(list:GalleryReference[]){
+  return list.sort((a,b)=>priority(b)-priority(a)||Number(!a.line)-Number(!b.line)||a.file.localeCompare(b.file)||a.line-b.line);
+}
 const codePattern=/^(?:[A-Za-z0-9][A-Za-z0-9 _!?.@#$%+-]{1,79})$/;
 const identifier="[A-Za-z_][A-Za-z0-9_.]*";
 // Do not decode Python escape sequences, execute scripts or unpickle compiled data.
@@ -116,11 +132,10 @@ export function scanRenpyText(source:string,file:string){
       }
     }
     if(ref){
-      if(gallery.length<MAX_RESULTS)gallery.push(ref);
-      else resultsLimited=true;
+      if(retainGallery(gallery,ref))resultsLimited=true;
     }
   }
-  return {cheats,gallery,galleryFields,resultsLimited};
+  return {cheats,gallery:sortGallery(gallery),galleryFields,resultsLimited};
 }
 async function readBounded(file:string,size:number,limit=MAX_SOURCE){
   const handle=await open(file,"r");
@@ -139,7 +154,7 @@ export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
   const info=await lstat(root);
   if(!info.isDirectory()||info.isSymbolicLink())throw Error("Unsafe game source folder.");
   const canonical=await realpath(root);
-  const report:RenpySourceReport={sources:0,compiled:0,archives:0,archivesRead:0,compiledRead:0,partial:false,resultsLimited:false,saveDirectory:{values:[],uncertain:false},galleryFields:[],galleryTrace:[],traceLimited:false,cheats:[],gallery:[]};
+  const report:RenpySourceReport={sources:0,compiled:0,archives:0,archivesRead:0,compiledRead:0,partial:false,resultsLimited:false,saveDirectory:{values:[],uncertain:false},galleryFields:[],galleryTrace:[],galleryDiagnostics:{menuScopes:0,inputScopes:0,actionScopes:0,excludedScopes:0,unsupportedScopes:0},traceLimited:false,cheats:[],gallery:[]};
   let visited=0,total=0,packedTotal=0,traceBytes=0;
   const traceSources:TraceSource[]=[];
   const pending=[canonical],seen=new Set<string>();
@@ -161,8 +176,7 @@ export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
       seen.add(key);report.cheats.push(compiled?{...hit,line:0,reason:hit.reason+" (compiled expression; not decompiled)"}:hit);
     }
     for(const ref of findings.gallery){
-      if(report.gallery.length>=MAX_RESULTS){report.resultsLimited=true;break;}
-      report.gallery.push(compiled?{...ref,line:0}:ref);
+      if(retainGallery(report.gallery,compiled?{...ref,line:0}:ref))report.resultsLimited=true;
     }
   }
   function inspect(data:Buffer,file:string){
@@ -207,6 +221,8 @@ export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
   function finish(){
     const traced=traceGalleryMenus(traceSources);
     report.galleryTrace=traced.evidence;
+    report.galleryDiagnostics=traced.diagnostics;
+    sortGallery(report.gallery);
     report.traceLimited||=traced.limited;
     for(const hit of traced.hits){
       const old=report.cheats.findIndex(x=>x.code===hit.code&&x.purpose===hit.purpose);

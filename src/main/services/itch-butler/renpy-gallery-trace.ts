@@ -4,6 +4,7 @@
 export type TraceSource={file:string;source:string};
 export type TraceHit={code:string;file:string;line:number;purpose:"gallery";reason:string;effect:string;entry:string};
 export type TraceEvidence={file:string;line:number;entry:string;target:string;status:"linked"|"unresolved"|"excluded"};
+export type TraceDiagnostics={menuScopes:number;inputScopes:number;actionScopes:number;excludedScopes:number;unsupportedScopes:number};
 type Scope={file:string;name:string;kind:string;line:number;lines:string[];restricted:boolean};
 const protectedTerms=/(?:patreon|subscriber|subscription|purchase|payment|premium|licen[cs]e|authenticat|authorization|api[_ ]?key|token|password|supporter|donat|entitlement|dlc|paywall|patron|paid[_ ]?content|access[_ ]?key|secret|redeem|tier)/i;
 const safeName=/^[A-Za-z_]\w{0,79}$/;
@@ -37,13 +38,27 @@ export function traceGalleryMenus(sources:readonly TraceSource[]){
   const scopes:Scope[]=[];
   const evidence:TraceEvidence[]=[],hits:TraceHit[]=[];
   let limited=false,visits=0;
+  const diagnostics:TraceDiagnostics={menuScopes:0,inputScopes:0,actionScopes:0,excludedScopes:0,unsupportedScopes:0};
   const definitions=new Map<string,string|null>();
   for(const src of sources){
-    if(protectedTerms.test(src.file+" "+src.source))continue;
+    // Count broad gallery UI evidence independently of code extraction.
+    // No source text, literals, identifiers or protected checks leave this pass.
+    const likelyGallery=gallery.test(src.file)||/^\s*(?:screen|label)\s+\w*(?:gallery|replay)\w*/im.test(src.source);
+    const hasUnlock=unlock.test(src.source);
+    const excluded=protectedTerms.test(src.file+" "+src.source);
+    const multiline=/'''|"""/.test(src.source);
+    if(likelyGallery&&hasUnlock){
+      diagnostics.menuScopes++;
+      if(/\brenpy\.input\s*\(|^\s*input(?:\s|:)/m.test(src.source))diagnostics.inputScopes++;
+      if(/\b(?:action|call|jump|use|Function|Show|Call|Jump)\b/.test(src.source))diagnostics.actionScopes++;
+      if(excluded)diagnostics.excludedScopes++;
+      else if(multiline)diagnostics.unsupportedScopes++;
+    }
+    if(excluded)continue;
     const lines=src.source.split(/\r?\n/).map(stripComment);
     // Reject files containing multiline strings rather than scanning dialogue
     // or embedded examples as executable source.
-    if(/'''|"""/.test(src.source))continue;
+    if(multiline)continue;
     for(let i=0;i<lines.length;i++){
       const line=lines[i];
       const constant=/^(?:define|default)\s+([A-Za-z_]\w*)\s*=\s*(["'])([^"'\\\r\n]{2,80})\2\s*$/.exec(line);
@@ -122,5 +137,5 @@ export function traceGalleryMenus(sources:readonly TraceSource[]){
   }
   const unique=new Map<string,TraceHit>();
   for(const hit of hits)unique.set(hit.code+"|"+hit.file+"|"+hit.line,hit);
-  return {hits:[...unique.values()],evidence,limited};
+  return {hits:[...unique.values()],evidence,limited,diagnostics};
 }

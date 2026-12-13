@@ -183,3 +183,32 @@ test("screen tracing requires a matching input and one ordinary gallery action",
     assert.deepEqual(traceGalleryMenus([{file: "gallery.rpy", source}]).hits, []);
   }
 });
+
+test("retains later unlock menu references after the general reference cap",()=>{
+  const source=Array.from({length:130},(_,i)=>"screen gallery_"+i+"():").join("\n")+"\nscreen unlock_gallery():\n    text \"Unlock gallery\"";
+  const report=scanRenpyText(source,"gallery.rpy");
+  assert.equal(report.gallery.length,100);
+  assert.equal(report.resultsLimited,true);
+  assert.equal(report.gallery[0].kind,"unlock");
+  assert.ok(report.gallery.some(x=>x.line===131));
+});
+test("retains unlock references across installed source files",async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),"hydra-renpy-ranking-"));
+  try{
+    await writeFile(path.join(root,"a_gallery.rpy"),Array.from({length:120},(_,i)=>"screen gallery_"+i+"():").join("\n"));
+    await writeFile(path.join(root,"z_gallery.rpy"),"screen unlock_gallery():\n    textbutton \"Unlock gallery\" action Show(\"demo_input\")");
+    const report=await scanRenpySource(root);
+    assert.equal(report.gallery.length,100);
+    assert.equal(report.gallery[0].kind,"unlock");
+    assert.ok(report.gallery.some(x=>x.file==="z_gallery.rpy"));
+  }finally{await rm(root,{recursive:true,force:true});}
+});
+test("menu diagnostics report aggregate evidence without exposing protected source",()=>{
+  const r=traceGalleryMenus([
+    {file:"gallery.rpy",source:'screen gallery():\n    textbutton "Unlock gallery" action Show("bonus")\n    input value ScreenVariableInputValue("answer")\n    text "premium"'},
+    {file:"replay.rpy",source:'screen replay():\n    text "Unlock gallery"\n    input:\n        length 20'}
+  ]);
+  assert.deepEqual(r.diagnostics,{menuScopes:2,inputScopes:2,actionScopes:1,excludedScopes:1,unsupportedScopes:0});
+  assert.equal(r.hits.length,0);
+  assert.equal(r.evidence.length,0);
+});

@@ -2,6 +2,10 @@
 
 Updated 13 December 2026. Read [AGENTS.md](../AGENTS.md) and the [development guide](butler-development.md). The owner authorized a timed local gallery feature after the fast checks. Windows distribution remains unverified.
 
+## Next scanner milestone
+
+Build 308 passed Windows packaging, validation (111/111), catalogue regression tests (27/27) and test publication. The owner confirmed a World Tamer scan with 102 readable sources, 102/102 compiled scripts, 5/5 archive indexes, 100 displayed references and zero code candidates. Full compiled control flow is not established. This change prioritises unlock references within bounded result lists and adds aggregate menu/input/action diagnostics, with protected and unsupported source exclusions retained. No actual game code or access checks resolved. Added synthetic regression tests; Windows CI and owner verification pending. Build 308 was the first cold archive-cache run (1,319 Yarn archives populated); a warm-cache comparison is still needed.
+
 ## First local feature after workflow changes
 
 Gallery Manager → Scan gallery compatibility now compares the game folder and AppData when both persistent files can be read and the location is unambiguous. It checks whole-file equality and lists differing comparable literal field names from recognized persistent states. It reuses the existing scan, keeps hashes and values local to main and writes nothing. Results clear on restore. No real-game or packaged Windows verification yet.

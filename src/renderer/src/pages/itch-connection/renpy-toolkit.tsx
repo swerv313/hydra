@@ -35,6 +35,14 @@ export function RenpyToolkit({objectId,standalone=false}:{objectId:string;standa
           {report.gallery.some(r=>r.mechanism==="seen")&&<p>Previously seen content or standard gallery unlock calls appear relevant.</p>}
           {report.gallery.some(r=>r.mechanism==="condition")&&<p>Custom gallery conditions detected. These require game-specific verification.</p>}
           <small>Scene counts and current unlock status are not known. Save files are unchanged.</small>
+          {report.galleryDiagnostics&&<div className="itch-connection__panel">
+            <h4>Gallery menu diagnostics</h4>
+            <p>{report.galleryDiagnostics.menuScopes} source file(s) with possible unlock-menu evidence · {report.galleryDiagnostics.inputScopes} with input evidence · {report.galleryDiagnostics.actionScopes} with action evidence</p>
+            {!!report.galleryDiagnostics.excludedScopes&&<small>{report.galleryDiagnostics.excludedScopes} file(s) excluded from code tracing because of access-control indicators. Protected checks are not analysed.</small>}
+            {!!report.galleryDiagnostics.unsupportedScopes&&<small>{report.galleryDiagnostics.unsupportedScopes} file(s) skipped by conservative multiline-string handling.</small>}
+            {!report.galleryTrace.length&&<p>No supported cross-file menu links resolved. The menu may use unsupported screen structures, or the relevant source may have been excluded.</p>}
+            <small>Counts describe file-level indicators, not verified menus or code availability.</small>
+          </div>}
           {!!report.galleryTrace?.length&&<details open><summary>Gallery menu trace ({report.galleryTrace.length})</summary>
             <div style={{display:"flex",flexDirection:"column",gap:6,maxHeight:240,overflowY:"auto"}}>
               {report.galleryTrace.map((edge,i)=><small key={i} style={{overflowWrap:"anywhere"}}>{edge.entry} → {edge.target} · {edge.status} · {edge.file}:{edge.line}</small>)}
@@ -61,7 +69,7 @@ export function RenpyToolkit({objectId,standalone=false}:{objectId:string;standa
             {(report.partial||report.compiledRead<report.compiled||report.archivesRead<report.archives)&&<small>Some files could not be read within supported formats or scan limits.</small>}
             {report.resultsLimited&&<small>Results capped at 100 per category. This does not indicate a file read failure or a scene count.</small>}
             <small>Compiled analysis reads embedded expressions, not full decompiled code. Translations are skipped.</small>
-            <h4>Gallery and replay references ({report.gallery.length})</h4>
+            <h4>Gallery and replay references — unlock menus first ({report.gallery.length})</h4>
             <div style={{maxHeight:240,overflowY:"auto",display:"flex",flexDirection:"column",gap:6}}>
               {report.gallery.map((ref,i)=><small key={i} style={{overflowWrap:"anywhere"}}>{ref.summary??ref.kind} · {ref.file}{ref.line?":"+ref.line:" (compiled)"}</small>)}
             </div>

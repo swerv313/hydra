@@ -114,19 +114,22 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-if (process.defaultApp) {
+// A local watcher must not claim the installed app's OAuth callbacks.
+const butlerDev = !app.isPackaged && app.commandLine.hasSwitch("butler-dev");
+if (!butlerDev && process.defaultApp) {
   if (process.argv.length >= 2) {
     app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [
       path.resolve(process.argv[1]),
     ]);
   }
-} else {
+} else if (!butlerDev) {
   app.setAsDefaultProtocolClient(PROTOCOL);
 }
 
 const initializeApp = async () => {
   refreshPortableShortcutLauncher();
-  electronApp.setAppUserModelId("com.swerv313.hydracustom");
+  if (butlerDev) electronApp.setAppUserModelId("com.swerv313.hydrabutlerdev");
+  else electronApp.setAppUserModelId("com.swerv313.hydracustom");
 
   logger.info("Crash dumps directory", app.getPath("crashDumps"));
 

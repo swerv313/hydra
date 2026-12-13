@@ -1,0 +1,37 @@
+# Hydra Butler project state
+
+Updated 13 December 2026. Read [AGENTS.md](../AGENTS.md) and the [development guide](butler-development.md). Feature work is paused until the workflow is optimized and the owner requests resumption.
+
+## Feature priorities after workflow verification
+
+The immediate goal is to determine how existing Ren’Py saves or persistent profiles affect gallery availability, starting with World Tamer. Test known profiles on verified copies, preserve story slots and keep a recoverable backup. No gallery unlock or safe direct flag edit is established. Refine existing cheat and gallery detection across more games. Later extend the toolkit with separate engine support for Unity Mono/IL2CPP and potentially RPG Maker.
+
+## Verified checkpoint
+
+| Branch in swerv313/hydra | Evidence |
+| --- | --- |
+| `feature/itch-butler-connection` at `b587e277b` | Static gallery menu tracing. Windows test 307 and protocol validation 311 passed. Live `butler-test-channel/test.yml` read back as `4.4.2-test.307`. Separate PR lint failed. |
+| `codex/speed-up-butler-ci` at `2324ea196` | One commit ahead, two workflow files changed. No push, PR or dispatch run found at review. |
+| `release/itch-beta` at `6f86e3963` | Separate beta identity, data, OAuth and `itch-beta-channel`. Owner reported beta 4 passed 10/10 including callback, restart persistence, owned games, updates and test isolation. Fresh-PC and friends testing deferred. |
+
+The cloud workspace started on a main-based checkout. Local work on `local/butler-workflow` uses the optimization commit as its base. No remote merge, push, release or beta modification. The test package uses `Hydra Butler Test` data and `4.4.2-test.N` versions. The CI-only packaging script depends on literal anchors in index.ts and constants.ts.
+
+## Workflow milestone
+
+- The base optimization runs validation and packaging in parallel, cancels superseded work before publishing, caches Electron earlier and uses compressed Yarn archives. Postinstall retains the native Electron load check. Manual dispatch and feature code pushes remain enabled.
+- Added isolated development watch mode, a Windows launcher and focused test command. Added mirror counts and a locked comparison with the published test version. Older or repeated runs skip upload. Missing or malformed state stops publication.
+- Linux with Node 22.21.0 and prepared dependencies passed 132 Butler checks. One Windows 7-Zip test skipped. Electron loaded the native addon. A disposable packaging rewrite preserved test identity and updater settings. Eight simulated publication cases covered ordering, repeats, missing or malformed manifests, stable release rejection and failed uploads. A one-package Yarn 1.22.22 fixture populated the mirror and installed offline with a fresh cache.
+- Local timings on two Linux CPUs with dependencies installed and other checks running in parallel. Watcher start to Electron spawn took 76.9 s with a fresh profile and 75.0 s on repeat. These runs lacked a display and did not measure UI readiness. A focused OAuth test file took 1.50 s and 1.35 s. The broader Butler suite took 43.2 s and full type checking passed in 279.6 s. Keep the watcher running between edits.
+- A separate interactive cloud Linux run opened the Hydra Launcher window with the watcher. The example API endpoints are empty, so connected requests produced invalid URL errors. No authenticated flows or game data were tested.
+- Handoff timings for build 307 were 95 s expanded cache restore, 154 s install, 66 s ZIP validation, 36 s type checks, 50 s compile and 129 s NSIS. These individual steps are historical. No new Windows speedup measured.
+- Next verify the launcher on Windows, compare first and repeat CI runs and confirm installed test updates. The guarded workflow cannot package on the optimization branch. Integration into the feature branch triggers public test publication. Coordinate that step with the owner. Keep beta separate.
+
+## Functional baseline from the handoff
+
+- Native itch catalogue and details include artwork, metadata, galleries, six feeds, filters, persisted tags, scrolling and paging beyond 1,000 items. Embedded WebContentsView supports navigation and persistent sessions. Login and optional Butler connection remain user-specific.
+- Authorized background ZIP downloads support progress, cancellation, history, queueing, extraction, executable detection, import and manual fallback, Library integration, transfer and uninstall. Preserve preferred folder, platform and language. World Tamer large archives worked via 7-Zip. Duplicate translation uploads remain ambiguous.
+- Updates recover release identity, verify receipts and stage replacements with the same library ID. Recognized Ren'Py saves and persistent data are preserved. AppData stays untouched. Synthetic update and backup tests passed previously. Real-game update compatibility and custom save layouts remain unverified.
+- Toolkit route `/itch-connection?toolkit=1` uses `renpy-workspace.tsx` and `renpy-toolkit.tsx` under the itch-connection page. Services live in `src/main/services/itch-butler/`. IPC spans main events, preload and renderer declarations.
+- Build 303 synthetic profiles passed 8/8. Build 304 owner checks passed 9/9 including launch, loading, restore and safety backup. Origin-labelled copies use checksummed manifests and staged replacement. Unknown origins cannot restore automatically. Interrupted restores retain safety copies and may leave added files. Playable fixture export worked, SDK runtime untested.
+- Build 306 scanner recognized both World Tamer locations. Owner confirmed a screenshot only. Persistent-only capture and activation need runtime testing. Global preferences and progress may merge across locations. Matching protocol 5 persistent bytes and an observed boolean do not establish gallery access. Trailing data has unknown integrity semantics.
+- Build 307 adds bounded cross-file static menu and action traces. RPA2/3 and RPC2 support is partial, compiled expressions lack complete control flow. Real-game tracing remains unverified. The owner observed a gallery input UI, no code verified. The existing renpy-source-scan.ts already flags literal gameplay cheat candidates alongside gallery references. The owner confirmed cheat discovery was part of the work already underway. Distinguish candidates from verified developer-provided gameplay features. Unity and RPG Maker support remain separate proposals.

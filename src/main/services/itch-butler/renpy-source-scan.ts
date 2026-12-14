@@ -4,7 +4,7 @@ import { traceGalleryMenus } from "./renpy-gallery-trace.ts";
 import type { TraceSource } from "./renpy-gallery-trace.ts";
 import { saveDirectoryEvidence } from "./renpy-save-profile.ts";
 import { inspectCompiledExpressions, readRpaIndex, readRpaScript, MAX_PACKED_SCRIPT } from "./renpy-packed-data.ts";
-import { lstat, realpath, readdir, open } from "node:fs/promises";
+import { lstat, realpath, opendir, open } from "node:fs/promises";
 import path from "node:path";
 
 const MAX_SOURCE=2*1024*1024,MAX_TOTAL=32*1024*1024,MAX_FILES=1000,MAX_ENTRIES=20000,MAX_RESULTS=100;
@@ -167,6 +167,8 @@ export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
   if(!info.isDirectory()||info.isSymbolicLink())throw Error("Unsafe game source folder.");
   const canonical=await realpath(root);
   const report:RenpySourceReport={sources:0,compiled:0,archives:0,archivesRead:0,compiledRead:0,compiledExcluded:0,partial:false,resultsLimited:false,saveDirectory:{values:[],uncertain:false},galleryFields:[],galleryTrace:[],galleryDiagnostics:{menuScopes:0,inputScopes:0,actionScopes:0,excludedScopes:0,unsupportedScopes:0,menuIndicatorFiles:0,outsideIndicatorFiles:0,uncertainIndicatorFiles:0},traceLimited:false,cheats:[],gallery:[]};
+  const compatibility={standardGalleryFiles:0,customScreenFiles:0,replayFiles:0,compiledGalleryFiles:0,rpc2Files:0,legacyCompiledFiles:0,sourceFilesFound:0,limitSkips:0,readFailures:0,linkedPaths:0,traversalLimited:false};
+  report.compatibility=compatibility;
   let visited=0,total=0,packedTotal=0,traceBytes=0;
   const traceSources:TraceSource[]=[];
   const pending=[canonical],seen=new Set<string>();
@@ -195,11 +197,16 @@ export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
     if(/\.rpyc$/i.test(file)){
       const {expressions,restricted}=inspectCompiledExpressions(data,accessControl);
       if(restricted)report.compiledExcluded=(report.compiledExcluded??0)+1;
+      if(data.subarray(0,10).toString("ascii")==="RENPY RPC2")compatibility.rpc2Files++;
+      else compatibility.legacyCompiledFiles++;
+      let galleryEvidence=false;
       for(const expression of expressions){
         const findings=scanRenpyText(expression,file);
         if(restricted)findings.cheats=[];
+        if(findings.gallery.length)galleryEvidence=true;
         add(findings,true);
       }
+      if(galleryEvidence)compatibility.compiledGalleryFiles++;
       report.compiledRead++;
       return;
     }
@@ -213,25 +220,38 @@ export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
       }
     }
     if(evidence.uncertain)report.saveDirectory.uncertain=true;
+    // Aggregate feature-family evidence only. No new code candidates, source
+    // values, identifiers or conditions are emitted by this pass.
+    // Skip ambiguous multiline strings and access-controlled files.
+    if(!accessControl.test(file+" "+source)&&! /'''|"""/.test(source)){
+      const clean=source.split(/\r?\n/).map(withoutComment).join("\n");
+      const standard=/^\s*(?:(?:define|default)\s+|\$\s*)?[A-Za-z_]\w*\s*=\s*Gallery\(\s*\)\s*$/m.test(clean);
+      const custom=/^screen\s+\w*(?:gallery|replay|memories)\w*\s*(?:\([^)\n]*\))?\s*:/im.test(clean);
+      const replay=/\b(?:Replay|renpy\.replay)\s*\(/.test(clean);
+      if(standard)compatibility.standardGalleryFiles++;
+      if(custom&&!standard)compatibility.customScreenFiles++;
+      if(replay)compatibility.replayFiles++;
+    }
     add(scanRenpyText(source,file));report.sources++;
     if(traceBytes+data.length<=16*1024*1024&&traceSources.length<500){
       traceSources.push({file,source});traceBytes+=data.length;
     }else report.traceLimited=true;
   }
   async function archive(file:string,relative:string){
-    if(report.archives>32){report.partial=true;return;}
+    if(report.archives>32){report.partial=true;compatibility.limitSkips++;return;}
     const handle=await open(file,"r");
     try{
       const entries=await readRpaIndex(handle);
       report.archivesRead++;
       for(const entry of entries){
         if(/\.rpyc$/i.test(entry.name))report.compiled++;
-        if(entry.bytes>MAX_PACKED_SCRIPT||packedTotal+entry.bytes>MAX_TOTAL||report.sources+report.compiledRead>=MAX_FILES){report.partial=true;continue;}
+        else compatibility.sourceFilesFound++;
+        if(entry.bytes>MAX_PACKED_SCRIPT||packedTotal+entry.bytes>MAX_TOTAL||report.sources+report.compiledRead>=MAX_FILES){report.partial=true;compatibility.limitSkips++;continue;}
         try{
           const data=await readRpaScript(handle,entry);
           packedTotal+=data.length;
           inspect(data,relative+" :: "+entry.name);
-        }catch{report.partial=true;}
+        }catch{report.partial=true;compatibility.readFailures++;}
       }
     }finally{await handle.close();}
   }
@@ -251,13 +271,14 @@ export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
   }
   while(pending.length){
     const dir=pending.pop()!;
-    if(!same(await realpath(dir),dir)){report.partial=true;continue;}
-    for(const entry of await readdir(dir,{withFileTypes:true})){
-      if(++visited>MAX_ENTRIES){report.partial=true;return finish();}
+    try{
+    if(!same(await realpath(dir),dir)){report.partial=true;compatibility.linkedPaths++;continue;}
+    for await(const entry of await opendir(dir)){
+      if(++visited>MAX_ENTRIES){report.partial=true;compatibility.traversalLimited=true;return finish();}
       const file=path.join(dir,entry.name),rel=path.relative(canonical,file);
       try{
         const stat=await lstat(file);
-        if(stat.isSymbolicLink()){report.partial=true;continue;}
+        if(stat.isSymbolicLink()){report.partial=true;compatibility.linkedPaths++;continue;}
         if(stat.isDirectory()){
           if(!/^(?:saves?|cache|screenshots|tl|translations?)$/i.test(entry.name))pending.push(file);
           continue;
@@ -265,21 +286,23 @@ export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
         if(!stat.isFile())continue;
         if(/\.rpa$/i.test(entry.name)){
           report.archives++;
-          if(!same(await realpath(file),file)){report.partial=true;continue;}
+          if(!same(await realpath(file),file)){report.partial=true;compatibility.linkedPaths++;continue;}
           await archive(file,rel);continue;
         }
         const compiled=/\.rpyc$/i.test(entry.name);
         if(compiled)report.compiled++;
         if(!compiled&&!/\.rpy$/i.test(entry.name))continue;
+        if(!compiled)compatibility.sourceFilesFound++;
         const limit=compiled?MAX_PACKED_SCRIPT:MAX_SOURCE;
-        if(stat.size>limit||total+stat.size>MAX_TOTAL||report.sources+report.compiledRead>=MAX_FILES){report.partial=true;continue;}
-        if(!same(await realpath(file),file)){report.partial=true;continue;}
+        if(stat.size>limit||total+stat.size>MAX_TOTAL||report.sources+report.compiledRead>=MAX_FILES){report.partial=true;compatibility.limitSkips++;continue;}
+        if(!same(await realpath(file),file)){report.partial=true;compatibility.linkedPaths++;continue;}
         const data=await readBounded(file,stat.size,limit);
-        if(data===undefined){report.partial=true;continue;}
+        if(data===undefined){report.partial=true;compatibility.readFailures++;continue;}
         total+=stat.size;
         inspect(data,rel);
-      }catch{report.partial=true;}
+      }catch{report.partial=true;compatibility.readFailures++;}
     }
+    }catch{report.partial=true;compatibility.readFailures++;}
   }
   return finish();
 }

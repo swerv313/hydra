@@ -138,9 +138,9 @@ export function inspectCompiledExpressions(data:Buffer,warning?:RegExp){
   let restricted=false;
   // Tokenize only: do not reconstruct AST objects, resolve globals or call Python.
   for(const {op,value} of tokens(raw)){
-    if(![0x58,0x8c,0x8d,0x55,0x54].includes(op))continue;
     const s=typeof value==="string"?value:Buffer.isBuffer(value)?value.toString("utf8"):"";
     if(warning?.test(s))restricted=true;
+    if(![0x58,0x8c,0x8d,0x55,0x54].includes(op))continue;
     if(s.length<=32768&&/(?:==|Gallery\s*\(|Replay\s*\(|renpy\.replay|persistent\.\w*gallery|unlock[_ ]?gallery|\b(?:renpy\.)?(?:seen_label|seen_image|seen_audio)\s*\()/i.test(s))expressions.push(s);
     if(expressions.length>2000)throw Error("Too many compiled expressions");
   }

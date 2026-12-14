@@ -2,6 +2,12 @@
 
 Updated 14 December 2026 (Sydney). Read [AGENTS.md](../AGENTS.md), the [development guide](butler-development.md) and [engine registration notes](toolkit-engines.md). Entries below the current milestone are historical snapshots.
 
+## Butler Test 312 owner verification and next scanner milestone
+
+Build 312 (commit e3f03a1f) passed the [Windows build and publication](https://github.com/swerv313/hydra/actions/runs/49119122806) and [protocol validation](https://github.com/swerv313/hydra/actions/runs/49119122889). Owner reported 10/10 manual checks passed, including installation, personal code add/reveal/hide/copy, persistence, per-game isolation, removal, existing scans and save profile visibility. Encryption implementation uses Windows safeStorage; runtime behavior was owner-tested, ciphertext was not independently inspected.
+
+Next milestone: aggregate compatibility evidence for standard gallery declarations, custom gallery/memories screens and replays, compiled gallery expression coverage and RPC2 versus legacy format counts. Distinguish discovered files, limit skips, read/format failures, linked paths and directory traversal limits. Incremental directory enumeration keeps the existing scan bounds. Additional compiled string token types are checked for access warnings only; no new candidate extraction or protection bypass. Three synthetic regression tests added. No local checkout available; Windows CI and owner runtime verification pending. No changes to the registry, personal code storage, saves, updater or beta.
+
 ## Next toolkit milestone
 
 Owner reported all nine manual regression checks for 311 passed (automatic update, Library/settings, toolkit, Ren’Py detection, scan, diagnostics, save profile visibility, switching games and launch). The next change adds engine-neutral encrypted personal code management, with per-Library-game isolation, masked display, explicit reveal/copy and removal, no automatic application or plaintext fallback. Standard Gallery API evidence is improved and additional compiled seen-content expressions are recognised; compiled analysis is still expression-only. Whole-file access indicators also exclude legacy literal candidates. No protected codes, game files or saves modified. Synthetic regression coverage added; Windows encryption, UI and CI validation pending. No local Codex environment available. Beta unchanged.

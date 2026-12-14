@@ -8,6 +8,15 @@ export function RenpyReport({report}:{report:RenpySourceReport}){
     catch{setMessage("Clipboard unavailable. Select and copy the candidate manually.");}
   }
   return <section aria-label="Ren’Py Toolkit" style={{display:"flex",flexDirection:"column",gap:10,padding:"12px 0"}}>
+        {report.compatibility&&<div className="itch-connection__panel">
+          <h4>Scan compatibility</h4>
+          <strong>{report.partial?"Partial coverage":report.resultsLimited||report.traceLimited?"Analysis limits reached":"Scan completed within inspection limits"}</strong>
+          <p>{report.sources}/{report.compatibility.sourceFilesFound} discovered source scripts read · {report.compiledRead}/{report.compiled} discovered compiled scripts inspected</p>
+          <p>Standard gallery evidence: {report.compatibility.standardGalleryFiles} source file(s) · Custom gallery or memories screens: {report.compatibility.customScreenFiles} · Replay references: {report.compatibility.replayFiles}</p>
+          <p>Compiled gallery evidence: {report.compatibility.compiledGalleryFiles} script(s) · RPC2: {report.compatibility.rpc2Files} · Legacy compressed: {report.compatibility.legacyCompiledFiles}</p>
+          {(report.compatibility.limitSkips>0||report.compatibility.readFailures>0||report.compatibility.linkedPaths>0||report.compatibility.traversalLimited)&&<p>Scan limitations: {report.compatibility.limitSkips} limit skips · {report.compatibility.readFailures} read/format failures · {report.compatibility.linkedPaths} linked paths skipped{report.compatibility.traversalLimited?" · Directory entry limit reached":""}</p>}
+          <small>Counts are file-level indicators, not scene counts or unlock status. Restricted source is excluded from source-family classification. Unknown archive contents and unvisited directories are not included in discovered totals. A completed scan is not proof that every feature is supported.</small>
+        </div>}
         <div className="itch-connection__panel">
           <h4>Gallery analysis</h4>
           <strong>{report.gallery.length?"Gallery/replay features detected":"No matching gallery features detected"}</strong>

@@ -271,3 +271,44 @@ test("recognises compiled seen-content references and withholds candidates when 
     assert.deepEqual(report.cheats,[]);
   }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test("reports gallery families and compiled format coverage without exposing restricted source",async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),"hydra-compatibility-"));
+  try{
+    await writeFile(path.join(root,"standard.rpy"),'init python:\n    photos = Gallery()\n    photos.button("demo")');
+    await writeFile(path.join(root,"custom.rpy"),'screen memories():\n    text "Memories"\n    textbutton "Replay" action Replay("demo")');
+    await writeFile(path.join(root,"restricted.rpy"),'screen gallery():\n    text "premium"');
+    await writeFile(path.join(root,"legacy.rpyc"),compiledStringFixture(['Gallery()']));
+    await writeFile(path.join(root,"rpc.rpyc"),rpcFixture);
+    await writeFile(path.join(root,"broken.rpyc"),"not compressed");
+    const report=await scanRenpySource(root);
+    assert.deepEqual(report.compatibility,{standardGalleryFiles:1,customScreenFiles:1,replayFiles:1,compiledGalleryFiles:2,rpc2Files:1,legacyCompiledFiles:1,sourceFilesFound:3,limitSkips:0,readFailures:1,linkedPaths:0,traversalLimited:false});
+    assert.equal(report.partial,true);
+    assert.equal(report.compiledRead,2);
+  }finally{await rm(root,{recursive:true,force:true});}
+});
+test("counts oversized loose source as a limit skip, not a read failure",async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),"hydra-coverage-"));
+  try{
+    await writeFile(path.join(root,"huge.rpy"),Buffer.alloc(2*1024*1024+1));
+    const report=await scanRenpySource(root);
+    assert.equal(report.sources,0);
+    assert.equal(report.compatibility?.sourceFilesFound,1);
+    assert.equal(report.compatibility?.limitSkips,1);
+    assert.equal(report.compatibility?.readFailures,0);
+    assert.equal(report.partial,true);
+  }finally{await rm(root,{recursive:true,force:true});}
+});
+test("compiled byte strings can trigger conservative access exclusion without expanding extraction",async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),"hydra-warning-"));
+  try{
+    const code=Buffer.from('cheat_code == "DEMO42"');
+    const warning=Buffer.from("premium");
+    const raw=Buffer.concat([Buffer.from([0x80,4,0x5d,0x28,0x8c,code.length]),code,Buffer.from([0x43,warning.length]),warning,Buffer.from([0x65,0x2e])]);
+    await writeFile(path.join(root,"demo.rpyc"),deflateSync(raw));
+    const report=await scanRenpySource(root);
+    assert.equal(report.compiledRead,1);
+    assert.equal(report.compiledExcluded,1);
+    assert.deepEqual(report.cheats,[]);
+  }finally{await rm(root,{recursive:true,force:true});}
+});

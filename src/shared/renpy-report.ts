@@ -32,7 +32,21 @@ export type GalleryReference = {
   summary?: string;
 };
 export type GalleryFieldEvidence = { name: string; file: string; line: number };
+export type RenpyCompatibility = {
+  standardGalleryFiles: number;
+  customScreenFiles: number;
+  replayFiles: number;
+  compiledGalleryFiles: number;
+  rpc2Files: number;
+  legacyCompiledFiles: number;
+  sourceFilesFound: number;
+  limitSkips: number;
+  readFailures: number;
+  linkedPaths: number;
+  traversalLimited: boolean;
+};
 export type RenpySourceReport = {
+  compatibility?: RenpyCompatibility;
   sources: number;
   compiled: number;
   archives: number;

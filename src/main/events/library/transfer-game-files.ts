@@ -1,4 +1,9 @@
 import path from "node:path";
+import { shell } from "electron";
+import { isGameRunning } from "@main/services/game-running-state";
+import { verifiedReceipt, hasZipReceipt, moveZipReceipt, forgetZipReceipt, managedZipTransfers, isZipUninstalling } from "@main/services/itch-butler/zip-uninstall";
+import { planZipTransfer, copyZipTransfer } from "@main/services/itch-butler/zip-transfer-files";
+import { inside, samePath } from "@main/services/itch-butler/zip-receipt";
 import fs from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import { registerEvent } from "../register-event";
@@ -300,11 +305,95 @@ async function cleanupOnError(id: string, targetRoot: string) {
   activeTransfers.delete(id);
 }
 
+async function transferManagedZip(game: GameWithExecutable, destParent: string, receipt: NonNullable<Awaited<ReturnType<typeof verifiedReceipt>>>) {
+  const {shop,objectId} = game;
+  const id = levelKeys.game(shop,objectId);
+  const controller = new AbortController();
+  const state = activeTransfers.get(id)!;
+  state.currentStreams.add({destroy:()=>controller.abort()});
+  if (state.cancelled) controller.abort();
+  let target: string | undefined;
+  let newExe: string | undefined;
+  let receiptCreated = false;
+  let committed = false;
+  const check = async () => {
+    controller.signal.throwIfAborted();
+    const latest = await gamesSublevel.get(id);
+    if (!latest || latest.isDeleted || !latest.executablePath || !samePath(latest.executablePath,receipt.executable) || isGameRunning(objectId,shop)) throw new Error("Close the game before transferring and retry.");
+    const verified = await verifiedReceipt(latest.executablePath);
+    if (!verified || verified.token !== receipt.token) throw new Error("Original installation folder changed.");
+    const games = await gamesSublevel.values().all();
+    if (games.some(other => !other.isDeleted && (other.shop !== shop || other.objectId !== objectId) && other.executablePath && inside(receipt.folder,other.executablePath))) throw new Error("Another library game uses this installation.");
+    return latest;
+  };
+  try {
+    if (isZipUninstalling() || managedZipTransfers.size) throw new Error("Another ZIP transfer or uninstall is running.");
+    managedZipTransfers.add(id);
+    await check();
+    if (typeof destParent !== "string" || !path.isAbsolute(destParent)) throw new Error("Choose a valid destination folder.");
+    const candidateParent = path.resolve(destParent);
+    if (inside(receipt.folder,candidateParent) || samePath(receipt.folder,candidateParent)) throw new Error("Destination is inside source folder");
+    await fs.mkdir(candidateParent,{recursive:true});
+    const parent = await fs.realpath(candidateParent);
+    if (!samePath(parent,candidateParent) || inside(receipt.folder,parent) || samePath(receipt.folder,parent)) throw new Error("Destination is inside source folder or uses a link.");
+    const destination = path.join(parent,path.basename(receipt.folder));
+    if (samePath(destination,receipt.folder) || inside(receipt.folder,destination)) throw new Error("Game is already in this location");
+    send("on-game-transfer-progress",shop,objectId,0,{speed:0,eta:0,transferred:0,total:0});
+    const plan = await planZipTransfer(receipt.folder,controller.signal);
+    const space = await checkDiskSpace(parent,plan.total);
+    if (!space.hasSpace) {
+      send("on-game-transfer-error",shop,objectId,"not_enough_space");
+      return {ok:false,error:space.error,needed:space.needed,available:space.available};
+    }
+    await check();
+    // Exclusive mkdir: never overwrite or clean up an existing destination.
+    await fs.mkdir(destination);
+    target = destination;
+    const started = Date.now();
+    let last = 0;
+    await copyZipTransfer(receipt.folder,target,plan,controller.signal,copied=>{
+      const now = Date.now();
+      if (now-last < 100 && copied !== plan.total) return;
+      last = now;
+      const speed = copied / Math.max(0.001,(now-started)/1000);
+      send("on-game-transfer-progress",shop,objectId,Math.min(0.99,copied/Math.max(1,plan.total)),{speed:speed/1048576,eta:Math.ceil((plan.total-copied)/Math.max(1,speed)),transferred:copied,total:plan.total});
+    });
+    await check();
+    newExe = await moveZipReceipt(receipt,target,path.join(target,path.relative(receipt.folder,receipt.executable)));
+    receiptCreated = true;
+    const latest = await check();
+    controller.signal.throwIfAborted();
+    await gamesSublevel.put(id,{...updateGameExecutablePath(latest,newExe),installedSizeInBytes:plan.total});
+    committed = true;
+    // Keep the source until the new path and its uninstall receipt are committed.
+    let warning: string | undefined;
+    try { await shell.trashItem(receipt.folder); await forgetZipReceipt(receipt.executable); }
+    catch { warning = "Game transferred, but the original folder could not be moved to the Recycle Bin. It was kept."; }
+    send("on-game-transfer-progress",shop,objectId,1,{speed:0,eta:0,transferred:plan.total,total:plan.total});
+    send("on-game-transfer-complete",shop,objectId,newExe);
+    return {ok:true,newExePath:newExe,warning};
+  } catch(error) {
+    if (!committed) {
+      if (receiptCreated && newExe) await forgetZipReceipt(newExe);
+      if (target) {
+        // Only remove the exclusive folder created by this operation, never the source.
+        const stat = await fs.lstat(target).catch(()=>null);
+        if (stat?.isDirectory() && !stat.isSymbolicLink() && samePath(await fs.realpath(target).catch(()=>""),target)) await fs.rm(target,{recursive:true,force:true}).catch(()=>{});
+      }
+    }
+    const msg = controller.signal.aborted ? "Transfer cancelled" : error instanceof Error ? error.message : "Transfer failed";
+    send(controller.signal.aborted ? "on-game-transfer-cancelled" : "on-game-transfer-error",shop,objectId,msg);
+    return {ok:false,error:msg};
+  } finally { managedZipTransfers.delete(id); activeTransfers.delete(id); }
+}
+
 // ── MAIN TRANSFER EVENT ─────────────────────────────────────────────────────
 registerEvent(
   "transferGameFiles",
   async (_event, shop: GameShop, objectId: string, destParent: string) => {
     const id = `${shop}:${objectId}`;
+    if (activeTransfers.has(id)) return {ok:false,error:"Transfer already running"};
+    if (isGameRunning(objectId,shop)) return {ok:false,error:"Close the game before transferring."};
     activeTransfers.set(id, {
       cancelled: false,
       currentStreams: new Set(),
@@ -316,6 +405,12 @@ registerEvent(
     if (!game) {
       activeTransfers.delete(id);
       return { ok: false, error: "Game not found or has no executable path" };
+    }
+
+    if (shop === "custom") {
+      const receipt = await verifiedReceipt(game.executablePath);
+      if (receipt) return transferManagedZip(game,destParent,receipt);
+      if (await hasZipReceipt(game.executablePath)) { activeTransfers.delete(id); return {ok:false,error:"Cannot verify the ZIP installation folder. No files were moved."}; }
     }
 
     // Validate game root
@@ -354,6 +449,7 @@ registerEvent(
     const spaceCheck = await checkDiskSpace(destParent, gameSize);
     if (!spaceCheck.hasSpace) {
       activeTransfers.delete(id);
+      send("on-game-transfer-error",shop,objectId,"not_enough_space");
       return {
         ok: false,
         error: spaceCheck.error,
@@ -362,7 +458,7 @@ registerEvent(
       };
     }
 
-    await fs.mkdir(destParent, { recursive: true });
+    try { await fs.mkdir(destParent, { recursive: true }); } catch { activeTransfers.delete(id); send("on-game-transfer-error",shop,objectId,"Cannot create destination folder"); return {ok:false,error:"Cannot create destination folder"}; }
 
     const engine = new SteamCopyEngine(id, shop, objectId, gameSize);
 

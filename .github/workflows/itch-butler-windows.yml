@@ -1,0 +1,237 @@
+name: Hydra Butler Windows test build
+
+on:
+  push:
+    branches:
+      - feature/itch-butler-connection
+    paths-ignore:
+      - 'docs/**/*.md'
+      - 'README.md'
+      - 'AGENTS.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/feature/itch-butler-connection'
+    concurrency:
+      group: butler-validate-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.21.0
+
+      - name: Run Butler validation
+        run: node --experimental-strip-types --test src/main/services/itch-butler/oauth.test.ts src/main/services/itch-butler/library.test.ts src/main/services/itch-butler/zip-receipt.test.ts src/main/services/itch-butler/zip-executable.test.ts src/main/services/itch-butler/zip-install-preferences.test.ts src/main/services/itch-butler/zip-transfer-files.test.ts src/main/services/itch-butler/browser-zip-auto-install.test.ts src/main/services/itch-butler/browser-download-state.test.ts src/main/services/itch-butler/release-identity.test.ts src/main/services/itch-butler/update-save-data.test.ts src/main/services/itch-butler/update-fixture-zip.test.ts src/main/services/itch-butler/renpy-source-scan.test.ts src/main/services/itch-butler/renpy-save-copy.test.ts src/main/services/itch-butler/renpy-save-profile.test.ts src/main/services/itch-butler/renpy-persistent-inspect.test.ts src/main/services/itch-butler/renpy-profile-fixture.test.ts src/main/services/itch-butler/renpy-playable-fixture.test.ts src/main/services/itch-butler/renpy-layout.test.ts src/main/services/itch-butler/renpy-engine.test.ts src/main/services/itch-butler/sevenzip-install.test.ts src/main/services/itch-butler/listing-metadata.test.ts src/main/services/itch-butler/operation-state.test.ts src/main/services/itch-butler/package-info.test.ts src/main/services/itch-butler/discovery.test.ts src/renderer/src/pages/itch-connection/discovery-metadata.test.ts
+      - name: Test Windows ZIP extraction
+        shell: pwsh
+        run: ./scripts/test-itch-zip.ps1
+      - name: Verify upstream Butler package
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "butler-verification.zip"
+          Invoke-WebRequest -Uri "https://github.com/itchio/butler/releases/download/v15.32.0/butler-windows-amd64.zip" -OutFile $archive -TimeoutSec 120
+          $source = Get-Content src/main/services/itch-butler/package-info.ts -Raw
+          $match = [regex]::Match($source, 'sha256: "([a-f0-9]{64})"')
+          if (!$match.Success) { throw "Invalid pinned checksum" }
+          $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $match.Groups[1].Value) { throw "Official Butler archive checksum mismatch" }
+          $directory = Join-Path $env:RUNNER_TEMP "butler-verification"
+          Expand-Archive -LiteralPath $archive -DestinationPath $directory -Force
+          $exe = Get-ChildItem -Path $directory -Recurse -File -Filter butler.exe
+          if (@($exe).Count -ne 1) { throw "Invalid Butler archive layout" }
+          foreach ($name in @("c7zip.dll", "7z.dll")) {
+            if (!(Test-Path (Join-Path $exe.DirectoryName $name))) { throw "Missing Butler dependency: $name" }
+          }
+          & $exe.FullName -V
+          if ($LASTEXITCODE -ne 0) { throw "Butler version check failed" }
+
+  build:
+    if: github.ref == 'refs/heads/feature/itch-butler-connection'
+    concurrency:
+      group: butler-build-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.21.0
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Prepare native caches
+        id: native-cache
+        shell: pwsh
+        run: |
+          $cacheDir = Join-Path $env:RUNNER_TEMP "hydra-vcpkg-archives"
+          New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
+          "VCPKG_DEFAULT_BINARY_CACHE=$cacheDir" >> $env:GITHUB_ENV
+          $arch = $env:RUNNER_ARCH.ToLowerInvariant()
+          $platform = if ($env:RUNNER_OS -eq "Windows") { "windows-static" } else { "linux" }
+          $image = "$env:ImageOS-$env:ImageVersion"
+          "image=$image" >> $env:GITHUB_OUTPUT
+          "prefix=v1-vcpkg-$env:RUNNER_OS-$image-$arch-$arch-$platform" >> $env:GITHUB_OUTPUT
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: native/hydra-native -> target
+          shared-key: native-${{ runner.os }}-${{ runner.arch }}-${{ steps.native-cache.outputs.image }}
+          cache-bin: false
+
+      # A current committed bridge needs no vcpkg packages at all.
+      - name: Check prebuilt torrent bridge
+        id: torrent-bridge
+        run: node scripts/torrent-bridge-prebuilt.cjs check
+
+      # vcpkg checks each package ABI, including the compiler and build flags.
+      # Keep fallback restores within the same runner image and target triplet.
+      - name: Restore vcpkg binary packages
+        if: steps.torrent-bridge.outputs.current != 'true'
+        id: vcpkg-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: ${{ steps.native-cache.outputs.prefix }}-${{ hashFiles('native/torrent-bridge/**/vcpkg*.json', 'native/torrent-bridge/**/triplets/**') }}
+          restore-keys: |
+            ${{ steps.native-cache.outputs.prefix }}-
+
+      - name: Cache Electron downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: electron-windows-${{ runner.arch }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            electron-windows-${{ runner.arch }}-
+
+      # Yarn Classic's expanded cache takes minutes to unpack on Windows.
+      # Cache compressed package tarballs and still verify the frozen lockfile.
+      - name: Cache Yarn package archives
+        id: yarn-mirror
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/yarn-mirror
+          key: butler-yarn-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            butler-yarn-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      # postinstall builds and load-tests the native addon in Electron.
+      - name: Install dependencies
+        shell: pwsh
+        env:
+          YARN_YARN_OFFLINE_MIRROR: ${{ runner.temp }}/yarn-mirror
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:YARN_YARN_OFFLINE_MIRROR | Out-Null
+          $before = @(Get-ChildItem $env:YARN_YARN_OFFLINE_MIRROR -Filter *.tgz -File).Count
+          Write-Host "Yarn archives restored: $before (exact cache hit: ${{ steps.yarn-mirror.outputs.cache-hit }})"
+          yarn --frozen-lockfile --prefer-offline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $after = @(Get-ChildItem $env:YARN_YARN_OFFLINE_MIRROR -Filter *.tgz -File).Count
+          Write-Host "Yarn archives after install: $after"
+          if (!$after) { throw "Yarn mirror was not populated" }
+
+      - name: Run catalogue feed and cache regression tests
+        run: node --import ./scripts/register-ts-node.mjs --test src/renderer/src/pages/itch-connection/discovery-feed.test.cjs src/renderer/src/pages/itch-connection/catalogue-install-state.test.ts src/renderer/src/pages/itch-connection/listing-page-actions.test.cjs
+
+      - name: Configure isolated test package
+        shell: pwsh
+        run: |
+          node scripts/configure-butler-test-build.cjs
+      - name: Typecheck
+        run: yarn typecheck
+      # Save compiled native dependencies before packaging.
+      - name: Save vcpkg binary packages
+        if: steps.torrent-bridge.outputs.current != 'true' && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
+
+      - name: Build Windows installer
+        run: |
+          yarn electron-vite build
+          yarn electron-builder --win nsis --publish never
+        env:
+          MAIN_VITE_API_URL: ${{ vars.MAIN_VITE_API_URL }}
+          MAIN_VITE_AUTH_URL: ${{ vars.MAIN_VITE_AUTH_URL }}
+          MAIN_VITE_CHECKOUT_URL: ${{ vars.MAIN_VITE_CHECKOUT_URL }}
+          MAIN_VITE_NIMBUS_API_URL: ${{ vars.MAIN_VITE_NIMBUS_API_URL }}
+          MAIN_VITE_EXTERNAL_RESOURCES_URL: ${{ vars.EXTERNAL_RESOURCES_URL }}
+          RENDERER_VITE_EXTERNAL_RESOURCES_URL: ${{ vars.EXTERNAL_RESOURCES_URL }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Upload isolated test installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hydra-Butler-Windows-Test
+          path: |
+            dist/*-setup.exe
+            dist/*.blockmap
+            dist/test.yml
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+  publish-test-channel:
+    needs: [validate, build]
+    # Never cancel an upload between publishing the installer and its manifest.
+    concurrency:
+      group: hydra-butler-windows-test
+      cancel-in-progress: false
+    if: github.ref == 'refs/heads/feature/itch-butler-connection'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Hydra-Butler-Windows-Test
+          path: release
+      - name: Publish only to the independent test feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=butler-test-channel
+          version="4.4.2-test.${GITHUB_RUN_NUMBER}"
+          installer="release/hydra-butler-test-${version}-setup.exe"
+          test -f "$installer"
+          test -f "$installer.blockmap"
+          test -f release/test.yml
+          grep -Fx "version: $version" release/test.yml
+          grep -F "$(basename "$installer")" release/test.yml
+          # The test feed already exists. Under the publish lock, fail closed
+          # on missing or unreadable state, including a failed prior upload.
+          test "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)" = true
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern test.yml --output current.yml
+          current=$(grep '^version:' current.yml)
+          if [[ ! "$current" =~ ^version:[[:blank:]]4\.4\.2-test\.([1-9][0-9]*)$ ]]; then
+            echo "::error::Unexpected test feed version"
+            exit 1
+          fi
+          if (( GITHUB_RUN_NUMBER <= BASH_REMATCH[1] )); then
+            echo "Skipping stale or repeated build $version ($current)"
+            exit 0
+          fi
+          gh release upload "$tag" "$installer" "$installer.blockmap" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$tag" release/test.yml --repo "$GITHUB_REPOSITORY" --clobber

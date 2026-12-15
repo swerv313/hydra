@@ -1,3 +1,4 @@
+import { ItchUpdateBadge } from "../../pages/itch-connection/itch-game-updates";
 import SteamLogo from "@renderer/assets/steam-logo.svg?react";
 import EpicLogo from "@renderer/assets/epic-integration-logo.svg?react";
 import { LibraryGame } from "@types";
@@ -174,6 +175,7 @@ export const SidebarGameItem = memo(function SidebarGameItem({
               </span>
             )}
 
+          <ItchUpdateBadge game={game}/>
           {game.favorite && (
             <HeartFillIcon size={12} className="sidebar__game-favorite-icon" />
           )}

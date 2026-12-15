@@ -1,0 +1,47 @@
+/* Shared styling for custom launcher controls. Match the itch.io library/discover tabs. */
+.itch-connection button,
+.hydra-custom-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  background: #6945b8;
+  color: #fff;
+  border: 1px solid #9274db;
+  border-radius: 8px;
+  padding: 10px 16px;
+  font: inherit;
+  line-height: normal;
+  text-decoration: none;
+  cursor: pointer;
+}
+.itch-connection button:hover:not(:disabled),
+.hydra-custom-button:hover:not(:disabled) {
+  background: #7853c7;
+  color: #fff;
+  text-decoration: none;
+}
+.itch-connection button.itch-connection__secondary,
+.hydra-custom-button.hydra-custom-button--secondary {
+  background: #2b2436;
+  border-color: #554767;
+}
+.itch-connection button.itch-connection__secondary:hover:not(:disabled),
+.hydra-custom-button.hydra-custom-button--secondary:hover:not(:disabled) {
+  background: #403351;
+}
+.itch-connection button:focus-visible,
+.hydra-custom-button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+.itch-connection button:disabled,
+.itch-connection button.itch-connection__secondary:disabled,
+.hydra-custom-button:disabled,
+.hydra-custom-button.hydra-custom-button--secondary:disabled {
+  background: #413354;
+  border-color: #554767;
+  color: #d6cde5;
+  cursor: not-allowed;
+}

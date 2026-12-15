@@ -1,0 +1,3 @@
+# itch.io interface
+
+This change provides an official marketplace browsing entry point using the existing internal browser, account controls, connection status, a responsive card grid for the signed-in user's owned library, installed-state filters, title search and sorting over loaded entries, and an explicit load-more control. The browse button opens the standard official itch.io games page; it does not import or index the public marketplace. Closing the browser returns to the itch.io integration. Cards use neutral title placeholders rather than importing artwork. Game actions, authentication, credentials, and download handling are unchanged. No catalogue scraping or new external data source is included. Live UI and navigation testing remain necessary.

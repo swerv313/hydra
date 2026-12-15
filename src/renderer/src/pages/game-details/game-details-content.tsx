@@ -8,8 +8,9 @@ import {
 } from "react";
 import { PencilIcon } from "@primer/octicons-react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
+import { ItchGameUpdateDetails } from "../itch-connection/itch-game-updates";
 import { HeroPanel } from "./hero";
 import { DescriptionHeader } from "./description-header/description-header";
 import { GallerySlider } from "./gallery-slider/gallery-slider";
@@ -39,6 +40,7 @@ import {
 } from "@renderer/pages/settings/emulation/emulator-icons";
 import "./game-details.scss";
 import "./hero.scss";
+import "../../components/hydra-custom-buttons.css";
 
 const processMediaElements = (document: Document) => {
   const $images = Array.from(document.querySelectorAll("img"));
@@ -92,7 +94,31 @@ export function GameDetailsContent() {
   } = useContext(gameDetailsContext);
 
   const { userDetails } = useUserDetails();
-  const { library } = useLibrary();
+  const { library, updateLibrary } = useLibrary();
+  const navigate = useNavigate();
+  const [managedZip, setManagedZip] = useState(false);
+  const [uninstallingZip, setUninstallingZip] = useState(false);
+  const [zipStatus, setZipStatus] = useState("");
+  const zipLock = useRef(false);
+  const runningGameId = useAppSelector(state => state.gameRunning.gameRunning?.id);
+  useEffect(() => {
+    let active = true;
+    setManagedZip(false); setZipStatus("");
+    if (game?.shop === "custom" && game.executablePath) {
+      void window.electron.hasManagedItchZip(game.objectId).then(value => { if (active) setManagedZip(value); }).catch(() => {});
+    }
+    return () => { active = false; };
+  }, [game?.shop, game?.objectId, game?.executablePath]);
+  async function uninstallZip() {
+    if (!game || !managedZip || zipLock.current) return;
+    zipLock.current = true; setUninstallingZip(true); setZipStatus("");
+    try {
+      const result = await window.electron.uninstallItchZip(game.objectId);
+      setZipStatus(result.message);
+      if (result.ok) { await updateLibrary(); navigate("/library"); }
+    } catch { setZipStatus("Uninstall failed. Check your installation folder."); }
+    finally { zipLock.current = false; setUninstallingZip(false); }
+  }
 
   const { getGameArtifacts } = useContext(cloudSyncContext);
   const cloudSaveVisibility = game
@@ -259,11 +285,12 @@ export function GameDetailsContent() {
   const classicsUseHeroLayout = userPreferences?.classicsUseHeroLayout ?? false;
 
   const isCustomGame = game?.shop === "custom";
+  const itchListing = isCustomGame ? game?.itchListing : undefined;
   const isLaunchboxGame = shop === "launchbox";
   const renderClassicsHero = isLaunchboxGame && !classicsUseHeroLayout;
 
   const heroImage = isCustomGame
-    ? game?.libraryHeroImageUrl || game?.iconUrl || ""
+    ? game?.customHeroImageUrl || game?.libraryHeroImageUrl || game?.iconUrl || ""
     : getImageWithCustomPriority(
         (presentation ?? game)?.customHeroImageUrl,
         shopDetails?.assets?.libraryHeroImageUrl
@@ -493,6 +520,7 @@ export function GameDetailsContent() {
 
             <div className="game-details__hero-panel">
               <HeroPanel />
+              {managedZip && <div style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",padding:"8px 16px"}}><button type="button" className="hydra-custom-button hydra-custom-button--secondary" disabled={uninstallingZip || Boolean(runningGameId)} onClick={()=>void uninstallZip()}>{uninstallingZip ? "Uninstalling…" : "Uninstall itch.io game"}</button>{zipStatus && <span role="status">{zipStatus}</span>}</div>}
             </div>
           </div>
         </div>
@@ -500,6 +528,12 @@ export function GameDetailsContent() {
         <div className="game-details__description-container">
           <div className="game-details__description-content">
             <DescriptionHeader />
+            {itchListing && <section className="game-details__itch-metadata" aria-label="itch.io game information">
+              <div className="game-details__itch-heading"><div><span className="game-details__itch-label">itch.io</span><h2>{game?.title || itchListing.title}</h2><p>Creator: {itchListing.creator}</p></div><button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>navigate("/browser",{state:{url:itchListing.url,listing:itchListing,installedObjectId:game?.objectId,returnTo:"/itch-catalogue"}})}>Open official game page</button></div>
+              {managedZip&&game&&!game.itchUpdateFixture&&<button type="button" className="hydra-custom-button hydra-custom-button--secondary" onClick={()=>navigate("/itch-connection?toolkit=1&game="+encodeURIComponent(game.objectId))}>Open Gallery Unlock &amp; Cheat Code Tool</button>}
+              {game && <ItchGameUpdateDetails key={game.objectId} game={library.find(item=>item.objectId===game.objectId&&item.shop===game.shop)??game}/>}
+              <div className="game-details__itch-tags">{[...new Set([itchListing.genre,...itchListing.platforms,...itchListing.tags].filter(Boolean))].map(tag=><span key={tag}>{tag}</span>)}</div>
+            </section>}
 
             {(showPrompt || isPromptPending) && (
               <ReviewPromptBanner
@@ -510,6 +544,8 @@ export function GameDetailsContent() {
             )}
 
             <GallerySlider />
+            {itchListing && !itchListing.screenshots.length && <p className="game-details__itch-description">No screenshots were supplied by the catalogue feed. Open the official game page to refresh available screenshots.</p>}
+            {itchListing?.description && <section className="game-details__itch-description"><h2>{t("about_this_game")}</h2><p>{itchListing.description}</p></section>}
 
             {shopDetails?.about_the_game && (
               <h2 className="game-details__description-title">

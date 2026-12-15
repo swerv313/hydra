@@ -1,0 +1,3 @@
+# Discovery polish
+
+The general-purpose Discover tab adds the official new-games feed, separates recognized RSS suffix metadata, and filters loaded feed entries by genre, platform, and price. Unknown or missing metadata is preserved or omitted rather than guessed. A card receives an ownership badge only when its exact canonical URL matches an owned-game detail fetched and verified during the current page session; no title matching or claims of non-ownership. The main library includes a navigation link to the dedicated itch.io library, not a merged game database. Existing Butler operation checks and stable publishing remain unchanged. Tests cover suffix parsing and safe URL matching. Live feed and Windows UI testing are required.

@@ -1,0 +1,3 @@
+# Native discovery
+
+The Discover tab uses only the two fixed, documented public itch.io RSS feeds (featured and free), fetched without credentials, bounded to 2 MiB and cached for ten minutes. Feed search is local to the returned entries, not a site-wide index. Feed markup is not executed or inserted as HTML. Official game links and images are allowlisted. No ownership claims are made for public entries, and game installs remain in the authorised owned library. The owned details layout uses a responsive two-column design. Developer names remain optional when upstream supplies none. The official feed format and Windows UI require live testing. No integration into the main Hydra game library is included in this change.

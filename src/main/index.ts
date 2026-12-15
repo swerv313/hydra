@@ -38,6 +38,8 @@ import { recompilationGameSessions } from "./services/game-running-state";
 import { refreshPortableShortcutLauncher } from "./helpers/shortcut-launch";
 import { lookupCachedPlatform } from "./events/library/get-library";
 import { loadState } from "./main";
+import { startItchUpdateChecks, stopItchUpdateChecks } from "./services/itch-butler/game-updates";
+import { handleItchCallback } from "./services/itch-butler/account";
 import {
   loadSocialWindowsBounds,
   restoreSocialWindows,
@@ -112,19 +114,22 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-if (process.defaultApp) {
+// A local watcher must not claim the installed app's OAuth callbacks.
+const butlerDev = !app.isPackaged && app.commandLine.hasSwitch("butler-dev");
+if (!butlerDev && process.defaultApp) {
   if (process.argv.length >= 2) {
     app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [
       path.resolve(process.argv[1]),
     ]);
   }
-} else {
+} else if (!butlerDev) {
   app.setAsDefaultProtocolClient(PROTOCOL);
 }
 
 const initializeApp = async () => {
   refreshPortableShortcutLauncher();
-  electronApp.setAppUserModelId("com.swerv313.hydracustom");
+  if (butlerDev) electronApp.setAppUserModelId("com.swerv313.hydrabutlerdev");
+  else electronApp.setAppUserModelId("com.swerv313.hydracustom");
 
   logger.info("Crash dumps directory", app.getPath("crashDumps"));
 
@@ -246,6 +251,7 @@ const initializeApp = async () => {
   }
 
   WindowManager.createSystemTray(language || "en");
+  startItchUpdateChecks(()=>{const main=WindowManager.mainWindow;if(main&&!main.isDestroyed())main.webContents.send("itch:game-updates-changed");},()=>{const main=WindowManager.mainWindow;return !!main&&!main.isDestroyed();});
 
   if (deepLinkArg) {
     handleDeepLinkPath(deepLinkArg);
@@ -341,6 +347,7 @@ const handleRunGame = async (shop: GameShop, objectId: string) => {
 
 const handleDeepLinkPath = (uri?: string) => {
   if (!uri) return;
+  if (handleItchCallback(uri)) return;
 
   try {
     const url = new URL(uri);
@@ -504,6 +511,7 @@ app.on("before-quit", async (e) => {
 });
 
 app.on("will-quit", () => {
+  stopItchUpdateChecks();
   logger.info("Application will quit");
   stopWaylandFocusWatch();
 });

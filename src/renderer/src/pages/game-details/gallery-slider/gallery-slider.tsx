@@ -58,14 +58,16 @@ export interface GalleryMediaItem {
 }
 
 export function GallerySlider() {
-  const { shopDetails } = useContext(gameDetailsContext);
+  const { shopDetails, game } = useContext(gameDetailsContext);
   const { t } = useTranslation("game_details");
   const userPreferences = useAppSelector(
     (state) => state.userPreferences.value
   );
   const autoplayEnabled = userPreferences?.autoplayGameTrailers !== false;
 
-  const hasScreenshots = shopDetails && shopDetails.screenshots?.length;
+  const itchListing = game?.shop === "custom" ? game.itchListing : undefined;
+  const screenshots = useMemo(() => itchListing ? itchListing.screenshots.map((url,index)=>({id:index,path_full:url,path_thumbnail:url})) : shopDetails?.screenshots, [itchListing,shopDetails?.screenshots]);
+  const hasScreenshots = Boolean(screenshots?.length);
 
   const [emblaRef, emblaApi] = useEmblaCarousel({
     loop: false,
@@ -172,8 +174,8 @@ export function GallerySlider() {
       });
     }
 
-    if (shopDetails?.screenshots) {
-      shopDetails.screenshots.forEach((image, index) => {
+    if (screenshots) {
+      screenshots.forEach((image, index) => {
         items.push({
           id: String(image.id),
           type: "image",
@@ -185,11 +187,11 @@ export function GallerySlider() {
     }
 
     return items;
-  }, [shopDetails, t]);
+  }, [shopDetails, screenshots, t]);
 
   const previews = useMemo(() => {
     const screenshotPreviews =
-      shopDetails?.screenshots?.map(({ id, path_thumbnail }) => ({
+      screenshots?.map(({ id, path_thumbnail }) => ({
         id,
         thumbnail: path_thumbnail,
         type: "image" as const,
@@ -206,7 +208,7 @@ export function GallerySlider() {
     }
 
     return screenshotPreviews;
-  }, [shopDetails]);
+  }, [shopDetails, screenshots]);
 
   const videoHostsRef = useRef(new Map<string, GalleryVideoHost>());
   mediaItemsRef.current = mediaItems;

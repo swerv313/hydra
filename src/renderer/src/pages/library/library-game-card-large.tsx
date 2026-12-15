@@ -1,3 +1,4 @@
+import { ItchUpdateBadge } from "../itch-connection/itch-game-updates";
 import cn from "classnames";
 import { getLibraryPresentationImportSources } from "./library-category";
 
@@ -460,6 +461,7 @@ export const LibraryGameCardLarge = memo(function LibraryGameCardLarge({
           )}
 
           <div className="library-game-card-large__top-right">
+            <ItchUpdateBadge game={game}/>
             <GameVisibilityBadge
               variant="large"
               isHiddenFromOthers={game.isHiddenFromOthers}

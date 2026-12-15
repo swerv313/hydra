@@ -1,0 +1,5 @@
+# Windows test package
+
+The separate Hydra Butler Test installer uses an independent app ID, executable and user-data directory. Its updater checks the generic test channel at https://github.com/swerv313/hydra/releases/download/butler-test-channel, with test.yml metadata and monotonically increasing 4.4.2-test.N versions. The workflow publishes installer and blockmap first and metadata last to the dedicated GitHub prerelease tag butler-test-channel, never marked latest. The stable release workflow and /releases/latest/download feed remain unchanged. This is a publicly accessible experimental prerelease, not a stable release. Existing test.1 installations need one manual installation because their updater was disabled. Future test versions can use Settings > General > Check for updates. Live updater testing is still required.
+
+The test package shares the registered hydracustom OAuth callback scheme with normal Hydra. Close the normal app before testing and reopen it after exiting the test to restore its protocol registration. Do not run both together. No live account or game tests run in CI.

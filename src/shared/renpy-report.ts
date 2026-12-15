@@ -35,6 +35,8 @@ export type GalleryFieldEvidence = { name: string; file: string; line: number };
 export type RenpyCompatibility = {
   standardGalleryFiles: number;
   customScreenFiles: number;
+  mixedGalleryFiles?: number;
+  namedGalleryLabelFiles?: number;
   replayFiles: number;
   compiledGalleryFiles: number;
   rpc2Files: number;

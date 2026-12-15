@@ -282,7 +282,7 @@ test("reports gallery families and compiled format coverage without exposing res
     await writeFile(path.join(root,"rpc.rpyc"),rpcFixture);
     await writeFile(path.join(root,"broken.rpyc"),"not compressed");
     const report=await scanRenpySource(root);
-    assert.deepEqual(report.compatibility,{standardGalleryFiles:1,customScreenFiles:1,replayFiles:1,compiledGalleryFiles:2,rpc2Files:1,legacyCompiledFiles:1,sourceFilesFound:3,limitSkips:0,readFailures:1,linkedPaths:0,traversalLimited:false});
+    assert.deepEqual(report.compatibility,{standardGalleryFiles:1,customScreenFiles:1,mixedGalleryFiles:0,namedGalleryLabelFiles:0,replayFiles:1,compiledGalleryFiles:2,rpc2Files:1,legacyCompiledFiles:1,sourceFilesFound:3,limitSkips:0,readFailures:1,linkedPaths:0,traversalLimited:false});
     assert.equal(report.partial,true);
     assert.equal(report.compiledRead,2);
   }finally{await rm(root,{recursive:true,force:true});}
@@ -310,5 +310,43 @@ test("compiled byte strings can trigger conservative access exclusion without ex
     assert.equal(report.compiledRead,1);
     assert.equal(report.compiledExcluded,1);
     assert.deepEqual(report.cheats,[]);
+  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+import { groupGalleryFindings, filterGalleryGroups, describeScanCoverage } from "../../../shared/renpy-findings.ts";
+import type { GalleryReference } from "../../../shared/renpy-report";
+
+test("groups matching retained source and compiled references without losing evidence",()=>{
+  const ref=(file:string,line:number,kind:GalleryReference["kind"]="gallery"):GalleryReference=>({file,line,kind,mechanism:"menu",summary:"Feature reference"});
+  const refs=[ref("ui\\gallery.rpy",2),ref("ui\\gallery.rpy",12),ref("ui/gallery.rpyc",0),ref("other/gallery.rpyc",0),ref("scripts.rpa :: ui/gallery.rpyc",0),ref("ui/gallery.rpyc",0,"replay")];
+  const groups=groupGalleryFindings(refs);
+  assert.equal(groups.length,4);
+  assert.deepEqual(groups[0].source.map(x=>x.line),[2,12]);
+  assert.equal(groups[0].compiled.length,1);
+  assert.equal(groups.flatMap(g=>[...g.source,...g.compiled]).length,refs.length);
+  assert.equal(filterGalleryGroups(groups,"UI/GALLERY.RPYC","gallery","menu","both").length,1);
+  assert.equal(filterGalleryGroups(groups,"","replay","all","compiled").length,1);
+  assert.equal(filterGalleryGroups(groups,"","gallery","seen","all").length,0);
+  assert.equal(filterGalleryGroups(groups,"scripts.rpa","all","all","compiled").length,1);
+});
+test("distinguishes file coverage from retention and trace limits",()=>{
+  const report={partial:false,resultsLimited:true,traceLimited:false,sources:102,compiled:102,compiledRead:102,archives:1,archivesRead:1};
+  const status=describeScanCoverage(report);
+  assert.match(status.coverage,/All discovered/);
+  assert.match(status.results,/capped/);
+  assert.match(status.trace,/not reached/);
+  assert.match(describeScanCoverage({...report,compiledRead:101}).coverage,/Partial/);
+  assert.match(describeScanCoverage({...report,traceLimited:true}).trace,/incomplete/);
+});
+test("counts mixed gallery API and named screen evidence plus named labels, excluding restricted files",async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),"hydra-gallery-family-"));
+  try{
+    await writeFile(path.join(root,"mixed.rpy"),'init python:\n    photos = Gallery()\nscreen memories():\n    text "Example"\nlabel gallery_demo:\n    pass');
+    await writeFile(path.join(root,"blocked.rpy"),'label gallery_demo:\n    text "premium"');
+    const report=await scanRenpySource(root);
+    assert.equal(report.compatibility?.standardGalleryFiles,1);
+    assert.equal(report.compatibility?.customScreenFiles,0);
+    assert.equal(report.compatibility?.mixedGalleryFiles,1);
+    assert.equal(report.compatibility?.namedGalleryLabelFiles,1);
   }finally{await rm(root,{recursive:true,force:true});}
 });

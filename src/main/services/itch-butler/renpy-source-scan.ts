@@ -167,7 +167,7 @@ export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
   if(!info.isDirectory()||info.isSymbolicLink())throw Error("Unsafe game source folder.");
   const canonical=await realpath(root);
   const report:RenpySourceReport={sources:0,compiled:0,archives:0,archivesRead:0,compiledRead:0,compiledExcluded:0,partial:false,resultsLimited:false,saveDirectory:{values:[],uncertain:false},galleryFields:[],galleryTrace:[],galleryDiagnostics:{menuScopes:0,inputScopes:0,actionScopes:0,excludedScopes:0,unsupportedScopes:0,menuIndicatorFiles:0,outsideIndicatorFiles:0,uncertainIndicatorFiles:0},traceLimited:false,cheats:[],gallery:[]};
-  const compatibility={standardGalleryFiles:0,customScreenFiles:0,replayFiles:0,compiledGalleryFiles:0,rpc2Files:0,legacyCompiledFiles:0,sourceFilesFound:0,limitSkips:0,readFailures:0,linkedPaths:0,traversalLimited:false};
+  const compatibility={standardGalleryFiles:0,customScreenFiles:0,mixedGalleryFiles:0,namedGalleryLabelFiles:0,replayFiles:0,compiledGalleryFiles:0,rpc2Files:0,legacyCompiledFiles:0,sourceFilesFound:0,limitSkips:0,readFailures:0,linkedPaths:0,traversalLimited:false};
   report.compatibility=compatibility;
   let visited=0,total=0,packedTotal=0,traceBytes=0;
   const traceSources:TraceSource[]=[];
@@ -230,6 +230,8 @@ export async function scanRenpySource(root:string):Promise<RenpySourceReport>{
       const replay=/\b(?:Replay|renpy\.replay)\s*\(/.test(clean);
       if(standard)compatibility.standardGalleryFiles++;
       if(custom&&!standard)compatibility.customScreenFiles++;
+      if(custom&&standard)compatibility.mixedGalleryFiles++;
+      if(/^label[ \t]+\w*(?:gallery|replay|memories)\w*[ \t]*(?:\([^)\n]*\))?[ \t]*:/im.test(clean))compatibility.namedGalleryLabelFiles++;
       if(replay)compatibility.replayFiles++;
     }
     add(scanRenpyText(source,file));report.sources++;

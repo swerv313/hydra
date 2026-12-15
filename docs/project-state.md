@@ -1,6 +1,12 @@
 # Hydra Butler project state
 
-Updated 14 December 2026 (Sydney). Read [AGENTS.md](../AGENTS.md), the [development guide](butler-development.md) and [engine registration notes](toolkit-engines.md). Entries below the current milestone are historical snapshots.
+Updated 15 December 2026 (Sydney). Read [AGENTS.md](../AGENTS.md), the [development guide](butler-development.md) and [engine registration notes](toolkit-engines.md). Entries below the current milestone are historical snapshots.
+
+## Butler Test 313 verified; next findings presentation milestone
+
+Build 313 (da550312) passed [Windows validation and publication](https://github.com/swerv313/hydra/actions/runs/49243232446) and [protocol validation](https://github.com/swerv313/hydra/actions/runs/49243232190). Owner reported all 9 manual checks passed. World Tamer screenshot: 102/102 discovered source scripts read, 102/102 discovered compiled scripts inspected (RPC2), 2 named screen files without a standard Gallery declaration, 2 compiled files with gallery evidence, 0 candidate codes and analysis/retention limit warning. Existing compatibility checks remain read-only; no inference about actual unlock state.
+
+Next milestone separates discovered-file coverage, finding retention and cross-file trace limits; adds aggregate named label and mixed API/screen indicators; groups retained source/compiled references by exact normalized path stem and finding category while preserving every original retained location. Search and filters use existing native styling. This is presentation-level grouping, not removal of evidence before the 100-result cap, and does not establish equivalence or expand code discovery. Three synthetic regression tests added. Windows CI and runtime verification pending; no local checkout available. No changes to save operations, code storage, engine registry, updater or beta.
 
 ## Butler Test 312 owner verification and next scanner milestone
 
